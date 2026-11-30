@@ -39,17 +39,15 @@ naverblog-mcp/
 
 ### 아키텍처
 
-![Claude Desktop의 Claude가 로컬 MCP 서버로 Google Drive 사진과 네이버 자료를 수집하고, Gemini에 집필을 맡긴 뒤 원고를 점검해 Chrome에서 임시저장하는 아키텍처](./docs/images/architecture.png)
+![Claude Desktop의 Claude가 로컬 MCP 서버로 Google Drive 사진과 네이버 자료를 수집하고, Gemini에 집필을 맡긴 뒤 원고를 점검해 Chrome에서 임시저장하는 아키텍처](./docs/images/claude-gemini-architecture.png)
 
 ### 사용자가 요청하면
 
-![젠스시 사진 글 요청을 예로 가이드 준비, 미디어 확인, 장소 리뷰 분석, 집필 자료 확정, Gemini 또는 Claude 작성, 점검, 임시저장까지 보여 주는 흐름](./docs/images/request-flow.png)
+![젠스시 사진 글 요청을 예로 가이드 준비, 미디어 확인, 장소 리뷰 분석, 집필 자료 확정, Gemini 또는 Claude 작성, 점검, 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
 
 분석 편수는 기본값입니다. 내 글 **5편**은 글을 쓸 때마다 읽고, 주제별 **15편**은 인기글을 우선해 모자라면 최신글로 채우며 **7일** 동안 재사용합니다. 같은 장소 리뷰는 장소마다 최대 **10편**을 읽습니다. `READ_OTHER_BLOGS=false`면 주제별 경향과 같은 장소 리뷰를 생략합니다.
 
 Gemini 모드에서는 `prepare_writing_packet`이 원고 생성을 바로 시작합니다. Claude는 `gemini_draft_status`로 결과를 기다리고, 실패하면 이유를 알린 뒤 같은 자료를 전부 읽어 직접 씁니다. 검토한 원고는 `dry_run`으로 점검한 뒤 임시저장하며, `draft_status`가 `saved`일 때만 완료로 보고합니다.
-
-그림 참고: [Argo CD 구성도](https://github.com/argoproj/argo-cd/blob/HEAD/docs/assets/argocd_architecture.png), [AutoGen 작성·검토 흐름](https://github.com/microsoft/autogen/blob/HEAD/python/docs/src/user-guide/core-user-guide/design-patterns/coder-reviewer-data-flow.svg), [Kubernetes 요청 경로](https://github.com/kubernetes/website/blob/HEAD/content/en/blog/_posts/2025/introducing-gateway-api-inference-extension/inference-extension-request-flow.png), [Dagster 단계도](https://github.com/dagster-io/dagster/blob/HEAD/docs/static/images/examples/reference-architectures/rag.png) 등 25개 · 로고: [Simple Icons](https://github.com/simple-icons/simple-icons)
 
 ## MCP 도구
 
