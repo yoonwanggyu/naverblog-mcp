@@ -49,6 +49,8 @@ naverblog-mcp/
 
 Gemini 모드에서는 `prepare_writing_packet`이 원고 생성을 바로 시작합니다. Claude는 `gemini_draft_status`로 결과를 기다리고, 실패하면 이유를 알린 뒤 같은 자료를 전부 읽어 직접 씁니다. 검토한 원고는 `dry_run`으로 점검한 뒤 임시저장하며, `draft_status`가 `saved`일 때만 완료로 보고합니다.
 
+그림 참고: [Argo CD 구성도](https://github.com/argoproj/argo-cd/blob/HEAD/docs/assets/argocd_architecture.png), [AutoGen 작성·검토 흐름](https://github.com/microsoft/autogen/blob/HEAD/python/docs/src/user-guide/core-user-guide/design-patterns/coder-reviewer-data-flow.svg), [Kubernetes 요청 경로](https://github.com/kubernetes/website/blob/HEAD/content/en/blog/_posts/2025/introducing-gateway-api-inference-extension/inference-extension-request-flow.png), [Dagster 단계도](https://github.com/dagster-io/dagster/blob/HEAD/docs/static/images/examples/reference-architectures/rag.png) 등 25개 · 로고: [Simple Icons](https://github.com/simple-icons/simple-icons)
+
 ## MCP 도구
 
 | 구분 | 도구 | 하는 일 |
@@ -88,6 +90,34 @@ Gemini 모드에서는 `prepare_writing_packet`이 원고 생성을 바로 시�
 | [`default.md`](./style/default.md), [`style_guide.md`](./style/style_guide.md) | 기본 형식과 선택한 개인 규칙에 내 최근 글 예시(10절)와 최신 경향(부록 B)을 붙입니다. |
 
 규칙이 충돌할 때는 **절대 규칙 → 이번 요청 → 개인 규칙 → 내 최근 글 → 같은 장소 리뷰 → 최신 경향 → 기본 가이드** 순으로 판단합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2~3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
+
+### 예시: “만화 말투로 써줘”
+
+> 11월 14일 젠스시 사진으로 블로그 써줘. 만화 말투로 써줘.
+
+1. **Claude가 요청과 근거를 나눕니다.** 위 문장은 `brief.request`에 그대로 들어갑니다. 날짜와 상호만 확인했다고 가정하면 그 둘을 `facts`에 넣고, 글의 자리는 `slots`에 도입(`text`)·소제목(`subtitle`)·맛 평가(`fill`)·마무리(`quote`)처럼 정합니다.
+2. **작성자가 말투를 해석합니다.** `prepare_writing_packet`이 요청·사실·공통 규칙·가이드·사진을 묶고, Gemini 모드에서는 이 자료로 Gemini가 제목·문안·사진 배치를 반환합니다. ‘만화 말투’ 전용 프리셋은 없어서 표현은 매번 달라질 수 있지만, 기존 말투와 충돌하면 이번 요청을 우선합니다.
+3. **Claude가 결과를 확인합니다.** `dry_run`에서 사용자 요청 때문에 생긴 말투 경고는 “요청대로 유지”로 보고합니다. 확인하지 않은 방문 시간이나 맛을 본문에 썼다면 수정하고, 가격이 필요한데 확인하지 못했으면 `[[확인필요: 가격]]`으로 남깁니다.
+
+**가능한 원고 일부** (동작을 설명하기 위한 예시이며, 실제 모델 출력은 아닙니다)
+
+| 자리 | 원고에 들어갈 내용 |
+|---|---|
+| 도입 | 11월 14일, 오늘의 목적지는… 젠스시! 🍣 |
+| 소제목 | 메뉴 |
+| 맛 평가 | `[이 부분에 직접 입력하시기 바랍니다]`와 아래 추천 문구 3줄 |
+| 마무리 | 오늘 이야기는 여기까지! / 궁금한 점은 댓글로 남겨 주세요 💬 |
+
+맛 평가는 본문에 단정하지 않고, 초안에 아래처럼 한 줄씩 넣어 사용자가 골라 고치도록 합니다.
+
+```text
+[이 부분에 직접 입력하시기 바랍니다]
+한입 먹고 잠깐 멈췄어요!
+간이 제 입엔 조금 셌어요.
+담백해서 제 취향이었어요.
+```
+
+말투 우선순위를 바꾸려면 [`writing_rules.py`의 `PRIORITIES`](./src/naver_blog_writer/core/writing_rules.py#L3), 작성자에게 넘기는 자리별 출력 형식을 바꾸려면 [`writing_packet.py`의 `OUTPUT`](./src/naver_blog_writer/core/writing_packet.py#L67)를 보면 됩니다.
 
 ## Claude Desktop 연결 (macOS)
 
