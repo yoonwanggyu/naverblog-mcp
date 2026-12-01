@@ -23,9 +23,9 @@ INSTRUCTIONS = f"""네이버 블로그 초안 작성 도구입니다. 결과물�
 {PRIORITIES}
 
 작업 순서
-1) get_style_guide(topic=글 주제: 맛집, 카페, 데이트, 여행, 해외여행, 결혼준비, 취업준비): 매번 가장 먼저 호출합니다.
-   내 블로그 최근 게시물 5개로 '내 스타일'(10절)을 갱신하고, 그 주제의 '최신 경향'(부록 B, 네이버 주제별 인기글)이 7일보다
-    오래됐으면 다시 분석한 뒤 전체 가이드를 돌려줍니다. writing_ref는 이후의 스캔·미리보기·리서치·내 글 링크 호출에 guide_ref로 전달합니다.
+1) get_style_guide(topic=글 주제: 맛집, 카페, 데이트, 여행, 해외여행, 쇼핑, 결혼준비, 취업준비): 매번 가장 먼저 호출합니다.
+   내 블로그에서 같은 카테고리(예: FOOD.zip) 최근 게시물 5개로 '내 스타일'(10절)을 갱신하고, 그 주제의 '최신 경향'(부록 B, 네이버 주제별 인기글)이 7일보다
+    오래됐으면 다시 분석한 뒤 전체 가이드를 돌려줍니다. writing_ref는 이후의 스캔·미리보기·협찬 참고·리서치·내 글 링크 호출에 guide_ref로 전달합니다.
 2) list_folders(query=사용자가 말한 날짜와 장소 그대로). needs_confirmation=true면 confirm_question을 그대로 보여 주고
    '이게 맞습니까?'에 대한 답을 받은 뒤에만 scan_media(user_confirmed=true)로 진행합니다.
 3) scan_media → view_images. 사진과 영상은 scan_media의 order(촬영 시각순, 두 사람이 올린 것을 섞은 순서)대로 글에 넣습니다.
@@ -39,6 +39,7 @@ INSTRUCTIONS = f"""네이버 블로그 초안 작성 도구입니다. 결과물�
 4) 장소 글이면 find_place(query=장소명, folder=폴더 경로)로 위치를 찾고, place_block을 place 블록으로 씁니다. confident=false면 사용자에게 확인합니다.
 5) 장소가 정해지면 장소마다 반드시 place_reviews(place_id=find_place의 place_id)로 같은 장소의 최신 블로그 리뷰 10편을 분석합니다.
    읽지 않은 장소가 있으면 write_post가 저장을 거부합니다. place 블록에는 place_block을 그대로(place_id 포함) 씁니다.
+   협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고합니다. 협찬 글 제목 맨 앞에는 반드시 '[협찬]'을 붙입니다.
 6) {COPY_RULES}
    미확인 사실은 load_research나 웹 검색으로 확인합니다. 사용자가 내 다른 글 링크를 요청하면 my_post_links를 호출합니다.
 7) {GEMINI_HANDOFF}

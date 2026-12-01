@@ -70,6 +70,9 @@ AGY_MODEL = os.environ.get("AGY_MODEL", "gemini-3.8-flash-medium").strip()
 # Gemini 문안 생성 제한 시간(초). 접수·조회 구조라 Claude Desktop의 도구 대기(약 80초)와 무관합니다.
 # 250초였을 때 사진 93장·글 자리 138개 모음집이 시간 초과로 실패했습니다(2026-11-26).
 AGY_TIMEOUT_S: int = _int("AGY_TIMEOUT_S", 900)
+# 글 작성 전 Claude ↔ Gemini 마케팅·구성 토의 활성화(DRAFT_WRITER=gemini일 때만 적용, 텍스트 전용).
+EDITORIAL_DISCUSSION: bool = _bool("EDITORIAL_DISCUSSION", True)
+DISCUSSION_TIMEOUT_S: int = _int("DISCUSSION_TIMEOUT_S", 180)
 
 # 서버가 쓰는 모든 파일(브라우저 프로필, 캐시, 로그)의 기준 폴더. 절대경로라서 cwd 영향을 받지 않습니다.
 HOME: Path = Path(os.environ.get("NBW_HOME", str(Path.home() / ".naver-blog-writer"))).expanduser().resolve()
@@ -108,6 +111,8 @@ TREND_POSTS: int = max(5, min(_int("TREND_POSTS", 15), 30))
 READ_OTHER_BLOGS: bool = _bool("READ_OTHER_BLOGS", True)
 # 같은 장소 리뷰: place_reviews가 읽는 최신 블로그 리뷰 수
 PLACE_REVIEWS_LIMIT: int = max(1, min(_int("PLACE_REVIEWS_LIMIT", 10), 20))
+# 협찬 사이트 참고 리뷰: sponsor_reviews가 읽는 공개 블로그 수
+SPONSOR_REVIEWS_LIMIT: int = max(1, min(_int("SPONSOR_REVIEWS_LIMIT", 5), 10))
 
 # 브라우저 옵션
 HEADLESS: bool = _bool("HEADLESS", False)              # 처음에는 false로 두고 동작을 눈으로 확인하세요.

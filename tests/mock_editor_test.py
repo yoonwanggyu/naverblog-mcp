@@ -119,7 +119,7 @@ BLOCKS = [
     Block(type="text", text="카페 말고 다른 데이트 기록도 궁금하시다면\n여기 남겨 둘게요"),
     Block(type="link", url="https://m.blog.naver.com/testblog/224000000001"),
 ]
-TITLE = "성수 데이트 코스 카페어니언 후기"
+TITLE = "[협찬] 성수 데이트 코스 카페어니언 후기"
 TAGS = ["성수데이트", "카페어니언"]
 SPONSOR = "이 글은 업체로부터 음료를 제공받아 작성한 후기입니다."
 results: list[tuple[str, bool, str]] = []
@@ -265,6 +265,16 @@ async def main() -> int:
         check("필요 없는 줄이 남으면 임시저장 거부", False, "통과해 버림")
     except ValueError as e:
         check("필요 없는 줄이 남으면 임시저장 거부", "라멘 사진 2장을 나란히" in str(e), str(e)[:60])
+    try:
+        await write_post(title="🍣 FOOD.zip | 성수 카페어니언 방문 후기", blocks=BLOCKS, tags=TAGS, sponsored=SPONSOR, review_seconds=0)
+        check("협찬 글 제목에 [협찬] 없으면 임시저장 거부", False, "통과해 버림")
+    except ValueError as e:
+        check("협찬 글 제목에 [협찬] 없으면 임시저장 거부", "[협찬]" in str(e), str(e)[:60])
+    try:
+        await write_post(title=TITLE, blocks=BLOCKS, tags=[f"태그{i}" for i in range(31)], review_seconds=0)
+        check("태그 30개 초과 시 임시저장 거부", False, "통과해 버림")
+    except ValueError as e:
+        check("태그 30개 초과 시 임시저장 거부", "30개" in str(e), str(e)[:60])
     try:
         Block(type="gallery", layout="collage", paths=[str(media_dir / "a.jpg"), str(media_dir / "b.jpg")])
         check("콜라주는 거부(발행 전 크기 조절 불가)", False, "통과해 버림")

@@ -93,15 +93,17 @@ threading.Thread(target=httpd.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{httpd.server_address[1]}"
 
 from naver_blog_writer import config  # noqa: E402
-from naver_blog_writer.core import archive, blog_reader, place, place_reviews, post_analysis, trends  # noqa: E402
+from naver_blog_writer.core import archive, blog_reader, place, place_reviews, post_analysis, sponsor_reviews, trends  # noqa: E402
 from naver_blog_writer.tools.get_style_guide import get_style_guide  # noqa: E402
 from naver_blog_writer.tools.place_reviews import place_reviews as place_reviews_tool  # noqa: E402
+from naver_blog_writer.tools.sponsor_reviews import sponsor_reviews as sponsor_reviews_tool  # noqa: E402
 
 blog_reader.RSS_URL = base + "/rss.xml?{blog_id}"
 blog_reader.POST_URL = base + "/post_{log_no}.html?b={blog_id}"
 blog_reader.TITLE_LIST_URL = base + "/none.json?{blog_id}&{limit}"
 post_analysis.POST_URL = base + "/other_{blog_id}_{log_no}.html"
 place_reviews.REVIEWS_URL = base + "/reviews.html?{place_id}"
+sponsor_reviews.SEARCH_URL = base + "/sponsor_search.json?q={query}"
 trends.TOP_URL = base + "/top.json?{seq}"
 trends.RECENT_URL = base + "/recent.json?{seq}&{page}"
 
@@ -212,7 +214,55 @@ async def main():
     check("끄면 경향을 붙이지 않음", "# 부록 B. 최신 경향 (자동 갱신" not in res_off["guide"] and "READ_OTHER_BLOGS" in res_off["trend_sync"].get("note", ""))
     config.READ_OTHER_BLOGS = True
 
-    # 7) 게시물이 하나도 없는 블로그
+    # 7) 같은 카테고리 기준 최근 글 선택 (.zip 우선, [협찬]·공백없음·전각｜ 포함, 쇼핑 '리뷰' 오분류 방지, 0편일 때만 전체 대체)
+    mixed = [
+        {"log_no": "1", "title": "[협찬] 🍣 FOOD.zip | 젠스시, 일산 후기", "category": "일상"},
+        {"log_no": "2", "title": "☕ CAFE.zip | 어니언, 성수 후기", "category": "카페 리뷰"},
+        {"log_no": "3", "title": "🍣FOOD.zip|성수 라멘, 점심", "category": "맛집 리뷰"},
+        {"log_no": "4", "title": "🍜 FOOD.zip ｜ 홍대 우동, 저녁", "category": "기타"},
+        {"log_no": "5", "title": "🛫 TRIP.zip | 후쿠오카, 2박 3일", "category": "여행 리뷰"},
+        {"log_no": "6", "title": "옛날 맛집 기록", "category": "맛집"},
+    ]
+    food_sel, food_note = blog_reader.select_for_topic(mixed, "맛집", 5)
+    check("같은 카테고리(FOOD.zip) 우선 선택 + 카테고리 보충(다른 .zip 제외)",
+          [x["log_no"] for x in food_sel] == ["1", "3", "4", "6"] and "FOOD.zip" in food_note, str(([x["log_no"] for x in food_sel], food_note)))
+    shop_sel, shop_note = blog_reader.select_for_topic(mixed, "쇼핑", 5)
+    check("쇼핑 카테고리는 '맛집 리뷰'/'카페 리뷰'를 오분류하지 않고 0편 시 전체 대체",
+          len(shop_sel) == 5 and "대체" in shop_note, shop_note)
+
+    # 8) 협찬 사이트 참고 블로그 분석: 형식·표기 위치 요약, 본문/URL 미반환, 겹침 검사, 24시간 만료, 끄기 동작
+    (site / "other_sp_blog_901.html").write_text(
+        other_post("[협찬] 🍣 FOOD.zip | 강남맛집 체험단 후기", [
+            "이 글은 레뷰(revu.net)를 통해 식사를 제공받아 작성했습니다.",
+            "협찬 참고 전용 문장으로 겹침 검사를 확인합니다.",
+        ], "런치 25,000원"),
+        encoding="utf-8",
+    )
+    (site / "sponsor_search.json").write_text(")]}',\n" + _json.dumps({
+        "result": {"searchList": [
+            {"domainIdOrBlogId": "myblog", "logNo": "999", "title": "내 글은 제외"},
+            {"domainIdOrBlogId": "sp_blog", "logNo": "901", "title": "<b>[협찬]</b> 🍣 FOOD.zip | 강남맛집 체험단 후기"},
+            {"domainIdOrBlogId": "sp_blog", "logNo": "902", "title": "같은 블로그 중복 제외"},
+        ]}
+    }, ensure_ascii=False), encoding="utf-8")
+    sp = await sponsor_reviews_tool("레뷰", topic="맛집")
+    check("협찬 참고 블로그 분석(본인·중복 제외, 표기 위치·제목 집계)",
+          isinstance(sp, dict) and sp["posts_read"] == 1 and sp["disclosure_position"]["front"] == 1
+          and sp["title_sponsor_marked"] == "1/1" and "협찬 참고 전용 문장" not in _json.dumps(sp, ensure_ascii=False), str(sp)[:160])
+    w_sp = archive.overlap_warnings("전혀 다른 제목입니다 테스트", None, None, [], "완전히 새로운 본문입니다\n협찬 참고 전용 문장으로 겹침 검사를 확인합니다.")
+    check("협찬 참고 블로그 본문과 거의 같은 문장 경고", any("다른 사람 리뷰와 거의 같은 문장" in x for x in w_sp), str(w_sp)[:100])
+    sp_files = list(sponsor_reviews.cache_dir().glob("*.json"))
+    check("협찬 캐시에는 글 주소를 저장하지 않음", len(sp_files) == 1 and "http" not in sp_files[0].read_text(encoding="utf-8"))
+    sp_data = _json.loads(sp_files[0].read_text(encoding="utf-8"))
+    sp_data["analyzed_ts"] = _time.time() - 25 * 3600
+    sp_files[0].write_text(_json.dumps(sp_data, ensure_ascii=False), encoding="utf-8")
+    check("24시간 지난 협찬 캐시는 자동 삭제", place_reviews.load_overlap_from(sponsor_reviews.cache_dir()) == [] and not sp_files[0].exists())
+    config.READ_OTHER_BLOGS = False
+    sp_off = await sponsor_reviews_tool("레뷰", topic="맛집")
+    check("READ_OTHER_BLOGS=false면 협찬 참고 분석 생략", isinstance(sp_off, dict) and sp_off.get("skipped") is True)
+    config.READ_OTHER_BLOGS = True
+
+    # 9) 게시물이 하나도 없는 블로그
     blog_reader.RSS_URL = base + "/empty.xml?{blog_id}"
     res = await get_style_guide()
     check("게시물이 없으면 기본 가이드만", res["recent_posts_sync"].get("posts_read") == 0

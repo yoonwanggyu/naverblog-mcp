@@ -1,0 +1,627 @@
+"""Claude ↔ Gemini 상호 코드 리뷰(Peer Review) 공용 CLI 오케스트레이터.
+
+code_peer_review.md 규약에 따라 Driver 에이전트가 반대편 Reviewer 에이전트
+(Claude Code CLI 또는 Antigravity/Gemini ACP)를 읽기 전용으로 호출해
+설계(plan) 또는 구현(diff) 리뷰를 최대 2라운드까지 수행합니다.
+
+주의: 이 스크립트는 src/naver_blog_writer/ 수정 중에도 독립 동작하도록
+해당 패키지를 import하지 않습니다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MAX_ROUNDS = 2
+MAX_DIFF_CHARS = 180_000
+MAX_UNTRACKED_TOTAL_CHARS = 100_000
+MAX_RESPONSE_CHARS = 256_000
+DEFAULT_TIMEOUT_S = 180
+DEFAULT_AGY_MODEL = "gemini-3.8-flash-medium"
+
+_AGY_SETTINGS = {
+    "toolPermission": "strict",
+    "permissions": {
+        "deny": [
+            f"{tool}(*)"
+            for tool in ("read_file", "write_file", "command", "unsandboxed", "read_url", "execute_url", "mcp")
+        ]
+    },
+}
+
+_SAFE_ENV_KEYS = {
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+}
+
+_SKIP_UNTRACKED_NAMES = {".env", ".env.local", ".DS_Store"}
+_SKIP_UNTRACKED_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".mp4", ".mov", ".pdf", ".zip", ".pyc", ".key", ".pem"}
+_PROMPT_EMBEDDED_DOCS = {"code_peer_review.md", "CLAUDE.md"}
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+ItemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class BlockingItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file: ShortText
+    category: Literal["bug", "scope", "redundant", "rule_violation"]
+    issue: ShortText
+    suggestion: ShortText
+
+
+class ReviewResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    phase: Literal["plan", "diff"]
+    round: Literal[1, 2]
+    verdict: Literal["APPROVE", "REVISE"]
+    summary: ShortText
+    blocking: list[BlockingItem] = Field(default_factory=list, max_length=30)
+    simplifications: list[ItemText] = Field(default_factory=list, max_length=30)
+    nits: list[ItemText] = Field(default_factory=list, max_length=30)
+    follow_up_needed: bool = False
+
+
+def load_dotenv(path: Path) -> None:
+    """레포 .env에서 아직 없는 환경 변수만 채웁니다. NBW_NO_DOTENV=1이면 읽지 않습니다."""
+    if os.environ.get("NBW_NO_DOTENV") or not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip().removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        else:
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+        if key:
+            os.environ.setdefault(key, value)
+
+
+def resolve_executable(env_var: str, default_name: str, homebrew_fallback: str) -> str:
+    configured = os.environ.get(env_var, "").strip()
+    candidates = [configured] if configured else [default_name, homebrew_fallback]
+    for cand in candidates:
+        found = shutil.which(cand)
+        if found:
+            return os.path.abspath(found)
+        p = Path(cand).expanduser()
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p.resolve())
+    raise ValueError(f"{default_name} 실행 파일을 찾을 수 없습니다. {env_var}에 절대경로를 설정하세요.")
+
+
+def safe_env(extra_keys: set[str] | None = None) -> dict[str, str]:
+    allowed = _SAFE_ENV_KEYS | (extra_keys or set())
+    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
+
+
+def extract_json_object(response: str) -> object:
+    """응답에서 JSON 객체 하나를 꺼냅니다. 앞뒤 설명과 ```json 울타리는 허용하고, 객체가 둘 이상이면 거부합니다."""
+    text = response.strip()
+    fence = re.search(r"```(?:json)?\s*\n(.*?)\n?```", text, re.S)
+    if fence:
+        text = fence.group(1).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("리뷰어 응답에 JSON 객체가 없습니다.")
+    try:
+        data, end = json.JSONDecoder().raw_decode(text, start)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"리뷰어 응답의 JSON이 깨졌습니다({exc.msg}, {exc.pos}번째 글자).") from None
+    if "{" in text[end:]:
+        raise ValueError("리뷰어 응답에 JSON 객체가 둘 이상 있습니다.")
+    return data
+
+
+def _run_git(repo: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=15,
+    )
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def collect_git_diff(repo: Path, base_ref: str | None = None) -> str:
+    """변경된 tracked diff와 신규 untracked 텍스트 파일 내용을 안전 상한 내에서 수집합니다."""
+    status = _run_git(repo, "status", "--short").strip()
+    if base_ref:
+        diff = _run_git(repo, "diff", "--no-color", base_ref)
+    else:
+        has_head = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=repo,
+            capture_output=True,
+            check=False,
+            timeout=15,
+        ).returncode == 0
+        diff = _run_git(repo, "diff", "--no-color", "HEAD") if has_head else (
+            _run_git(repo, "diff", "--no-color", "--cached") + "\n" + _run_git(repo, "diff", "--no-color")
+        )
+
+    raw_untracked = _run_git(repo, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "-z")
+    untracked_names = [name for name in raw_untracked.split("\0") if name]
+    # 코드(.py 등)가 문서(.md)보다 먼저 포함되도록 정렬해 상한 도달 시 코드가 잘리지 않게 합니다.
+    untracked_names.sort(key=lambda rel: (0 if Path(rel).suffix.lower() == ".py" else 1, rel))
+    untracked_blocks: list[str] = []
+    used_chars = 0
+    for rel in untracked_names:
+        p = repo / rel
+        if not p.is_file():
+            untracked_blocks.append(f"--- new file (missing/unreadable path): {rel} ---")
+            continue
+        if rel in _PROMPT_EMBEDDED_DOCS:
+            untracked_blocks.append(f"--- new file (already included in prompt): {rel} ---")
+            continue
+        if p.name in _SKIP_UNTRACKED_NAMES or p.name.startswith(".env.") or p.suffix.lower() in _SKIP_UNTRACKED_EXTS:
+            untracked_blocks.append(f"--- new file (content skipped): {rel} ---")
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            untracked_blocks.append(f"--- new binary/unreadable file: {rel} ---")
+            continue
+        remaining = MAX_UNTRACKED_TOTAL_CHARS - used_chars
+        if remaining <= 0:
+            untracked_blocks.append(f"--- new file (truncated by total limit): {rel} ---")
+            continue
+        if len(text) > remaining:
+            text = text[:remaining] + "\n... [truncated]"
+        used_chars += len(text)
+        untracked_blocks.append(f"+++ new file: {rel} +++\n{text}")
+
+    parts = [f"[git status --short]\n{status or '(clean)'}"]
+    if diff.strip():
+        parts.append(f"[git diff]\n{diff.strip()}")
+    if untracked_blocks:
+        parts.append("[untracked files]\n" + "\n\n".join(untracked_blocks))
+
+    combined = "\n\n".join(parts)
+    if len(combined) > MAX_DIFF_CHARS:
+        combined = combined[:MAX_DIFF_CHARS] + f"\n\n... [diff truncated at {MAX_DIFF_CHARS} chars]"
+    return combined
+
+
+def _read_doc(repo: Path, filename: str, max_chars: int = 50_000) -> str:
+    path = repo / filename
+    if not path.is_file():
+        return ""
+    text = path.read_text(encoding="utf-8")
+    if len(text) > max_chars:
+        return text[:max_chars] + "\n... [truncated]"
+    return text
+
+
+def build_prompt(
+    *,
+    repo: Path,
+    mode: Literal["plan", "diff"],
+    round_num: Literal[1, 2],
+    request_text: str,
+    context_text: str,
+    diff_text: str,
+    prev_review_text: str,
+) -> str:
+    guide = _read_doc(repo, "code_peer_review.md", max_chars=20_000)
+    claude_md = _read_doc(repo, "CLAUDE.md", max_chars=45_000)
+
+    round_instruction = (
+        "현재는 Round 1 리뷰입니다. 핵심 결함·범위 초과·불필요 로직·규칙 위반이 없으면 APPROVE로 즉시 종료하고, "
+        "반드시 고쳐야 할 문제가 있을 때만 REVISE와 구체적 blocking 항목을 반환하세요."
+        if round_num == 1
+        else "현재는 최종 Round 2 리뷰입니다. 이전 Round 1 피드백이 제대로 반영되었는지 또는 Driver의 반론이 타당한지 "
+        "판단하고 최종 판정(APPROVE 또는 REVISE)을 내리세요. 이 라운드에서 리뷰가 종료됩니다."
+    )
+
+    sections = [
+        "당신은 20년차 시니어 소프트웨어 엔지니어로서 읽기 전용 코드 리뷰어(Reviewer) 역할을 수행합니다.",
+        "도구를 호출하거나 파일을 수정하거나 명령을 실행하지 마세요. 오직 아래 제공된 텍스트만 검토해 JSON 객체 하나만 반환합니다.",
+        f"[리뷰 단계] phase={mode}, round={round_num}/{MAX_ROUNDS}",
+        round_instruction,
+        "반드시 아래 JSON 스키마 하나만 반환하세요(코드 울타리 없이 순수 JSON 권장, 추가 객체 금지):\n"
+        '{\n'
+        f'  "phase": "{mode}",\n'
+        f'  "round": {round_num},\n'
+        '  "verdict": "APPROVE" 또는 "REVISE",\n'
+        '  "summary": "전반적인 평가 1~2줄",\n'
+        '  "blocking": [\n'
+        '    {"file": "경로 및 함수/위치", "category": "bug|scope|redundant|rule_violation", "issue": "구체적 문제", "suggestion": "가장 단순하고 안전한 수정안"}\n'
+        '  ],\n'
+        '  "simplifications": ["제거·단순화할 불필요한 로직 제안"],\n'
+        '  "nits": ["선택적 개선 사항"],\n'
+        '  "follow_up_needed": true 또는 false\n'
+        '}',
+        "규칙: blocking이 1건 이상이면 verdict는 반드시 REVISE여야 합니다. 사소한 취향 차이로 REVISE를 주지 마세요.",
+    ]
+    if guide:
+        sections.append(f"=== code_peer_review.md ===\n{guide}")
+    if claude_md:
+        sections.append(f"=== CLAUDE.md ===\n{claude_md}")
+    if request_text.strip():
+        sections.append(f"=== 사용자 요청 요약 ===\n{request_text.strip()}")
+    if prev_review_text.strip():
+        sections.append(f"=== 이전 Round 1 리뷰 결과 ===\n{prev_review_text.strip()}")
+    if context_text.strip():
+        label = "설계안 / Driver 설명" if mode == "plan" else "Driver 설명 / 테스트 결과"
+        sections.append(f"=== {label} ===\n{context_text.strip()}")
+    if diff_text.strip():
+        sections.append(f"=== 변경 내역 (git diff) ===\n{diff_text.strip()}")
+    return "\n\n".join(sections)
+
+
+async def _acp_turn(proc: asyncio.subprocess.Process, cwd: str, model: str, prompt_text: str) -> str:
+    assert proc.stdin and proc.stdout
+    output: list[str] = []
+    size = 0
+    session_id: str | None = None
+
+    async def send(obj: dict) -> None:
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", **obj}, ensure_ascii=False).encode("utf-8") + b"\n")
+        await proc.stdin.drain()
+
+    async def rpc(seq: int, method: str, **params) -> dict:
+        nonlocal size
+        await send({"id": seq, "method": method, "params": params})
+        while line := await proc.stdout.readline():
+            msg = json.loads(line)
+            if "method" in msg and "id" in msg:
+                if msg["method"] == "session/request_permission":
+                    await send({"id": msg["id"], "result": {"outcome": {"outcome": "cancelled"}}})
+                else:
+                    await send({"id": msg["id"], "error": {"code": -32601, "message": "Unsupported"}})
+                raise ValueError("Gemini 리뷰어가 도구·권한 요청을 시도해 중단했습니다.")
+            if msg.get("method") == "session/update" and msg["params"].get("sessionId") == session_id:
+                update = msg["params"]["update"]
+                kind = update.get("sessionUpdate")
+                if kind in ("tool_call", "tool_call_update"):
+                    raise ValueError("Gemini 리뷰어가 도구를 호출하려 해 중단했습니다.")
+                if method == "session/prompt" and kind == "agent_message_chunk":
+                    content = update["content"]
+                    if content.get("type") != "text":
+                        raise ValueError("Gemini 리뷰어가 텍스트 외 응답을 반환했습니다.")
+                    size += len(content["text"])
+                    if size > MAX_RESPONSE_CHARS:
+                        raise ValueError("Gemini 리뷰 응답이 크기 한도를 넘었습니다.")
+                    output.append(content["text"])
+            if "method" not in msg and msg.get("id") == seq:
+                if "error" in msg:
+                    raise ValueError(f"Gemini ACP {method} 실패 (코드 {msg['error'].get('code')}). agy 로그인·모델·한도를 확인하세요.")
+                return msg["result"]
+        raise ValueError("Gemini 리뷰어가 완료 응답 전에 연결을 닫았습니다.")
+
+    init = await rpc(1, "initialize", protocolVersion=1, clientCapabilities={})
+    if init.get("protocolVersion") != 1:
+        raise ValueError("설치한 agy가 ACP protocolVersion 1을 지원하지 않습니다.")
+    session = await rpc(2, "session/new", cwd=cwd, mcpServers=[])
+    session_id = session["sessionId"]
+    available = {m["modelId"] for m in session.get("models", {}).get("availableModels", [])}
+    if model not in available:
+        raise ValueError(f"ACP 세션에서 지정 모델 {model}을 사용할 수 없습니다.")
+    await rpc(3, "session/set_model", sessionId=session_id, modelId=model)
+    result = await rpc(4, "session/prompt", sessionId=session_id, prompt=[{"type": "text", "text": prompt_text}])
+    if result.get("stopReason") != "end_turn" or not output:
+        raise ValueError("Gemini 리뷰가 완성되지 않았습니다(중단·출력 한도 또는 빈 응답).")
+    return "".join(output).strip()
+
+
+async def call_gemini(prompt_text: str, timeout_s: int) -> tuple[str, str]:
+    exe = resolve_executable("AGY_PATH", "agy", "/opt/homebrew/bin/agy")
+    model = os.environ.get("AGY_MODEL", DEFAULT_AGY_MODEL).strip() or DEFAULT_AGY_MODEL
+    if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", model):
+        raise ValueError(f"AGY_MODEL 형식이 올바르지 않습니다: {model}")
+
+    parent = Path.home() / ".gemini" / "antigravity-cli"
+    parent.mkdir(parents=True, exist_ok=True)
+    with (
+        tempfile.TemporaryDirectory(prefix="nbw_review_") as cwd,
+        tempfile.TemporaryDirectory(dir=parent, prefix="nbw-review-") as settings_dir,
+    ):
+        policy_dir = Path(settings_dir)
+        (policy_dir / "settings.json").write_text(json.dumps(_AGY_SETTINGS), encoding="utf-8")
+        proc = await asyncio.create_subprocess_exec(
+            exe,
+            "acp",
+            "--stdio",
+            "--sandbox",
+            "--disable-telemetry",
+            "--include-default-customizations=false",
+            "--cli_dir_name",
+            policy_dir.name,
+            "--log-file",
+            str(policy_dir / "acp.log"),
+            cwd=cwd,
+            env=safe_env(),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            limit=2**20,
+        )
+        try:
+            text = await asyncio.wait_for(_acp_turn(proc, cwd, model, prompt_text), timeout=timeout_s)
+            return model, text
+        finally:
+            if proc.stdin:
+                proc.stdin.close()
+            try:
+                await asyncio.wait_for(proc.communicate(), timeout=2)
+            except (asyncio.TimeoutError, BrokenPipeError, ConnectionResetError):
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                await proc.communicate()
+
+
+async def call_claude(prompt_text: str, timeout_s: int) -> tuple[str, str]:
+    exe = resolve_executable("CLAUDE_PATH", "claude", "/opt/homebrew/bin/claude")
+    model = os.environ.get("CLAUDE_MODEL", "").strip()
+    cmd = [
+        exe,
+        "-p",
+        "--output-format",
+        "json",
+        "--safe-mode",
+        "--tools",
+        "",
+        "--no-session-persistence",
+        "--permission-prompts",
+        "none",
+    ]
+    if model:
+        cmd.extend(["--model", model])
+
+    env = safe_env({"ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"})
+    with tempfile.TemporaryDirectory(prefix="nbw_review_") as cwd:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=cwd,
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(prompt_text.encode("utf-8")), timeout=timeout_s)
+        except asyncio.TimeoutError:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await proc.communicate()
+            raise
+
+    stdout = stdout_b.decode("utf-8", errors="replace").strip()
+    stderr = stderr_b.decode("utf-8", errors="replace").strip()
+    if proc.returncode != 0:
+        detail = stderr.splitlines()[0][:200] if stderr else f"exit code {proc.returncode}"
+        raise ValueError(f"Claude CLI 실행 실패({detail}). claude 로그인 상태를 확인하세요.")
+    if not stdout:
+        raise ValueError("Claude CLI가 빈 응답을 반환했습니다.")
+
+    used_model = model or "claude-default"
+    try:
+        envelope = json.loads(stdout)
+    except json.JSONDecodeError:
+        return used_model, stdout
+
+    if isinstance(envelope, dict) and ("result" in envelope or "is_error" in envelope):
+        if envelope.get("is_error"):
+            err_msg = str(envelope.get("result") or envelope.get("error") or "알 수 없는 오류")[:200]
+            raise ValueError(f"Claude 리뷰 오류: {err_msg}")
+        if isinstance(envelope.get("modelUsage"), dict) and envelope["modelUsage"]:
+            used_model = next(iter(envelope["modelUsage"]))
+        inner = envelope.get("structured_output")
+        if inner is not None:
+            return used_model, json.dumps(inner, ensure_ascii=False)
+        result_text = envelope.get("result")
+        if not isinstance(result_text, str) or not result_text.strip():
+            raise ValueError("Claude JSON 응답의 result 필드가 비어 있습니다.")
+        return used_model, result_text
+    return used_model, stdout
+
+
+def validate_review(raw_text: str, mode: Literal["plan", "diff"], round_num: Literal[1, 2]) -> tuple[ReviewResult, str]:
+    """리뷰어 JSON 응답을 검증하고 동적 종료 판단(next_action)을 계산합니다."""
+    data = extract_json_object(raw_text)
+    try:
+        review = ReviewResult.model_validate(data)
+    except ValidationError as exc:
+        where = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in exc.errors()[:3])
+        raise ValueError(f"리뷰 응답 형식이 스키마와 다릅니다({where}).") from None
+
+    if review.phase != mode:
+        raise ValueError(f"리뷰 응답의 phase({review.phase})가 요청({mode})과 다릅니다.")
+    if review.round != round_num:
+        raise ValueError(f"리뷰 응답의 round({review.round})가 요청({round_num})과 다릅니다.")
+
+    # 안전 불변식: blocking 이슈가 있으면 APPROVE로 처리하지 않습니다.
+    if review.blocking and review.verdict == "APPROVE":
+        review = review.model_copy(update={"verdict": "REVISE", "follow_up_needed": round_num < MAX_ROUNDS})
+
+    if review.verdict == "APPROVE" and not review.blocking:
+        next_action = "done"
+    elif round_num < MAX_ROUNDS:
+        next_action = "round_2"
+    else:
+        next_action = "finalize_with_tradeoffs"
+    return review, next_action
+
+
+def write_atomic(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _read_optional(text: str | None, file_path: str | None) -> str:
+    if file_path == "-":
+        return sys.stdin.read()
+    if file_path:
+        return Path(file_path).read_text(encoding="utf-8")
+    return text or ""
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Claude ↔ Gemini 상호 코드 리뷰 오케스트레이터")
+    parser.add_argument("--reviewer", choices=("gemini", "claude"), required=True, help="호출할 리뷰어 에이전트")
+    parser.add_argument("--mode", choices=("plan", "diff"), required=True, help="리뷰 단계 (plan: 설계, diff: 구현)")
+    parser.add_argument("--round", dest="round_num", type=int, default=1, help="리뷰 라운드 (1 또는 2)")
+    parser.add_argument("--request", help="원래 사용자 요청 요약 텍스트")
+    parser.add_argument("--request-file", help="사용자 요청 파일 경로 ('-'는 stdin)")
+    parser.add_argument("--context", help="설계안(plan) 또는 Driver 설명/테스트 결과(diff)")
+    parser.add_argument("--context-file", help="컨텍스트 파일 경로 ('-'는 stdin)")
+    parser.add_argument("--prev-review", help="Round 2에서 참고할 Round 1 리뷰 JSON 파일 경로")
+    parser.add_argument("--base-ref", help="diff 모드 비교 기준 git ref (기본: HEAD)")
+    parser.add_argument("--no-auto-diff", action="store_true", help="diff 모드에서 자동 git diff 수집을 끔")
+    parser.add_argument("--repo", default=str(REPO_ROOT), help="대상 git 레포 경로")
+    parser.add_argument("--timeout", type=int, default=None, help="리뷰어 응답 제한 시간(초)")
+    parser.add_argument("--save", help="리뷰 결과 JSON을 원자적으로 저장할 파일 경로")
+    args = parser.parse_args(argv)
+    if args.round_num not in (1, 2):
+        parser.error(f"--round는 1 또는 2만 허용됩니다(최대 {MAX_ROUNDS}라운드): {args.round_num}")
+    if args.request_file == "-" and args.context_file == "-":
+        parser.error("--request-file과 --context-file에 동시에 '-' (stdin)을 지정할 수 없습니다.")
+    if args.timeout is not None and args.timeout <= 0:
+        parser.error("--timeout은 1초 이상의 양수여야 합니다.")
+    return args
+
+
+def _resolve_timeout(cli_timeout: int | None) -> int:
+    if cli_timeout is not None:
+        return cli_timeout
+    raw = os.environ.get("PEER_REVIEW_TIMEOUT_S", "").strip()
+    if raw:
+        try:
+            val = int(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return DEFAULT_TIMEOUT_S
+
+
+async def run_review(args: argparse.Namespace) -> tuple[int, dict]:
+    load_dotenv(REPO_ROOT / ".env")
+    repo = Path(args.repo).resolve()
+    timeout_s = _resolve_timeout(args.timeout)
+
+    request_text = _read_optional(args.request, args.request_file)
+    context_text = _read_optional(args.context, args.context_file)
+    prev_review_text = Path(args.prev_review).read_text(encoding="utf-8") if args.prev_review else ""
+    diff_text = "" if (args.mode != "diff" or args.no_auto_diff) else collect_git_diff(repo, args.base_ref)
+
+    if args.mode == "plan" and not context_text.strip():
+        return 2, {"status": "failed", "error": "plan 모드에서는 --context 또는 --context-file로 설계안을 전달해야 합니다."}
+    if args.mode == "diff" and not (diff_text.strip() or context_text.strip()):
+        return 2, {"status": "failed", "error": "diff 모드에서 검토할 변경 내역이나 컨텍스트가 없습니다."}
+
+    prompt_text = build_prompt(
+        repo=repo,
+        mode=args.mode,
+        round_num=args.round_num,
+        request_text=request_text,
+        context_text=context_text,
+        diff_text=diff_text,
+        prev_review_text=prev_review_text,
+    )
+
+    try:
+        if args.reviewer == "gemini":
+            model, raw = await call_gemini(prompt_text, timeout_s)
+        else:
+            model, raw = await call_claude(prompt_text, timeout_s)
+        review, next_action = validate_review(raw, args.mode, args.round_num)
+        payload = {
+            "status": "ok",
+            "reviewer": args.reviewer,
+            "model": model,
+            "mode": args.mode,
+            "round": args.round_num,
+            "next_action": next_action,
+            "review": review.model_dump(),
+        }
+        if args.save:
+            write_atomic(Path(args.save), json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        return 0, payload
+    except asyncio.TimeoutError:
+        reason = f"{args.reviewer} 리뷰어 응답 시간 초과({timeout_s}초)."
+    except ValueError as exc:
+        reason = str(exc)
+    except Exception as exc:
+        reason = f"{args.reviewer} 리뷰어 호출 중 예외 발생: {type(exc).__name__}: {exc}"
+
+    payload = {
+        "status": "failed",
+        "reviewer": args.reviewer,
+        "mode": args.mode,
+        "round": args.round_num,
+        "error": reason,
+        "fallback": (
+            f"상호 코드 리뷰 미완료 (사유: {reason}). 무한 재시도하지 않고 자체 체크리스트 점검 및 "
+            "전체 테스트(ruff + 회귀 테스트)를 완료한 뒤 사용자 보고에 이 사유를 명시하세요."
+        ),
+    }
+    if args.save:
+        write_atomic(Path(args.save), json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    return 1, payload
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    code, payload = asyncio.run(run_review(args))
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -8,12 +8,18 @@ ANNOTATIONS = ToolAnnotations(title="블로그 작성 자료 확정", readOnlyHi
 
 
 async def prepare_writing_packet(brief: Brief) -> dict:
-    """글감 수집을 마친 뒤 호출합니다. 가이드, 이번 글에 연결한 미리보기·리서치, 요청과 정정을 한 번 확정합니다.
-    작성자가 gemini면 이 호출이 확정한 묶음으로 Gemini 문안 작성을 바로 시작하고 generation_id를 돌려줍니다.
-    그때는 Claude가 쓰지 말고 gemini_draft_status(generation_id, wait_seconds=10)로 조회만 합니다.
+    """글감 수집과 마케팅 토의를 마친 뒤 호출합니다. 가이드, 이번 글에 연결한 미리보기·리서치, 합의 전략서(agreed_plan)를 한 번 확정합니다.
+    작성자가 gemini이고 EDITORIAL_DISCUSSION=true면 먼저 discuss_post_plan → discussion_status를 마친 discussion_id가 필수입니다.
+    확정과 동시에 Gemini 본문 작성을 바로 시작해 generation_id를 돌려주므로 gemini_draft_status(generation_id, wait_seconds=10)로 조회만 합니다.
     작성자가 claude면 read_writing_packet(packet_id, page=0..pages-1)로 모두 읽고 씁니다. 네이버 저장은 없습니다."""
     p = writing_packet.freeze(brief)
-    out = {"packet_id": p.packet_id, "images": len(p.images), "pages": 1 + len(p.pages), "writer": config.DRAFT_WRITER}
+    out = {
+        "packet_id": p.packet_id,
+        "images": len(p.images),
+        "pages": 1 + len(p.pages),
+        "writer": config.DRAFT_WRITER,
+        "discussion_status": p.discussion_status,
+    }
     missing = brief.sections_without_fill()
     if missing:
         out["slot_warnings"] = (f"직접 입력 자리(fill)가 없는 소제목 구역 {len(missing)}곳: {missing[:5]}. 그 구역에 사진이 있으면 "

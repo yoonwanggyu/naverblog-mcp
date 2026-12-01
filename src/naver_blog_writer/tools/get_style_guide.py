@@ -13,8 +13,8 @@ ANNOTATIONS = ToolAnnotations(title="스타일 가이드 읽기 (내 글 5개, �
 async def get_style_guide(topic: Topic = "맛집", refresh: bool = True) -> dict:
     """블로그 글쓰기 요청이면 가장 먼저 호출합니다. '써줘', '정리해줘', '후기' 등 표현과 상관없이 글쓰기 요청이면 항상 호출합니다.
 
-    topic: 쓸 글의 주제(맛집, 카페, 데이트, 여행, 해외여행, 결혼준비, 취업준비). 식당 후기는 '맛집'.
-    1) 화면에 보이는 브라우저로 내 블로그(NAVER_BLOG_ID)의 최근 게시물을 최대 5개 읽어 '내 스타일'(10절)을 새로 만듭니다.
+    topic: 쓸 글의 주제(맛집, 카페, 데이트, 여행, 해외여행, 쇼핑, 결혼준비, 취업준비). 식당 후기는 '맛집'.
+    1) 화면에 보이는 브라우저로 내 블로그(NAVER_BLOG_ID)의 같은 카테고리(예: FOOD.zip) 최근 게시물을 최대 5개 읽어 '내 스타일'(10절)을 새로 만듭니다.
     2) 그 주제의 '최신 경향'(부록 B)이 7일보다 오래됐으면 네이버 주제별 인기글을 다시 분석합니다(최대 15편, 수치만).
        READ_OTHER_BLOGS=false면 이 단계는 건너뜁니다.
     3) 기본 가이드 + 최신 경향 + 내 스타일 + 개인 고정 규칙을 합친 전체 가이드를 돌려줍니다. 이 가이드대로만 씁니다.
@@ -27,8 +27,9 @@ async def get_style_guide(topic: Topic = "맛집", refresh: bool = True) -> dict
         try:
             async with browser_session() as (_ctx, page):
                 try:
-                    data = await blog_reader.sync_recent_posts(page, config.BLOG_ID)
-                    sync = {"refreshed": True, "posts_read": len(data["posts"]), "synced_at": data["synced_at"],
+                    data = await blog_reader.sync_recent_posts(page, config.BLOG_ID, topic=topic)
+                    sync = {"refreshed": True, "topic": topic, "match_note": data.get("match_note", ""),
+                            "posts_read": len(data["posts"]), "synced_at": data["synced_at"],
                             "titles": [p["title"] for p in data["posts"]], "errors": data["errors"]}
                     if not data["posts"]:
                         sync["note"] = "아직 읽을 수 있는 게시물이 없어 기본 가이드만 적용합니다."

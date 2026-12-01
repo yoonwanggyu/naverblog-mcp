@@ -18,11 +18,12 @@ import unicodedata
 from difflib import SequenceMatcher
 
 from .. import config
-from . import blog_reader, place_reviews
+from . import blog_reader, place_reviews, sponsor_reviews
 from .formatting import fact_line, split_sentences
 
 KEEP = 5
 HOOK_PATTERNS = ("인사형", "상황형", "질문형", "요약형", "감성형")  # 도입 유형 (스타일 가이드 4-3절)
+OTHER_SOURCES = {"같은 장소 리뷰", "협찬 참고 리뷰"}
 
 
 def _dir():
@@ -76,8 +77,11 @@ def comparison_posts() -> list[dict]:
     blog = [{**p, "source": "블로그"} for p in blog_reader.load_cache().get("posts", [])]
     titles = {_norm(p.get("title", "")) for p in blog}
     drafts = [{**p, "source": "임시저장"} for p in recent() if _norm(p.get("title", "")) not in titles]
-    others = ([{**p, "source": "같은 장소 리뷰"} for p in place_reviews.load_recent_for_overlap()]
-              if config.READ_OTHER_BLOGS else [])
+    others = (
+        [{**p, "source": "같은 장소 리뷰"} for p in place_reviews.load_recent_for_overlap()]
+        + [{**p, "source": "협찬 참고 리뷰"} for p in place_reviews.load_overlap_from(sponsor_reviews.cache_dir())]
+        if config.READ_OTHER_BLOGS else []
+    )
     return blog + drafts + others
 
 
@@ -89,7 +93,7 @@ def overlap_warnings(title: str, main_keyword: str | None, hook_pattern: str | N
         return []
     w: list[str] = []
     drafts = [p for p in past if p["source"] == "임시저장"]
-    mine = [p for p in past if p["source"] != "같은 장소 리뷰"]
+    mine = [p for p in past if p["source"] not in OTHER_SOURCES]
     if hook_pattern and drafts and hook_pattern == drafts[0].get("hook_pattern"):
         w.append(f"도입 유형 '{hook_pattern}'이 직전 글과 같습니다. 다른 유형으로 시작하세요.")
     if main_keyword:
@@ -100,7 +104,7 @@ def overlap_warnings(title: str, main_keyword: str | None, hook_pattern: str | N
     for p in past:
         r = _sim(title, p.get("title", ""))
         if r >= 0.6:
-            w.append(f"제목이 {'다른 사람의 같은 장소 리뷰' if p['source'] == '같은 장소 리뷰' else '최근 글(' + p['source'] + ')'} "
+            w.append(f"제목이 {'다른 사람의 ' + p['source'] if p['source'] in OTHER_SOURCES else '최근 글(' + p['source'] + ')'} "
                      f"'{p.get('title')}'과 {r:.0%} 비슷합니다.")
     past_subs = {_norm(s): p.get("title") for p in past for s in p.get("subtitles", [])}
     dup_subs = [s for s in subtitles if _norm(s) in past_subs]
@@ -121,7 +125,7 @@ def overlap_warnings(title: str, main_keyword: str | None, hook_pattern: str | N
             norm = [_norm(s) for p in group for s in _sentences(p.get("body") or "")]
             return [s for s in new_sents if any(SequenceMatcher(None, _norm(s), q).ratio() >= 0.85 for q in norm if q)]
 
-        others = [p for p in past if p["source"] == "같은 장소 리뷰"]
+        others = [p for p in past if p["source"] in OTHER_SOURCES]
         copied = near(others) if others else []
         if copied:
             w.append(f"같은 장소의 다른 사람 리뷰와 거의 같은 문장이 {len(copied)}개 있습니다(예: '{copied[0][:30]}'). "

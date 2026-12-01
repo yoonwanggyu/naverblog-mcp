@@ -48,6 +48,49 @@ def fake_agy():
     req = request("session/prompt")
     content = req["params"]["prompt"]
     prompt = content[0]["text"]
+    if "[현재 토의 라운드]" in prompt:
+        # 토의 단계는 항상 텍스트 전용(이미지 0장)이며 비공개 본문 캐시·URL이 포함되지 않습니다.
+        assert len(content) == 1, f"토의 단계에 이미지가 포함됐습니다: {len(content) - 1}장"
+        assert all(s in prompt for s in ("내본문예시_SENTINEL", "개인규칙_SENTINEL", "최신경향_SENTINEL", "가지구이가 달달했어요"))
+        assert not any(s in prompt for s in ("비공개비교_SENTINEL", "https://blog.naver.com/testblog/123"))
+        time.sleep(0.05)
+        if feature == "council_permission":
+            send({"id": 121, "method": "session/request_permission", "params": {"sessionId": "s"}})
+            assert json.loads(sys.stdin.readline())["result"]["outcome"]["outcome"] == "cancelled"
+            return
+        if feature == "council_bad_json":
+            send({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "깨진 응답입니다"}}}})
+            send({"id": req["id"], "result": {"stopReason": "end_turn"}})
+            return
+        rnum = 2 if "Round 2/2" in prompt else 1
+        if rnum == 2:
+            assert "[Round 1 Gemini 의견]" in prompt and "[Round 2 Claude 수정안·반론]" in prompt
+        plan_obj = {
+            "target_keywords": {"main": "종이동 전시 종이학", "sub": ["종이학 전시", "주말 데이트"]},
+            "title_direction": "💑 DATE.zip | 종이동, 종이학 전시 주말 데이트 기록",
+            "hook_strategy": {"pattern": "상황형", "direction": "주말에 종이학 전시를 찾은 계기로 짧게 시작"},
+            "tone_and_vocab": {"keep_style": ["~했어요 부드러운 구어체"], "avoid_cliches": ["완벽한 조화"]},
+            "differentiation": ["타 리뷰에 없는 2관 공사 안내 반영"],
+            "structure_plan": ["도입 → 1관 동선 → 전시 감상(fill) → 마무리 상자"],
+            "photo_layout_strategy": "같은 공간 2~3장 나란히, 5장 묶음 슬라이드",
+            "discussion_summary": "토의요약_SENTINEL_GEMINI",
+        }
+        fb = {
+            "round": rnum,
+            "consensus_ready": rnum == 2 or feature != "council_pingpong",
+            "critique": ["제목에 지역과 핵심 전시 포인트를 앞으로 당기세요"],
+            "keyword_and_title": ["DATE.zip 형식에 맞춰 메인 키워드를 앞에 배치"],
+            "hook_and_structure": ["도입을 상황형으로 최근 글과 차별화"],
+            "tone_and_vocab": ["10절 구어체 유지"],
+            "differentiation": ["공사 중인 2관 정보로 실용성 강조"],
+            "photo_layout_advice": ["대표 컷 이후 나란히·슬라이드 혼합"],
+            "must_avoid": ["타 리뷰 문구 중복 금지"],
+            "recommended_plan": plan_obj,
+        }
+        text = json.dumps(fb, ensure_ascii=False)
+        send({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}})
+        send({"id": req["id"], "result": {"stopReason": "end_turn"}})
+        return
     assert hashlib.sha256(prompt.encode()).hexdigest() == args[args.index("--expected-text")+1]
     assert all(b["type"] == "image" and b["mimeType"] == "image/jpeg" for b in content[1:])
     hashes = [hashlib.sha256(base64.b64decode(b["data"], validate=True)).hexdigest() for b in content[1:]]
@@ -88,6 +131,7 @@ async def test():
     from naver_blog_writer import config
     from naver_blog_writer.core import (
         blog_reader,
+        editorial_council,
         gemini_writer,
         notes,
         post_analysis,
@@ -95,11 +139,14 @@ async def test():
         writing_packet,
         writing_sources,
     )
+    from naver_blog_writer.core.editorial_council import AgreedPlan, DiscussionProposal
     from naver_blog_writer.core.writing_packet import Brief, Slot
     from naver_blog_writer.core.writing_rules import COPY_RULES, PRIORITIES
     from naver_blog_writer.prompts.write import write
     from naver_blog_writer.server import INSTRUCTIONS, build_server
-    from naver_blog_writer.tools import extract_video_frames, find_place, place_reviews
+    from naver_blog_writer.tools import extract_video_frames, find_place, place_reviews, sponsor_reviews
+    from naver_blog_writer.tools.discuss_post_plan import discuss_post_plan
+    from naver_blog_writer.tools.discussion_status import discussion_status
     from naver_blog_writer.tools.gemini_draft_status import gemini_draft_status
     from naver_blog_writer.tools.get_style_guide import get_style_guide
     from naver_blog_writer.tools.load_research import load_research
@@ -232,7 +279,7 @@ async def test():
     assert not writing_sources.collection((await get_style_guide(refresh=False))["writing_ref"]).images
     print("PASS  두 모델의 작성 지침과 가이드 일치, 긴 메모 보존, 확정 지점과 공개 분석만 연결")
     names = {t.name for t in await build_server().list_tools()}
-    assert "gemini_draft_status" in names and "generate_gemini_draft" not in names  # Gemini 작성은 Claude가 따로 부르지 않습니다
+    assert {"sponsor_reviews", "discuss_post_plan", "discussion_status", "gemini_draft_status"} <= names and "generate_gemini_draft" not in names  # Gemini 작성은 Claude가 따로 부르지 않습니다
 
     # Windows에서도 실행 가능한 가짜 CLI: 실제 파이프·argv·cwd 처리는 그대로 두고 실행 파일만 대체합니다.
     spawn = asyncio.create_subprocess_exec
@@ -384,6 +431,116 @@ async def test():
                                                                            "place_refs": [], "review_refs": []}))
         assert text_info["images"] == 0 and text_info["pages"] == 1
         assert len(await read_writing_packet(text_info["packet_id"])) == 1
+    # sponsor_reviews(guide_ref)의 스킴 없는 도메인·URL 제거, 중복 덮어쓰기, 토의·패킷 확정 통과 검증
+    fake_sp_summary = {"platform": "레뷰", "topic": "맛집", "posts_read": 2,
+                       "note": "revu.net 및 https://example.com/ad 참고", "disclosure_position": {"front": 2}}
+    with patch.object(sponsor_reviews, "browser_session", browser_stub), \
+            patch.object(sponsor_reviews.core, "analyze_platform", new=AsyncMock(return_value=fake_sp_summary)):
+        await sponsor_reviews.sponsor_reviews("레뷰", topic="맛집", guide_ref=ref)
+        await sponsor_reviews.sponsor_reviews("레뷰", topic="맛집", guide_ref=ref)  # 중복 호출 시 덮어씀
+    sp_ev = [e for e in writing_sources.collection(ref).evidence if e.get("kind") == "sponsor_reviews"]
+    assert len(sp_ev) == 1 and "revu.net" not in json.dumps(sp_ev, ensure_ascii=False) and "https://" not in json.dumps(sp_ev, ensure_ascii=False), sp_ev
+    # 협찬 Gemini 원고 제목('[협찬] 🍣 FOOD.zip | ...') 조립 검증
+    sp_out = gemini_writer.assemble(cam, json.dumps({"title": "[협찬] 🍣 FOOD.zip | 젠스시, 일산 런치 방문 후기", "parts": [
+        {"slot": 1, "visuals": ["V1"], "lines": ["젠스시에 다녀왔어요"]}, {"slot": 2, "lines": ["좋았어요", "또 갈래요"]},
+        {"slot": 3, "visuals": ["V2", "V3"], "layout": "strip", "lines": ["필름카메라 컷"]}, {"slot": 4, "lines": ["끝", "댓글 주세요"]}]}))
+    assert sp_out["title"].startswith("[협찬] ")
+
+    # 마케팅 토의(write_method_discussion.md): 1라운드 합의, 2라운드 동적 핑퐁, 3라운드 거부, 건너뛰기/참조 불일치 차단, 이미지 0장, 실패 Fallback 검증
+    proposal = DiscussionProposal(
+        request=brief.request, title=brief.title, outline=brief.outline, memo=brief.memo,
+        guide_ref=brief.guide_ref, place_refs=brief.place_refs, review_refs=brief.review_refs,
+        facts=brief.facts, user_updates=brief.user_updates, web_findings=brief.web_findings,
+        photo_summary="사진 10장, 영상 1개. 1관 종이학 전시와 2관 공사 안내 포함.",
+        initial_plan="메인 키워드 종이동 전시 종이학, DATE.zip 제목, 상황형 도입, 나란히+슬라이드 배치",
+    )
+    with patch.object(config, "EDITORIAL_DISCUSSION", True), \
+            patch.object(place_reviews.core, "load_recent_for_overlap", side_effect=AssertionError("본문 캐시 접근")), \
+            patch.object(asyncio, "create_subprocess_exec", fake_exec):
+        # 토의 건너뛰기 및 미존재 ID 차단
+        for bad_did, word in ((None, "마케팅 토의가 필요합니다"), ("disc_missing", "없거나 만료")):
+            try:
+                await prepare_writing_packet(brief.model_copy(update={"discussion_id": bad_did}))
+            except ValueError as e:
+                assert word in str(e), str(e)
+            else:
+                raise AssertionError(f"토의 없이 prepare_writing_packet이 통과했습니다({bad_did})")
+
+        # Round 1 즉시 합의(consensus_ready=True) + 진행 중 차단 + 동일 요청 중복 방지 + discussion_summary 본문 미유입
+        feature = "ok"
+        d1 = await discuss_post_plan(proposal=proposal)
+        assert d1["status"] == "running" and d1["round"] == 1
+        assert (await discuss_post_plan(proposal=proposal))["discussion_id"] == d1["discussion_id"]
+        try:
+            await prepare_writing_packet(brief.model_copy(update={"discussion_id": d1["discussion_id"]}))
+        except ValueError as e:
+            assert "진행 중" in str(e), str(e)
+        else:
+            raise AssertionError("진행 중인 토의로 prepare_writing_packet이 통과했습니다")
+        s1 = await discussion_status(d1["discussion_id"], wait_seconds=5)
+        assert s1["status"] == "ready" and s1["feedback"]["consensus_ready"] is True and s1["can_continue"] is True
+        # ready 뒤 agreed_plan 누락 차단 및 guide_ref 불일치 차단
+        try:
+            await prepare_writing_packet(brief.model_copy(update={"discussion_id": d1["discussion_id"]}))
+        except ValueError as e:
+            assert "agreed_plan" in str(e), str(e)
+        else:
+            raise AssertionError("agreed_plan 없이 통과했습니다")
+        try:
+            await prepare_writing_packet(brief.model_copy(update={
+                "guide_ref": fresh_ref, "visual_count": 0, "place_refs": [], "review_refs": [],
+                "discussion_id": d1["discussion_id"], "agreed_plan": AgreedPlan(**s1["feedback"]["recommended_plan"]),
+            }))
+        except ValueError as e:
+            assert "일치하지 않습니다" in str(e), str(e)
+        else:
+            raise AssertionError("다른 가이드 참조로 토의가 통과했습니다")
+        agreed = AgreedPlan(**{**s1["feedback"]["recommended_plan"], "discussion_summary": "토의요약_SENTINEL_CLAUDE"})
+        pkt_with_plan = writing_packet.freeze(brief.model_copy(update={"discussion_id": d1["discussion_id"], "agreed_plan": agreed}))
+        assert pkt_with_plan.discussion_status == "ready"
+        assert "DATE.zip" in pkt_with_plan.text and "토의요약_SENTINEL_CLAUDE" not in pkt_with_plan.text
+
+        # Round 1 consensus_ready=False → Round 2 동적 핑퐁 → Round 3 거부
+        feature = "council_pingpong"
+        d2 = await discuss_post_plan(proposal=proposal.model_copy(update={"request": "시범 자료: 2라운드 핑퐁"}))
+        s2_r1 = await discussion_status(d2["discussion_id"], wait_seconds=5)
+        assert s2_r1["status"] == "ready" and s2_r1["feedback"]["consensus_ready"] is False and s2_r1["round"] == 1
+        r2_rec = await discuss_post_plan(discussion_id=d2["discussion_id"], claude_response="제목 키워드 반영 수용, 소제목 3개로 조정합니다.")
+        assert r2_rec["round"] == 2 and r2_rec["status"] == "running"
+        s2_r2 = await discussion_status(d2["discussion_id"], wait_seconds=5)
+        assert s2_r2["status"] == "ready" and s2_r2["round"] == 2 and s2_r2["can_continue"] is False and s2_r2["feedback"]["consensus_ready"] is True
+        try:
+            await discuss_post_plan(discussion_id=d2["discussion_id"], claude_response="3라운드 시도")
+        except ValueError as e:
+            assert "최대 2라운드" in str(e), str(e)
+        else:
+            raise AssertionError("3라운드 토의가 허용됐습니다")
+
+        # 토의 실패(깨진 JSON / 권한 요청) → 재요청 금지, discussion_ 접두사 저장, Fallback 통과(discussion_status='failed')
+        for fail_case in ("council_bad_json", "council_permission"):
+            feature = fail_case
+            df = await discuss_post_plan(proposal=proposal.model_copy(update={"request": "시범 자료: " + fail_case}))
+            sf = await discussion_status(df["discussion_id"], wait_seconds=5)
+            assert sf["status"] == "failed" and "재요청" not in sf["message"] and "fallback" in sf
+            if fail_case == "council_bad_json":
+                assert Path(sf["raw_saved"]).name.startswith("discussion_"), sf["raw_saved"]
+                # 같은 제안 재전송 시 재호출 없이 failed 그대로 반환
+                prev_calls = len(calls)
+                assert (await discuss_post_plan(proposal=proposal.model_copy(update={"request": "시범 자료: " + fail_case})))["status"] == "failed"
+                assert len(calls) == prev_calls
+                fb_pkt = writing_packet.freeze(brief.model_copy(update={"discussion_id": df["discussion_id"]}))
+                assert fb_pkt.discussion_status == "failed"
+
+        # 경로 포함 제안 차단
+        try:
+            await discuss_post_plan(proposal=proposal.model_copy(update={"photo_summary": "/Users/abc/secret.jpg"}))
+        except ValueError as e:
+            assert "경로" in str(e), str(e)
+        else:
+            raise AssertionError("토의에 경로가 허용됐습니다")
+    assert editorial_council.MAX_ROUNDS == 2
+    print("PASS  마케팅 토의(1라운드 합의·2라운드 동적 핑퐁·3라운드 거부·게이트·이미지 0장·요약 본문 미유입·실패 Fallback)")
+
     print("PASS  사진 장수 제한 없음(120장), Gemini 요청 크기 초과 시 부분 전송 없이 중단, 사진 없는 글은 텍스트 한 쪽만 확정")
 
 
@@ -393,5 +550,6 @@ if __name__ == "__main__":
     else:
         with tempfile.TemporaryDirectory(prefix="nbw_gemini_") as home:
             os.environ.update(HOME=home, USERPROFILE=home, NBW_NO_DOTENV="1", NBW_HOME=home, NAVER_BLOG_ID="testblog", MEDIA_ROOTS=home,
-                              READ_OTHER_BLOGS="true", DRAFT_WRITER="gemini", AGY_PATH=sys.executable, AGY_MODEL="gemini-test")
+                              READ_OTHER_BLOGS="true", DRAFT_WRITER="gemini", EDITORIAL_DISCUSSION="false", DISCUSSION_TIMEOUT_S="30",
+                              AGY_PATH=sys.executable, AGY_MODEL="gemini-test")
             asyncio.run(test())

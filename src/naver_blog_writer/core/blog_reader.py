@@ -34,6 +34,19 @@ TITLE_LIST_URL = ("https://blog.naver.com/PostTitleListAsync.naver?blogId={blog_
 POST_URL = "https://blog.naver.com/PostView.naver?blogId={blog_id}&logNo={log_no}"
 BLOG_HOME_URL = "https://blog.naver.com/{blog_id}"
 BODY_MAX_CHARS = 2500
+LIST_FETCH_LIMIT = 50
+
+# 주제별 같은 카테고리 최근 글 필터: (제목 .zip 토큰 목록, RSS <category> 단어 일치 키워드)
+TOPIC_CATEGORY_FILTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "맛집": (("FOOD.zip",), ("맛집", "식당", "음식", "food")),
+    "카페": (("CAFE.zip",), ("카페", "디저트", "cafe")),
+    "여행": (("TRIP.zip",), ("여행", "국내여행", "trip")),
+    "해외여행": (("TRIP.zip",), ("여행", "해외여행", "trip")),
+    "쇼핑": (("SHOP.zip",), ("쇼핑", "상품", "shop")),
+    "데이트": (("DATE.zip",), ("데이트", "date")),
+    "결혼준비": ((), ("결혼", "웨딩", "결혼준비")),
+    "취업준비": ((), ("취업", "취준", "면접", "취업준비")),
+}
 
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐❤]")
 _ZW = re.compile(r"[​‌‍﻿]")
@@ -241,12 +254,52 @@ def _layout_str(layout: list[str]) -> str:
     return " → ".join(out)
 
 
-def build_my_style(posts: list[dict[str, Any]], synced_at: str, blog_id: str) -> str:
+def _matches_zip(title: str, zips: tuple[str, ...]) -> bool:
+    norm = unicodedata.normalize("NFC", title or "")
+    return any(re.search(rf"(?<![A-Za-z0-9]){re.escape(z)}\s*[|｜]", norm, re.I) for z in zips)
+
+
+def _matches_category(category: str, keywords: tuple[str, ...]) -> bool:
+    if not category or not keywords:
+        return False
+    tokens = {t.casefold() for t in re.split(r"[\s/_·,|｜()\[\]-]+", unicodedata.normalize("NFC", category)) if t}
+    return any(k.casefold() in tokens for k in keywords)
+
+
+def select_for_topic(items: list[dict[str, Any]], topic: str | None, limit: int) -> tuple[list[dict[str, Any]], str]:
+    """같은 카테고리(제목 .zip 우선, 부족하면 RSS 카테고리 단어 일치) 기준으로 최신 limit편을 고릅니다.
+
+    같은 카테고리 글이 1편 이상이면 그 글만 사용하고, 0편일 때만 전체 최신 글로 대체합니다.
+    """
+    if not topic or topic not in TOPIC_CATEGORY_FILTERS:
+        return items[:limit], "전체 최근 글"
+    zips, keywords = TOPIC_CATEGORY_FILTERS[topic]
+    zip_hits = [it for it in items if _matches_zip(it.get("title", ""), zips)] if zips else []
+    seen = {it["log_no"] for it in zip_hits}
+    cat_hits = [it for it in items if it["log_no"] not in seen and _matches_category(it.get("category", ""), keywords)]
+    matched = (zip_hits + cat_hits)[:limit]
+    label = zips[0] if zips else topic
+    if matched:
+        if zips:
+            zip_n = min(len(zip_hits), len(matched))
+            extra = len(matched) - zip_n
+            detail = f"제목 {zip_n}개, 카테고리 보충 {extra}개" if extra else f"제목 {zip_n}개"
+            note = f"{label} 카테고리 최신 {len(matched)}개 선택 ({detail})"
+        else:
+            note = f"{label} 카테고리 최신 {len(matched)}개 선택"
+        return matched, note
+    fallback = items[:limit]
+    return fallback, f"{label} 카테고리 글이 없어 전체 최근 {len(fallback)}개로 대체"
+
+
+def build_my_style(posts: list[dict[str, Any]], synced_at: str, blog_id: str,
+                   topic: str | None = None, match_note: str = "") -> str:
     st = style_stats(posts)
+    scope = f"{topic} / {match_note}" if topic and match_note else f"최근 게시물 {len(posts)}개"
     lines = [
-        f"# 내 스타일 (자동 생성: {blog_id} 블로그 최근 게시물 {len(posts)}개, {synced_at})",
+        f"# 내 스타일 (자동 생성: {blog_id} 블로그 {scope}, {synced_at})",
         "",
-        "> get_style_guide가 글을 쓸 때마다 최근 게시물을 다시 읽어 이 파일을 새로 씁니다. 직접 고쳐도 덮어씁니다.",
+        "> get_style_guide가 글을 쓸 때마다 같은 카테고리의 최근 게시물을 다시 읽어 이 파일을 새로 씁니다. 직접 고쳐도 덮어씁니다.",
         "> 고정하고 싶은 개인 규칙은 STYLE_GUIDE_PATH 파일에 적으세요.",
         "",
     ]
@@ -290,8 +343,8 @@ def build_my_style(posts: list[dict[str, Any]], synced_at: str, blog_id: str) ->
     return "\n".join(lines) + "\n"
 
 
-async def sync_recent_posts(page: Page, blog_id: str, limit: int | None = None) -> dict[str, Any]:
-    """최근 게시물을 읽어 캐시와 my_style.md를 갱신합니다."""
+async def sync_recent_posts(page: Page, blog_id: str, limit: int | None = None, topic: str | None = None) -> dict[str, Any]:
+    """같은 카테고리(주제) 기준 최근 게시물을 최대 limit개 읽어 캐시와 my_style.md를 갱신합니다."""
     limit = limit or config.RECENT_POSTS_LIMIT
     if not config.HEADLESS:  # 화면으로 지켜보는 사용자에게 어떤 블로그를 읽는지 먼저 보여 줍니다.
         try:
@@ -299,19 +352,21 @@ async def sync_recent_posts(page: Page, blog_id: str, limit: int | None = None) 
             await page.wait_for_timeout(1500)
         except Exception as e:
             log.info("블로그 첫 화면 열기 실패(무시): %s", e)
-    items = await list_recent(page, blog_id, limit)
+    fetch_count = max(LIST_FETCH_LIMIT, limit) if topic else limit
+    listed = await list_recent(page, blog_id, fetch_count)
+    selected, match_note = select_for_topic(listed, topic, limit)
     posts: list[dict[str, Any]] = []
     errors: list[str] = []
-    for it in items[:limit]:
+    for it in selected[:limit]:
         try:
             posts.append(await read_post(page, blog_id, it))
         except Exception as e:
             errors.append(f"{it.get('title', it['log_no'])}: {e}")
     synced_at = time.strftime("%Y-%m-%d %H:%M:%S")
-    data = {"blog_id": blog_id, "synced_at": synced_at, "synced_ts": time.time(), "posts": posts,
-            "errors": errors, "stats": style_stats(posts)}
+    data = {"blog_id": blog_id, "topic": topic, "match_note": match_note, "synced_at": synced_at,
+            "synced_ts": time.time(), "posts": posts, "errors": errors, "stats": style_stats(posts)}
     save_cache(data)
-    config.MY_STYLE_PATH.write_text(build_my_style(posts, synced_at, blog_id), encoding="utf-8")
+    config.MY_STYLE_PATH.write_text(build_my_style(posts, synced_at, blog_id, topic=topic, match_note=match_note), encoding="utf-8")
     return data
 
 

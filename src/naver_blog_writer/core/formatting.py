@@ -55,8 +55,20 @@ FAQ_SUBTITLE = re.compile(r"자주\s?묻는\s?질문|FAQ|Q\s?&\s?A", re.I)
 GIMMICK = re.compile(r"뭐로\s?보이|무엇일까요|뭘까요|정답은|맞혀\s?보|퀴즈|퍼레이드|향연|대잔치|릴레이|쉼표|끝판왕|신세계")
 # 음식 생김새를 사진 보고 해설하는 줄(음식 이름과 설명은 fill의 추천 문구로만 씁니다)
 PHOTO_NARRATION = re.compile(r"접시|한\s?점|단면|올라가|올라와|놓여|담겨|색이|윤기|모양|빼곡|그을린|껍질|속이\s?꽉|토핑|소스가|소스 위")
-# 제목 맨 앞 [분류]
-TITLE_DOMAINS = ("맛집 추천", "카페 추천", "데이트 기록", "여행 기록", "일상", "웨딩 준비", "결혼 준비", "취준 기록")
+# 제목 카테고리별 `.zip |` 접두사 (이모지 + FOOD/CAFE/TRIP/SHOP/DATE.zip | ...)
+TITLE_ZIPS = ("FOOD.zip", "CAFE.zip", "TRIP.zip", "SHOP.zip", "DATE.zip")
+TAG_MIN = 10
+TAG_MAX = 30
+
+
+def missing_sponsor_prefix(title: str, sponsored: str | None) -> bool:
+    """협찬 글(sponsored 설정)인데 제목 맨 앞에 '[협찬]'이 없는지 검사합니다."""
+    return bool(sponsored and sponsored.strip() and not title.strip().startswith("[협찬]"))
+
+
+def tags_over_limit(tags: list[str] | None) -> bool:
+    """네이버 블로그 태그 최대 한도(30개)를 넘었는지 검사합니다."""
+    return bool(tags and len(tags) > TAG_MAX)
 
 
 def clean_line(s: str) -> str:
@@ -197,21 +209,25 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     if not 20 <= len(t) <= 60:
         w.append(f"제목 길이 {len(t)}자. 권장 30~55자.")
     t_body = re.sub(r"^\[(협찬|광고)\]\s*", "", t)
-    m = re.match(r"^\[([^\]]+)\]", t_body)
+    lead_emoji = _EMOJI.match(t_body)
+    if not lead_emoji:
+        w.append("제목 맨 앞에 주제에 맞는 이모지를 1개 붙입니다(예: 🍣 FOOD.zip | 식당명, ...).")
+    after_emoji = t_body[lead_emoji.end():].lstrip("\ufe0f ") if lead_emoji else t_body
+    m = re.match(r"^([A-Za-z]+\.zip)\s*[|｜]\s*(.+)", after_emoji)
     if not m:
-        w.append("제목은 [분류]로 시작합니다: [맛집 추천] 상호명 시간대 위치 내돈내산 후기 (feat. 특징) 이모지 (스타일 가이드 4-6절).")
-    elif m.group(1).strip() not in TITLE_DOMAINS:
-        w.append(f"제목 분류 [{m.group(1)}] 대신 {', '.join('[' + d + ']' for d in TITLE_DOMAINS)} 중 하나를 씁니다.")
-    if not _EMOJI.search(t[-3:]):
-        w.append("제목 맨 끝에 이모지를 1개 붙입니다(예: 🍣 ☕ 🍷).")
+        w.append("제목은 '(이모지) <분류>.zip | 대상명, ...' 형식으로 씁니다(FOOD.zip, CAFE.zip, TRIP.zip, SHOP.zip, DATE.zip).")
+    elif m.group(1) not in TITLE_ZIPS:
+        w.append(f"제목 분류 '{m.group(1)}' 대신 {', '.join(TITLE_ZIPS)} 중 하나를 씁니다.")
     if re.search(r"[!?~@#$%^*=+<>{}\\]", t):
         w.append("제목에 ! ? ~ # 같은 기호가 있습니다. 쓸 수 있는 기호는 [ ] ｜ | , & ( ) . 정도입니다.")
     if len(_EMOJI.findall(t)) > 1:
-        w.append("제목 이모지는 맨 끝에 1개까지만 씁니다.")
+        w.append("제목 이모지는 맨 앞에 1개까지만 씁니다.")
     if re.search(r"부터.{1,25}까지", t):
         w.append("제목에 '~부터 ~까지'처럼 음식을 늘어놓지 않습니다. 음식 이름은 제목에 쓰지 않습니다.")
     if sponsored and "내돈내산" in t:
         w.append("협찬 글 제목에 '내돈내산'을 쓸 수 없습니다(법적 표기 위반).")
+    if missing_sponsor_prefix(t, sponsored):
+        w.append("협찬 글은 제목 맨 앞에 '[협찬]'을 반드시 넣습니다(예: [협찬] 🍣 FOOD.zip | 식당명, ...).")
 
     total = run = max_run = 0
     n_img = 0
@@ -255,8 +271,8 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
         w.append(f"본문이 {total}자(공백 제외)로 깁니다. 3,000자 안쪽을 권장합니다.")
     if n_img < 3:
         w.append(f"사진이 {n_img}장입니다. 장소 후기는 10장 이상이 보통입니다.")
-    if tags is not None and not 5 <= len(tags) <= 15:
-        w.append(f"태그가 {len(tags)}개입니다. 8~12개를 권장합니다.")
+    if tags is not None and not TAG_MIN <= len(tags) <= TAG_MAX:
+        w.append(f"태그가 {len(tags)}개입니다. 최소 {TAG_MIN}개~최대 {TAG_MAX}개(네이버 한도)로 상호·대상명·위치·커플데이트·핵심 키워드 등 검색 노출에 유리한 태그를 채우세요.")
     if sponsored is not None and not any(k in sponsored for k in SPONSOR_WORDS):
         w.append("협찬 문구에 '협찬', '광고', '제공받아' 같은 명확한 표현이 없습니다.")
 

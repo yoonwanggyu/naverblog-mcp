@@ -3,12 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import os
-import re
-import shutil
-import time
 from dataclasses import dataclass
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -17,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from .. import config
 from . import agy_acp, formatting, media, writing_packet
+from .agy_acp import FAILED_DIR_KEEP, executable, json_object, keep_failed
 from .writing_packet import LOCAL_OR_URL, Packet, Short
 
 # 빈 문자열 줄은 문단 사이 빈 줄입니다(가이드의 '생각이 바뀌는 곳에 빈 줄'). 실제 Gemini 원고에서 확인했습니다.
@@ -85,28 +81,6 @@ def _photo_blocks(packet: Packet, part: Part, kind: str, used: set[int]) -> list
     return [{"type": "gallery", "layout": layout, "paths": chunk} for chunk in media.split_even(paths, most)]
 
 
-def _json_object(response: str) -> object:
-    """응답에서 JSON 객체 하나를 꺼냅니다. 앞뒤 설명 문장이나 ```json 울타리는 허용하고, 객체가 둘 이상이면 거부합니다."""
-    text = response.strip()
-    fence = re.search(r"```(?:json)?\s*\n(.*?)\n?```", text, re.S)
-    if fence:
-        text = fence.group(1).strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-    start = text.find("{")
-    if start < 0:
-        raise ValueError("Gemini 응답에 JSON 원고가 없습니다.")
-    try:
-        data, end = json.JSONDecoder().raw_decode(text, start)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Gemini 응답의 JSON이 깨졌습니다({e.msg}, {e.pos}번째 글자). 응답이 잘렸을 수 있습니다.") from None
-    if "{" in text[end:]:
-        raise ValueError("Gemini 응답에 원고가 둘 이상 있습니다.")
-    return data
-
-
 def _clean_lines(kind: str, lines: list[str]) -> list[str]:
     """text는 문단 사이 빈 줄을 하나로 모으고 앞뒤 빈 줄을 지웁니다. 나머지 자리는 빈 줄을 쓰지 않으므로 뺍니다."""
     if kind != "text":
@@ -122,7 +96,7 @@ def _clean_lines(kind: str, lines: list[str]) -> list[str]:
 
 def assemble(packet: Packet, response: str) -> dict:
     # ACP의 출력은 텍스트입니다. 원고 한 개만 허용하고 나머지 필드/누락/잘린 JSON은 거부합니다.
-    data = _json_object(response)
+    data = json_object(response)
     try:
         copy = Copy.model_validate(data)
     except ValidationError as e:
@@ -176,29 +150,10 @@ def _layout_summary(blocks: list[dict]) -> dict[str, int]:
     return out
 
 
-def executable() -> str:
-    exe = shutil.which(config.AGY_PATH)
-    if not exe:
-        raise ValueError("agy를 찾을 수 없습니다. AGY_PATH에 실행 파일의 절대경로를 설정하세요.")
-    if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", config.AGY_MODEL):
-        raise ValueError("AGY_MODEL에는 agy models에 표시되는 Gemini 모델 ID를 설정하세요.")
-    return os.path.abspath(exe)
-
-
 FALLBACK = ("Gemini에 다시 요청하지 않습니다. 사용자에게 실패 이유를 한 줄로 알린 뒤, 같은 packet_id를 "
             "read_writing_packet(packet_id, page=0..pages-1)로 모두 읽고 Claude가 직접 씁니다. 이후 점검과 임시저장 단계는 같습니다.")
-FAILED_DIR_KEEP = 5
 
-
-def _keep_failed(generation_id: str, response: str, message: str = ""):
-    """실패 이유와 원문을 로컬에만 남깁니다(최근 5개). 외부로 보내지 않습니다. 첫 줄이 실패 이유입니다."""
-    folder = config.HOME / "gemini_failed"
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{time.strftime('%Y%m%d_%H%M%S')}_{generation_id[:8]}.txt"
-    path.write_text(f"# 실패 이유: {message}\n{response}", encoding="utf-8")
-    for old in sorted(folder.glob("*.txt"))[:-FAILED_DIR_KEEP]:
-        old.unlink(missing_ok=True)
-    return path
+__all__ = ["FAILED_DIR_KEEP", "FALLBACK", "assemble", "executable", "json_object", "keep_failed", "outcome", "start", "status"]
 
 
 @dataclass
@@ -240,7 +195,7 @@ async def start(packet_id: str) -> dict:
         out = {"status": "failed", "message": message, "packet_id": packet_id, "fallback": FALLBACK}
         log.warning("Gemini 문안 실패(%s): %s", generation_id[:8], message)   # 2탄 실패 이유가 남지 않았던 문제(2026-11-27)
         if response is not None:
-            out["raw_saved"] = str(_keep_failed(generation_id, response, message))
+            out["raw_saved"] = str(keep_failed(generation_id, response, message))
         return out
 
     _latest = Generation(generation_id, packet_id, asyncio.create_task(run()))

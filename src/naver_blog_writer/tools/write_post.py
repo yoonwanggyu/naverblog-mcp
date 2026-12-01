@@ -275,8 +275,8 @@ async def write_post(
       가독성 있게 정합니다(스타일 가이드 4-6절). dry_run의 layout_preview로 모바일 화면 순서를 확인하고 고친 뒤 저장합니다.
     - video는 폴더의 영상 파일을 그대로 올립니다(위치 정보 제거). 폴더에 영상이 여러 개면 사용자에게 고르게 한 뒤
       고른 영상만 user_selected=true로 넣습니다. 영상 업로드는 크기에 따라 시간이 걸립니다.
-    - sponsored: 협찬이면 표기 문구를 넣습니다. 본문 첫 블록으로 통째로 들어갑니다.
-    - tags: 8~12개. 본문 끝에 #태그로 들어갑니다.
+    - sponsored: 협찬이면 표기 문구를 넣습니다. 본문 첫 블록으로 통째로 들어가며, 제목 맨 앞에 '[협찬]'이 필수입니다(누락 시 저장 거부).
+    - tags: 최소 10개~최대 30개(네이버 한도). 식당명·위치·커플데이트·핵심 메뉴 등 검색 노출에 유리한 태그를 본문 끝에 #태그로 넣습니다.
     - main_keyword, hook_pattern(도입 유형): 최근 글과 겹치는지 비교하는 데 쓰고, 기록에도 남깁니다. 항상 채웁니다.
     - dry_run=true: 브라우저 없이 정리 결과와 경고(lint, 겹침)만 돌려줍니다. 먼저 한 번 호출하세요.
     - 검증은 저장 직전 텍스트 대조 1회입니다. 불일치가 있어도 저장하고 보고만 합니다. 재시도는 사용자에게 먼저 묻습니다.
@@ -312,6 +312,10 @@ async def write_post(
     if meta:
         raise ValueError(f"본문에 독자에게 필요 없는 줄이 {len(meta)}개 있습니다(사진·배치 설명이나 작업 과정): {meta[:5]}. "
                          "이 줄들을 지우고 다시 저장하세요. 사진만으로 충분한 자리는 글을 쓰지 않습니다.")
+    if formatting.missing_sponsor_prefix(title, sponsored):
+        raise ValueError("협찬 글은 제목 맨 앞에 '[협찬]'을 반드시 넣어야 합니다(예: [협찬] 🍣 FOOD.zip | 식당명, ...).")
+    if formatting.tags_over_limit(tags):
+        raise ValueError(f"네이버 블로그 태그는 최대 {formatting.TAG_MAX}개까지입니다(현재 {len(tags or [])}개). 10~30개 사이로 맞춰 주세요.")
     used = history.drafts_today()
     if used >= config.DAILY_DRAFT_LIMIT:
         raise RuntimeError(f"오늘 임시저장 {used}건으로 하루 한도({config.DAILY_DRAFT_LIMIT}건)에 도달했습니다.")
@@ -385,6 +389,7 @@ async def _process(title: str, blocks: list[Block], tags: list[str] | None, main
         "main_keyword": main_keyword,
         "hook_pattern": hook_pattern,
         "to_fill_before_publish": to_fill,
+        "style_sync_topic": blog_reader.load_cache().get("topic"),
         "compared_with": [f"{p['source']}: {p.get('title')}" for p in archive.comparison_posts()],
         **formatting.layout_preview(dumped),
         "lint_warnings": warnings,

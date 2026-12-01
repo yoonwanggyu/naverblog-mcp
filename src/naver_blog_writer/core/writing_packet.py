@@ -4,19 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import time
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .. import config
-from . import writing_sources
+from . import editorial_council, writing_sources
+from .editorial_council import LOCAL_OR_URL, AgreedPlan, Short
 from .writing_rules import COPY_RULES, PRIORITIES
-
-Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-LOCAL_OR_URL = re.compile(r"https?://|file://|(?:^|[\s\"'])~[/\\]|/(?:Users|Volumes|home|private|mnt)/|[a-z]:[\\/]", re.I)
 
 
 class Slot(BaseModel):
@@ -39,6 +36,8 @@ class Brief(BaseModel):
     web_findings: list[str] = Field(description="외부 검색으로 확인한 글쓰기 자료와 출처명·기준일, 없으면 []")
     visual_count: int = Field(ge=0, description="이번 글에서 실제로 본 사진+영상 장면 수(서로 다른 V번호 개수). 같은 사진을 다시 본 것은 한 장. 텍스트 글은 0")
     slots: list[Slot] = Field(min_length=1, max_length=300)   # 모음집(장소 68곳 → 자리 138개)도 들어가게
+    discussion_id: str | None = Field(default=None, description="DRAFT_WRITER=gemini & EDITORIAL_DISCUSSION=true일 때 필수. discuss_post_plan의 discussion_id")
+    agreed_plan: AgreedPlan | None = Field(default=None, description="토의에서 합의한 최종 글쓰기 전략서(키워드·제목 각도·도입 훅·말투·차별화·구성·배치)")
 
     @model_validator(mode="after")
     def _needs_fill(self) -> Brief:
@@ -85,6 +84,7 @@ slide(2~10장을 옆으로 넘겨 보기, 장수가 많고 다 볼 필요 없을
 한도보다 많이 놓으면 서버가 같은 배치로 고르게 나눈다(슬라이드 29장 → 10·10·9).
 배치는 evidence의 사진 이름(name)과 photo_groups(이름이 같고 번호만 다른 사진), 글 유형(post_kind_hint),
 place_reviews·가이드 10절(내 글)·부록 B의 photo_layout을 보고 모바일에서 읽기 좋게 고른다. 고정된 정답은 없다.
+입력에 agreed_plan이 있으면 Claude와 Gemini가 사전에 합의한 전략서이므로 키워드·제목 각도·도입 훅·말투/용어·차별화·구성·사진 배치 기준을 최우선 집필 지침으로 따른다(단, 전략 근거·토의 과정은 본문에 쓰지 않는다).
 사진(photo의 V번호)은 모두 한 번씩 쓰는 것이 기본이고 순서는 촬영 순서(scan의 order)를 따른다. 흐리거나 거의 같은 사진,
 개인정보가 보이는 사진만 빼고 skipped에 V번호와 이유를 적는다. 영상 장면(video_frame)은 visuals에 넣지 않는다.
 설명 문장이나 코드 울타리 없이 아래 형태의 JSON 객체 하나만 반환한다(visuals, layout, skipped는 필요할 때만).
@@ -100,6 +100,7 @@ class Packet:
     pages: tuple[tuple[int, int], ...]
     visuals: tuple[tuple[str, str], ...]   # V번호 순서의 (종류, 파일 경로). Gemini에게 보내지 않고 원고를 블록으로 바꿀 때만 씁니다
     expires: float
+    discussion_status: str = "disabled"
 
 
 _packets: dict[str, Packet] = {}
@@ -118,7 +119,19 @@ def freeze(brief: Brief) -> Packet:
     if config.DRAFT_WRITER == "gemini" and sum(map(len, images)) > GEMINI_IMAGE_BYTES:
         raise ValueError(f"사진 미리보기 {len(images)}장이 {sum(map(len, images)) / 1024**2:.1f}MiB로 Gemini 요청 한 번의 크기 한계(12MiB)를 넘습니다. "
                          "사진을 빼지 않았고 아무것도 보내지 않았습니다. 사용자에게 알리고 DRAFT_WRITER=claude로 쓸지 물으세요.")
-    data = brief.model_dump(exclude={"guide_ref", "place_refs", "review_refs"})
+    discussion_status = "disabled"
+    if config.DRAFT_WRITER == "gemini" and config.EDITORIAL_DISCUSSION:
+        discussion_status = editorial_council.verify_for_packet(
+            brief.discussion_id, brief.guide_ref, brief.place_refs, brief.review_refs
+        )
+        if discussion_status == "ready" and brief.agreed_plan is None:
+            raise ValueError("마케팅 토의가 완료됐습니다. 양측 의견을 종합한 agreed_plan을 함께 전달하세요.")
+    data = brief.model_dump(exclude={"guide_ref", "place_refs", "review_refs", "discussion_id", "agreed_plan"})
+    if brief.agreed_plan is not None:
+        # 대화 보고용 discussion_summary는 본문 유입을 막기 위해 집필 패킷에서 제외합니다.
+        data["agreed_plan"] = brief.agreed_plan.for_packet()
+    if discussion_status != "disabled":
+        data["discussion_status"] = discussion_status
     raw = json.dumps(data, ensure_ascii=False)
     if LOCAL_OR_URL.search(raw) or writing_sources.without_locations(raw) != raw:
         raise ValueError("글감에서 파일 경로·URL만 제외하세요. 요청·메모는 요약하지 않습니다.")
@@ -153,7 +166,7 @@ def freeze(brief: Brief) -> Packet:
     if packet_id not in _packets and len(_packets) >= 4:
         del _packets[next(iter(_packets))]
     visuals = tuple((kind, str(path)) for kind, path in source.visual_sources())
-    packet = Packet(packet_id, text, images, tuple(brief.slots), tuple(pages), visuals, now + 3600)
+    packet = Packet(packet_id, text, images, tuple(brief.slots), tuple(pages), visuals, now + 3600, discussion_status)
     _packets[packet_id] = packet
     return packet
 

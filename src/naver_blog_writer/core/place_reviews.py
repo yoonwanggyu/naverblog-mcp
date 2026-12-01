@@ -186,10 +186,13 @@ def record_failure(place_id: str, place_name: str, error: str) -> Path:
     return path
 
 
-def purge_expired() -> int:
+def purge_expired(folder: Path | None = None) -> int:
     """FRESH_HOURS가 지난 기록(다른 사람 글의 본문 줄 포함)을 지웁니다. 지운 파일 수."""
+    target = folder or _dir()
+    if not target.is_dir():
+        return 0
     n = 0
-    for p in _dir().glob("*.json"):
+    for p in target.glob("*.json"):
         try:
             ts = json.loads(p.read_text(encoding="utf-8")).get("analyzed_ts", 0)
         except (OSError, json.JSONDecodeError):
@@ -200,10 +203,13 @@ def purge_expired() -> int:
     return n
 
 
-def _fresh_records() -> list[dict[str, Any]]:
-    purge_expired()
+def _fresh_records(folder: Path | None = None) -> list[dict[str, Any]]:
+    target = folder or _dir()
+    purge_expired(target)
+    if not target.is_dir():
+        return []
     out = []
-    for p in sorted(_dir().glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+    for p in sorted(target.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
             out.append(json.loads(p.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError):
@@ -231,9 +237,14 @@ def find_record(place_id: str | None = None, query: str | None = None) -> dict[s
     return None
 
 
+def load_overlap_from(folder: Path) -> list[dict[str, Any]]:
+    """지정한 폴더의 FRESH_HOURS 안 기록에서 겹침 검사용 게시물 목록을 읽습니다."""
+    return [post for r in _fresh_records(folder) for post in r.get("posts", [])]
+
+
 def load_recent_for_overlap() -> list[dict[str, Any]]:
     """FRESH_HOURS 안에 분석한 모든 장소의 리뷰(겹침 비교 대상). 데이트 코스처럼 장소가 여러 곳이면 모두 비교합니다."""
-    return [post for r in _fresh_records() for post in r.get("posts", [])]
+    return load_overlap_from(_dir())
 
 
 async def analyze_place(page: Page, place_id: str, place_name: str, limit: int | None = None) -> dict[str, Any]:

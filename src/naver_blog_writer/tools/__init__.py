@@ -11,6 +11,8 @@ from mcp.server.fastmcp import FastMCP
 
 from . import (
     check_setup,
+    discuss_post_plan,
+    discussion_status,
     draft_status,
     extract_video_frames,
     find_place,
@@ -29,6 +31,7 @@ from . import (
     refresh_trends,
     save_research,
     scan_media,
+    sponsor_reviews,
     view_images,
     write_post,
 )
@@ -42,8 +45,11 @@ TOOLS: list[ModuleType] = [
     extract_video_frames,
     find_place,
     place_reviews,
+    sponsor_reviews,
     load_research,
     save_research,
+    discuss_post_plan,
+    discussion_status,
     prepare_writing_packet,
     read_writing_packet,
     gemini_draft_status,

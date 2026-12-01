@@ -73,16 +73,31 @@ subj = img + fill + [{"type": "text", "text": "국물이 정말 맛있었어요"
 check("주관 표현 경고(추천 문구 줄은 제외)", has(lint(subj), "주관 평가로 보이는 문장") and not has(lint(human), "주관 평가로 보이는"))
 check("제목 기호 경고(! ? ~ #)", has(lint(human, title="성수 카페 어니언 진짜 최고!! 주말 웨이팅 후기 정리"), "기호"))
 check("제목 대괄호와 ｜는 허용", not has(lint(human, title="[성수 카페] 어니언｜주말 오전 웨이팅과 빵 메뉴 후기 🥐"), "기호"))
-check("태그 수 경고(5~15 밖)", has(lint(human, tags=["a"] * 3), "태그가 3개"))
-GOOD_TITLE = "[맛집 추천] 젠스시 주말 런치 일산 킨텍스 내돈내산 후기 (feat. 캐치테이블 예약 꿀팁) 🍣"
+check("태그 수 경고(10개 미만)", has(lint(human, tags=[f"t{i}" for i in range(9)]), "태그가 9개"))
+check("태그 10~30개는 경고 없음", not has(lint(human, tags=[f"t{i}" for i in range(10)]), "태그가")
+      and not has(lint(human, tags=[f"t{i}" for i in range(30)]), "태그가"))
+check("태그 31개 이상 경고", has(lint(human, tags=[f"t{i}" for i in range(31)]), "태그가 31개"))
+GOOD_TITLE = "🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 내돈내산 후기 (feat. 캐치테이블 예약 꿀팁)"
 closing = [{"type": "quote", "style": "quotation_bubble", "text": "주말 런치 찾는 분이라면 참고해 보세요\n궁금한 점은 댓글로 남겨 주세요 :)"}]
 w = lint(human + closing, title=GOOD_TITLE)
-check("요청 형식 제목과 마무리 상자는 경고 없음", not any(k in " ".join(w) for k in ("[분류]", "이모지", "부터", "마무리 상자", "기호")), str(w))
-check("제목 [분류] 없으면 경고", has(lint(human + closing, title="일산 젠스시 주말 런치 오마카세 후기 정리 🍣"), "[분류]"))
-check("제목 분류가 목록 밖이면 경고", has(lint(human + closing, title="[일산 킨텍스] 젠스시 주말 런치 내돈내산 후기 🍣"), "중 하나를 씁니다"))
-check("제목 끝 이모지 없으면 경고", has(lint(human + closing, title="[맛집 추천] 젠스시 주말 런치 일산 킨텍스 내돈내산 후기"), "이모지를 1개"))
-check("제목에 '~부터 ~까지' 음식 나열 경고", has(lint(human + closing, title="[맛집 추천] 젠스시 주말 런치｜전복부터 구운 가지, 굵은 롤까지 🍣"), "부터 ~까지"))
-check("협찬 글 제목의 내돈내산 경고", any("내돈내산" in x for x in f.lint(GOOD_TITLE, human + closing, ["a"] * 9, "이 글은 식사를 제공받아 작성했습니다.")))
+check("요청 형식 제목과 마무리 상자는 경고 없음", not any(k in " ".join(w) for k in (".zip", "이모지", "부터", "마무리 상자", "기호")), str(w))
+for sample in (
+    "☕ CAFE.zip | 카페어니언, 성수역 평일 오전 내돈내산 후기",
+    "🛫 TRIP.zip | 후쿠오카, 2박 3일 커플 여행 첫째 날 기록",
+    "🛒 SHOP.zip | 다이슨 에어랩, 3개월 직접 써본 솔직 리뷰",
+    "💑 DATE.zip | 성수동, 점심부터 전시까지 하루 데이트 코스",
+    "[협찬] 🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 후기",
+):
+    sw = lint(human + closing, title=sample)
+    check(f"카테고리 제목 통과({sample[:14]})", not any(k in " ".join(sw) for k in (".zip", "이모지", "기호", "흑백 글자")), str(sw))
+check("제목 .zip 형식 없으면 경고", has(lint(human + closing, title="🍣 일산 젠스시 주말 런치 오마카세 후기 정리"), ".zip |"))
+check("제목 분류가 5종 밖이면 경고", has(lint(human + closing, title="🍣 DAILY.zip | 젠스시, 주말 런치 내돈내산 후기"), "중 하나를 씁니다"))
+check("제목 앞 이모지 없으면 경고", has(lint(human + closing, title="FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 내돈내산 후기"), "이모지를 1개"))
+check("제목에 '~부터 ~까지' 음식 나열 경고", has(lint(human + closing, title="🍣 FOOD.zip | 젠스시, 전복부터 구운 가지, 굵은 롤까지"), "부터 ~까지"))
+check("협찬 글 제목의 내돈내산 경고", any("내돈내산" in x for x in f.lint(GOOD_TITLE, human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")))
+check("협찬 글 제목 맨 앞 [협찬] 누락 경고", any("[협찬]" in x for x in f.lint("🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 후기", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")))
+sp_w = f.lint("[협찬] 🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 후기", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
+check("협찬 글 제목 [협찬] 포함 시 제목·협찬 경고 없음", not any(k in " ".join(sp_w) for k in (".zip", "이모지", "[협찬]", "내돈내산")), str(sp_w))
 check("마무리 상자 없으면 경고", has(lint(human, title=GOOD_TITLE), "마무리 상자"))
 quiz = human + [{"type": "subtitle", "text": "초밥 퍼레이드"}, {"type": "text", "text": "여러분은 뭐로 보이세요?\n정답은 가지예요"}] + closing
 check("퀴즈와 비유 소제목 경고", has(lint(quiz, title=GOOD_TITLE), "사람이 쓰지 않는 장치"))

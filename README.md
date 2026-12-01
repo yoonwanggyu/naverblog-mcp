@@ -11,8 +11,8 @@ Google Drive for desktop으로 동기화한 사진·영상과 블로그 자료�
 - 👀 최근 글과 리뷰 읽기, 장소 검색, 에디터 입력은 서버가 띄운 Chrome 창에서 볼 수 있습니다.
 - 🧑‍🍳 맛집·여행 상위 블로그 글 48편을 분석한 기본 가이드와 내 최근 글을 참고해, 짧은 줄·가운데 정렬·짧은 소제목으로 쓰고 지도와 정보는 앞에 둡니다.
 - ✍️ 메모에 없는 맛·분위기와 메뉴 사진 설명은 `[이 부분에 직접 입력하시기 바랍니다]`와 머리말 없는 추천 문구 3줄로 남깁니다.
-- 🤝 **Claude가 메인 에이전트**로 수집·판단·검토·저장을 맡습니다. 기본 작성자는 Claude이고, `DRAFT_WRITER=gemini`로 바꾸면 **Gemini 서브에이전트**가 같은 자료로 제목·문안과 사진 배치안을 작성합니다.
-- ⏱️ Gemini 원고 생성과 네이버 임시저장은 각각 접수 ID를 먼저 반환하고, 상태를 한 번에 최대 10초씩 조회합니다.
+- 🤝 **Claude가 메인 에이전트**로 수집·판단·검토·저장을 맡습니다. 기본 작성자는 Claude이고, `DRAFT_WRITER=gemini`로 바꾸면 집필 전에 **Claude와 Gemini가 최대 2라운드 마케팅·구성 토의**(텍스트 전용)로 방향을 합의한 뒤, **Gemini**가 합의안과 같은 자료로 제목·문안과 사진 배치안을 작성합니다.
+- ⏱️ Gemini 마케팅 토의, 원고 생성, 네이버 임시저장은 각각 접수 ID를 먼저 반환하고, 상태를 한 번에 최대 10초씩 조회합니다.
 - 🛑 자동화는 임시저장까지만 합니다. 발행 버튼은 코드에서 차단되며 사용자가 직접 발행합니다.
 
 ## 프로젝트 구조
@@ -23,15 +23,20 @@ naverblog-mcp/
 │   ├── server.py, config.py     # MCP 등록·작업 지침, 환경 설정
 │   ├── prompts/                # /write, /research
 │   ├── tools/                  # Claude가 호출하는 MCP 도구
-│   └── core/                   # 자료 수집, 집필·저장 로직
+│   └── core/                   # 자료 수집, 토의·집필·저장 로직
 │       ├── writing_rules.py    # 두 작성자가 공유하는 글쓰기 지침
-│       ├── writing_packet.py   # 요청·가이드·JPEG를 집필 자료로 확정
+│       ├── editorial_council.py  # 집필 전 Claude↔Gemini 마케팅 토의(최대 2라운드)
+│       ├── writing_packet.py   # 요청·가이드·합의안·JPEG를 집필 자료로 확정
 │       ├── gemini_writer.py    # agy ACP를 통한 원고 생성·결과 처리
+│       ├── sponsor_reviews.py  # 협찬 사이트 참고 블로그 분석·겹침 캐시
 │       └── editor.py, draft_jobs.py  # 에디터 조작과 임시저장 작업
+├── scripts/peer_review.py      # 코드 작업 시 Claude↔Gemini 상호 코드 리뷰 CLI
 ├── style/                      # default.md 기본 가이드, style_guide.md 개인 규칙
 ├── docs/images/                # README 아키텍처·요청 흐름 그림
 ├── tests/                      # 로컬 회귀 테스트
-├── CLAUDE.md                   # 개발 규칙과 구현 상세
+├── CLAUDE.md, AGENTS.md        # 개발 규칙과 에이전트 작업 기준
+├── code_peer_review.md         # 코드 작업 상호 리뷰 규약
+├── write_method_discussion.md  # 블로그 글쓰기 전 마케팅 토의 규약
 └── pyproject.toml, uv.lock     # 실행 명령과 의존성
 ```
 
@@ -39,15 +44,15 @@ naverblog-mcp/
 
 ### 아키텍처
 
-![Claude Desktop의 Claude가 로컬 MCP 서버로 Google Drive 사진과 네이버 자료를 수집하고, Gemini에 집필을 맡긴 뒤 원고를 점검해 Chrome에서 임시저장하는 아키텍처](./docs/images/claude-gemini-architecture.png)
+![Claude Desktop의 Claude가 로컬 MCP 서버로 Google Drive 사진과 네이버 자료를 수집하고, Gemini와 최대 2라운드 상호 토의·점검으로 합의안을 만든 뒤 Gemini 집필 원고를 검토해 Chrome에서 임시저장하는 아키텍처](./docs/images/claude-gemini-architecture.png)
 
 ### 사용자가 요청하면
 
-![젠스시 사진 글 요청을 예로 가이드 준비, 미디어 확인, 장소 리뷰 분석, 집필 자료 확정, Gemini 또는 Claude 작성, 점검, 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
+![젠스시 사진 글 요청을 예로 자료 수집, Claude와 Gemini의 상호 토의, 합의안 기반 원고 작성, 검토·조립, 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
 
-분석 편수는 기본값입니다. 내 글 **5편**은 글을 쓸 때마다 읽고, 주제별 **15편**은 인기글을 우선해 모자라면 최신글로 채우며 **7일** 동안 재사용합니다. 같은 장소 리뷰는 장소마다 최대 **10편**을 읽습니다. `READ_OTHER_BLOGS=false`면 주제별 경향과 같은 장소 리뷰를 생략합니다.
+분석 편수는 기본값입니다. 내 글은 **같은 카테고리(예: `FOOD.zip`) 최신 5편**을 글을 쓸 때마다 읽고, 주제별 **15편**은 인기글을 우선해 모자라면 최신글로 채우며 **7일** 동안 재사용합니다. 같은 장소 리뷰는 장소마다 최대 **10편**, 협찬 글 작성 시 해당 협찬 사이트 참고 블로그는 최대 **5편**(`SPONSOR_REVIEWS_LIMIT`)을 읽습니다. `READ_OTHER_BLOGS=false`면 주제별 경향·같은 장소 리뷰·협찬 참고 분석을 생략합니다.
 
-Gemini 모드에서는 `prepare_writing_packet`이 원고 생성을 바로 시작합니다. Claude는 `gemini_draft_status`로 결과를 기다리고, 실패하면 이유를 알린 뒤 같은 자료를 전부 읽어 직접 씁니다. 검토한 원고는 `dry_run`으로 점검한 뒤 임시저장하며, `draft_status`가 `saved`일 때만 완료로 보고합니다.
+Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로 **Claude와 Gemini가 최대 2라운드 상호 토의**(사진 없이 텍스트 근거만으로 구성·말투·용어·키워드 차별화 합의)를 마친 뒤, `prepare_writing_packet`이 합의안과 사진 JPEG로 원고 생성을 바로 시작합니다. Claude는 `gemini_draft_status`로 결과를 기다리고, 실패하면 이유를 알린 뒤 같은 자료를 전부 읽어 직접 씁니다. 검토한 원고는 `dry_run`으로 점검한 뒤 임시저장하며, `draft_status`가 `saved`일 때만 완료로 보고합니다.
 
 ## MCP 도구
 
@@ -62,10 +67,13 @@ Gemini 모드에서는 `prepare_writing_packet`이 원고 생성을 바로 시�
 | 미디어 | `extract_video_frames` | 영상에서 미리보기 장면을 뽑아 집필 자료에 연결합니다. |
 | 장소 | `find_place` | 네이버 지도에서 지점을 찾아 장소 ID, 주소, 지도 블록을 반환합니다. |
 | 장소 | `place_reviews` | 같은 장소 리뷰에서 글 형식, 정보 줄, 감상, 자주 다루는 주제를 분석합니다. |
+| 참고 | `sponsor_reviews` | 협찬 글 작성 시 협찬 사이트 언급 공개 블로그의 구성·표기 패턴을 분석합니다. |
 | 참고 | `load_research` | 저장해 둔 리서치 노트를 읽습니다. |
 | 참고 | `save_research` | 출처가 있는 리서치 결과를 로컬 노트로 저장합니다. |
 | 참고 | `my_post_links` | 사용자가 요청한 경우에만 글에 넣을 내 블로그 링크를 찾습니다. |
-| 집필 | `prepare_writing_packet` | 글감과 JPEG를 `packet_id`로 확정하고 Gemini 모드에서 생성을 시작합니다. |
+| 토의 | `discuss_post_plan` | 집필 전 Claude↔Gemini 마케팅·구성 전략 토의(최대 2라운드, 텍스트 전용)를 시작·조율합니다. |
+| 토의 | `discussion_status` | `discussion_id`로 Gemini의 토의 의견과 합의 준비 상태를 조회합니다. |
+| 집필 | `prepare_writing_packet` | 글감·합의안과 JPEG를 `packet_id`로 확정하고 Gemini 모드에서 생성을 시작합니다. |
 | 집필 | `read_writing_packet` | Claude 직접 작성 또는 Gemini 실패 시 확정 자료를 페이지별로 읽습니다. |
 | 집필 | `gemini_draft_status` | `generation_id`로 Gemini 진행 상태와 원고를 조회합니다. |
 | 저장 | `write_post` | `dry_run`으로 원고를 점검하거나 에디터 임시저장을 접수합니다. |
@@ -87,7 +95,7 @@ Gemini 모드에서는 `prepare_writing_packet`이 원고 생성을 바로 시�
 | [`writing_rules.py`](./src/naver_blog_writer/core/writing_rules.py), [`writing_packet.py`](./src/naver_blog_writer/core/writing_packet.py) | 자료 확정 시 공통 작성 규칙과 자리별 원고 형식을 가이드·요청·확인한 사실·JPEG에 합칩니다. |
 | [`default.md`](./style/default.md), [`style_guide.md`](./style/style_guide.md) | 기본 형식과 선택한 개인 규칙에 내 최근 글 예시(10절)와 최신 경향(부록 B)을 붙입니다. |
 
-규칙이 충돌할 때는 **절대 규칙 → 이번 요청 → 개인 규칙 → 내 최근 글 → 같은 장소 리뷰 → 최신 경향 → 기본 가이드** 순으로 판단합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2~3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
+규칙이 충돌할 때는 **이번 요청 → 바꿀 수 없는 규칙 → 개인 규칙 → 같은 카테고리 내 최근 글 → 같은 장소 리뷰 → 최신 경향 → 기본 가이드** 순으로 판단합니다(발행 금지·하루 한도·경로 제한·협찬 `[협찬]` 표기는 코드에서 유지). 제목은 카테고리별 `(이모지) FOOD/CAFE/TRIP/SHOP/DATE.zip |` 형식(협찬 글은 맨 앞 `[협찬]` 필수), 태그는 최소 10개~최대 30개로 작성합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2~3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
 
 ### 예시: “만화 말투로 써줘”
 
@@ -145,6 +153,9 @@ Gemini 4 Neon High로 쓰려면 `brew install --cask antigravity-cli`로 CLI를 
 DRAFT_WRITER=gemini
 AGY_PATH=/opt/homebrew/bin/agy
 AGY_MODEL=gemini-4-neon-high
+EDITORIAL_DISCUSSION=true
+DISCUSSION_TIMEOUT_S=180
+SPONSOR_REVIEWS_LIMIT=5
 ```
 
 Gemini 모드에서는 확정한 글감과 Claude가 본 축소 JPEG(영상 장면 포함)가 Google에 전달됩니다. Claude만 사용하려면 `DRAFT_WRITER=claude`로 둡니다.

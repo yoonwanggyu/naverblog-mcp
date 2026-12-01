@@ -10,7 +10,7 @@ from ..core.browser import browser_session
 
 ANNOTATIONS = ToolAnnotations(title="주제별 최신 경향 갱신", readOnlyHint=True, openWorldHint=True)
 
-Topic = Literal["맛집", "카페", "데이트", "여행", "해외여행", "결혼준비", "취업준비"]
+Topic = Literal["맛집", "카페", "데이트", "여행", "해외여행", "쇼핑", "결혼준비", "취업준비"]
 
 
 async def refresh_trends(topic: Topic = "맛집", force: bool = False) -> dict:
