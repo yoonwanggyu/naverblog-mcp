@@ -43,7 +43,8 @@ INSTRUCTIONS = f"""네이버 블로그 초안 작성 도구입니다. 결과물�
 6) {COPY_RULES}
    미확인 사실은 load_research나 웹 검색으로 확인합니다. 사용자가 내 다른 글 링크를 요청하면 my_post_links를 호출합니다.
 7) {GEMINI_HANDOFF}
-   어느 방식이든 write_post(dry_run=true)로 lint_warnings와 overlap_warnings를 점검·수정하고 최종본만 임시저장합니다.
+   claude 모드는 write_post(dry_run=true)로 lint_warnings와 overlap_warnings를 점검·수정하고 최종본만 임시저장합니다.
+   gemini 모드는 위 수정 토의와 2차 집필로 고치고, 2차 원고의 경미한 경고는 그대로 둔 채 치명 항목만 critical_edits로 고쳐 저장합니다.
    main_keyword와 hook_pattern(도입 유형)은 항상 채웁니다.
 8) 실제 write_post는 작업 ID(job_id)를 즉시 반환하며 접수는 저장 성공이 아닙니다. draft_status(job_id, wait_seconds=10)로 확인하고
    running이면 같은 ID로 조회만 계속합니다. 접수 응답을 놓치면 draft_status()로 최근 작업의 제목과 상태부터 확인합니다.

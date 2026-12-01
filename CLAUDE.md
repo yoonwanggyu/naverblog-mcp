@@ -25,6 +25,7 @@ Claude Desktop에 stdio 서버로 등록해서 쓴다. 사용자는 경로가 �
 
 ## 블로그 글쓰기: 메인 에이전트와 서브에이전트
 - **메인 에이전트 — Claude**: 검색·도구 호출·장소 선택을 담당한다. 이번 가이드 참조로 사진·영상 장면과 노트를 모은 뒤 요청·메모·정정·외부 검색 근거·문안 자리를 `prepare_writing_packet`으로 확정한다. 두 모드 모두 이 묶음만 집필 근거로 쓴다. Claude 직접 작성은 `read_writing_packet` 전체 페이지를 쓴다. Gemini 모드에서는 `prepare_writing_packet`이 자료를 확정하면서 Gemini 작성을 바로 시작하고(`generation_id` 반환, Claude가 Gemini를 따로 부르는 도구는 없다), `read_writing_packet`은 Gemini가 `failed`일 때만 열린다. `ready` 원고의 사실을 대조하고 첨부를 조립한 뒤 `dry_run`과 임시저장을 진행한다. Gemini가 `failed`면 다시 요청하지 않고 사용자에게 이유를 한 줄로 알린 뒤, 같은 `packet_id`를 `read_writing_packet`으로 읽어 Claude가 직접 쓴다(이후 단계 동일, `gemini_writer.FALLBACK`). `write_post`(dry_run 포함)는 `packet_id`를 받아, `DRAFT_WRITER=gemini`면 그 묶음의 Gemini 결과가 `ready`이거나 `failed` 뒤 `read_writing_packet`으로 모든 쪽을 읽었을 때만 통과시키고 결과에 `writer`를 적는다(`_require_writer`). 안내문과 별도 도구(`generate_gemini_draft`)만 있을 때 Desktop의 Claude가 Gemini 단계를 건너뛰고 직접 써서 저장했다(2026-11-25). 그래서 Gemini 호출을 자료 확정 도구 안으로 옮기고 세 겹(확정 시 시작, 읽기 잠금, 저장 거부)으로 막는다.
+- **Gemini 2회 집필과 치명 항목만 Claude 수정(2026-12-02):** 더타코부스 글에서 Claude가 Gemini 원고 66줄 중 56줄을 다시 썼다(경고가 요구한 수정은 10줄 안팎). 원인은 Claude의 수정 범위를 제한하는 규칙이 없던 것. 지금 흐름: Gemini 1차 원고가 나오면 서버가 `core/draft_review.py`로 한 번 점검해(`review`: critical 치명 / minor 경미, 백그라운드 `asyncio.to_thread`, 폴링마다 재계산 없음) 결과에 붙인다. 문제가 있으면 `discuss_draft_revision`(1차 원고·점검·Claude 의견, 텍스트 전용, 최대 2라운드, `editorial_council` stage="revision", ID 접두사 `rev_`) → `revise_gemini_draft`(같은 묶음 텍스트+사진 + 1차 원고 + 합의한 수정 방향)로 Gemini가 2차 원고를 쓴다. 집필은 묶음당 2번(`gemini_writer.MAX_ATTEMPTS`, 1·2차를 `_attempts`에 따로 보관). 치명 = 메타 문구, 촬영 시각 추정, 같은 장소·협찬 리뷰와 거의 같은 문장, 협찬 제목의 '내돈내산'(+ write_post의 저장 거부 항목). 그 밖은 경미라 고치지 않고 저장한다. `write_post`는 ① 1차 점검에 문제가 있는데 2차 시도가 없으면 거부 ② 최신 ready 원고(2차 우선, 2차 실패면 1차) 대비 Claude가 바꾸거나 새로 쓴 줄(제목·글·소제목·마무리·추천 문구, 정보 줄 제외)이 `critical_edits`(사유: 타인 문장·사실 오류·촬영 시각 추정·메타 문구·협찬 표기·저장 거부 규칙·사용자 요청)에 없으면 실제 저장 거부(dry_run은 `draft_review`로 표시) ③ 치명 항목이 남으면 거부. `read_writing_packet`은 1차 집필 실패 때만 열린다(2차 실패로는 열리지 않음). 수정 토의 ID는 `prepare_writing_packet`에 못 쓰고, `EDITORIAL_DISCUSSION=true`면 2차 집필에 같은 묶음의 수정 토의 ID가 필수. 겹침 오탐 제외: 상호명만 있는 줄(`archive._name_only`, 장소 이름 변형 `draft_review.place_names`)과 정보 줄 바로 다음의 영업시간·전화 이어짐 줄(`_FACT_CONT`). 일반 문장은 계속 검사.
 - **글쓰기 서브에이전트 — Gemini 4 Neon (High, 추론 높음)**: `DRAFT_WRITER=gemini`일 때 블로그 제목과 문안을 작성해 Claude에게 반환한다. 두 모델은 작성 지침(`core/writing_rules.py`)을 공유한다. Gemini는 참조로 연결된 같은 가이드(10절 내 글 예시 포함)·선택한 장소·공개 리뷰 분석을 사용하고, 겹침 검사용 본문 캐시는 읽지 않는다.
 - 설정은 `DRAFT_WRITER`(기본 `claude`), `AGY_PATH`, `AGY_MODEL`(코드 기본 `gemini-3.8-flash-medium`), `EDITORIAL_DISCUSSION`(기본 `true`, gemini 모드에서 글 작성 전 텍스트 전용 마케팅 토의 최대 2라운드 수행), `DISCUSSION_TIMEOUT_S`(기본 180초). 이 맥은 `.env`에서 `AGY_MODEL=gemini-4-neon-high`다. `agy acp`에서 지정 모델의 가용성을 확인하고 `session/set_model`로 고정한 뒤 같은 텍스트와 같은 JPEG 바이트를 순서대로 준다. 누락·한도 초과 시 중단하며 관찰 텍스트로 대체하지 않는다.
 - `agy acp`는 `--sandbox --disable-telemetry --include-default-customizations=false`와 임시 `--cli_dir_name`으로 띄우고 도구 권한 요청은 모두 거부한다. 생성 제한 `AGY_TIMEOUT_S`(기본 900초, 250초일 때 93장·138자리 모음집이 시간 초과). 응답 JSON(`{"title","parts":[{"slot","lines"}]}`)은 `gemini_writer`가 문안 자리와 대조해 블록으로 바꾼다.
@@ -89,10 +90,10 @@ uv sync                                                    # .venv 생성 (uv.lo
 BROWSER_CHANNEL=chrome uv run python tests/mock_editor_test.py   # 가짜 에디터 회귀 테스트 61항목(나란히 끌어다 놓기, 그룹사진, 업로드 오류, [협찬] 필수, 태그 한도 포함, 네이버 접속 없음)
 uv run python tests/folders_test.py                        # 폴더 찾기(날짜 형식, 오타, 확인 질문), 두 사람 사진과 영상 촬영 시각 정렬, 사진 묶음과 모음집 힌트, 카메라 컷과 필름 번호순 35항목
 BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py    # 장소, 같은 카테고리 내 스타일, 같은 장소 리뷰(감상 줄 포함), 협찬 참고 블로그 분석, 최신 경향, 사진 배치 분석, 다른 블로그 끄기 41항목
-uv run python tests/archive_test.py                        # 겹침 경고(정보 줄 제외 포함) 12항목
+uv run python tests/archive_test.py                        # 겹침 경고(정보 줄 제외, 상호명·영업시간 이어짐 오탐 제외, 치명 분류, 수정 범위 포함) 17항목
 uv run python tests/formatting_test.py                     # 줄 정리, 추천 문구, 말투와 .zip 제목 형식, [협찬], 태그 10~30개, 이모지, 내 글 링크, 개인 규칙 파일 점검, 사진 배치 미리보기와 가독성 경고, 촬영 시각 추정과 fill 없는 구역 경고, 사진만 모은 구역, 폴더 날짜 줄, 사진·배치 설명과 작업 과정 줄, 추천 문구 머리말 없음과 3개 63항목
 BROWSER_CHANNEL=chrome uv run python tests/draft_job_test.py     # stdio MCP 접수·조회·중복·재시작 (NBW_TEST_SAVE_DELAY_S=81로 장시간 재현)
-uv run python tests/gemini_writer_test.py                       # 가짜 agy로 마케팅 토의(라운드·게이트·대체 작성)·문안 생성·회수·실패 및 dry_run, 외부 전송 없음
+uv run python tests/gemini_writer_test.py                       # 가짜 agy로 마케팅 토의(라운드·게이트·대체 작성)·문안 생성·회수·실패, 1차 점검 → 수정 토의 → 2차 집필 → 수정 범위 검사, dry_run, 외부 전송 없음
 uv run python tests/peer_review_test.py                         # 가짜 agy/claude로 상호 코드 리뷰(1~2라운드·차단·Fallback) 10항목
 uvx ruff check src tests scripts
 uv run naver-blog-writer                                   # 서버 직접 실행 (보통은 Claude Desktop이 실행)
@@ -115,7 +116,8 @@ src/naver_blog_writer/
 │   ├── extract_video_frames.py  find_place.py  place_reviews.py  sponsor_reviews.py  load_research.py  save_research.py
 │   ├── discuss_post_plan.py  discussion_status.py  # 글 작성 전 마케팅·구성 토의(최대 2라운드, 텍스트 전용) 및 조회
 │   ├── prepare_writing_packet.py  read_writing_packet.py   # 집필 자료 묶음 확정(gemini 모드면 생성 시작), 페이지 읽기
-│   ├── gemini_draft_status.py    # Gemini 문안 결과 조회
+│   ├── gemini_draft_status.py    # Gemini 문안 결과(원고 + 서버 점검) 조회
+│   ├── discuss_draft_revision.py  revise_gemini_draft.py   # 1차 원고 수정 토의, Gemini 2차 집필
 │   ├── write_post.py  draft_status.py   # 접수, 입력, 검증, 저장 및 읽기 전용 상태 조회
 │   └── my_post_links.py  refresh_trends.py  check_setup.py  login_status.py  open_login_window.py  inspect_editor.py
 ├── prompts/              # MCP 프롬프트(+ 메뉴의 /write, /research). 파일명 = 프롬프트명
@@ -140,7 +142,8 @@ src/naver_blog_writer/
     ├── writing_packet.py   # Brief 검증, 묶음 고정(packet_id), 페이지 읽기
     ├── agy_acp.py        # agy acp stdio JSON-RPC 클라이언트(모델 확인, set_model, 도구 거부, 공용 JSON/실패 저장 헬퍼)
     ├── editorial_council.py  # 글 작성 전 Claude↔Gemini 마케팅 토의(최대 2라운드, 텍스트 전용, 게이트·Fallback)
-    ├── gemini_writer.py  # 생성 작업 1건 관리, 응답 JSON 검증과 블록 변환
+    ├── gemini_writer.py  # 묶음별 1·2차 집필 관리, 응답 JSON 검증과 블록 변환
+    ├── draft_review.py   # Gemini 원고 점검(치명/경미 분류), Claude 수정 범위 비교
 tests/mock_editor/         # 가짜 SmartEditor (빈 문단을 대체하는 블록 삽입, Enter 직후 버려지는 ArrowUp, 정렬, 굵게, 인용구 모양과 여러 줄, 구분선, 장소, 링크 카드, 동영상 업로더, 사진 여러 장 선택 시 '사진 첨부 방식' 창과 그룹사진(슬라이드, 콜라주, 10장 초과 disabled), '파일 전송 오류' 창, 캡션, 늦게 뜨는 '작성 중인 글' 창, 이모지 손실, 발행 버튼)
 ```
 
@@ -149,7 +152,7 @@ tests/mock_editor/         # 가짜 SmartEditor (빈 문단을 대체하는 블�
 - docstring이 Claude가 보는 도구 설명이다. 한국어로 언제 쓰는지와 주의점을 2~5줄로 쓴다.
 - 입력 검증 실패는 예외로 던진다. 브라우저 작업 실패는 `FAILED ...` 텍스트로 반환한다.
 - 이미지는 `mcp.server.fastmcp.Image`로 반환하고 한 번에 최대 10장, 긴 변 1024px 기본.
-- 작업 순서(스타일 가이드와 같은 카테고리 최근 글과 최신 경향 → `writing_ref`, 폴더 찾기와 확인, 스캔, 보기(`guide_ref`), 장소 찾기, 같은 장소 리뷰, 협찬 글이면 `sponsor_reviews`, 요청 시 내 글 링크, gemini 토의 활성 시 `discuss_post_plan`→`discussion_status`, `prepare_writing_packet`, 작성자별 `read_writing_packet` 또는 `gemini_draft_status`, 사실 대조와 조립, dry_run, 임시저장 접수→`draft_status`)는 `server.py`의 `INSTRUCTIONS`와 `prompts/write.py`에 있다. 바꾸면 둘 다 고친다.
+- 작업 순서(스타일 가이드와 같은 카테고리 최근 글과 최신 경향 → `writing_ref`, 폴더 찾기와 확인, 스캔, 보기(`guide_ref`), 장소 찾기, 같은 장소 리뷰, 협찬 글이면 `sponsor_reviews`, 요청 시 내 글 링크, gemini 토의 활성 시 `discuss_post_plan`→`discussion_status`, `prepare_writing_packet`, 작성자별 `read_writing_packet` 또는 `gemini_draft_status`, 1차 원고에 문제가 있으면 `discuss_draft_revision`→`discussion_status`→`revise_gemini_draft`→`gemini_draft_status`, 사실 대조와 조립(치명 항목만 수정, `critical_edits`), dry_run, 임시저장 접수→`draft_status`)는 `server.py`의 `INSTRUCTIONS`와 `prompts/write.py`에 있다. 바꾸면 둘 다 고친다.
 - 파일, 이미지, ffmpeg처럼 오래 걸리는 동기 작업은 `asyncio.to_thread`로 돌린다. 오래 걸리는 도구는 `ctx.report_progress`로 진행 상황을 보낸다.
 - 사용자를 기다리는 도구(로그인)는 호출을 붙잡지 않는다. 창을 띄우고 바로 돌아온 뒤 상태 도구로 확인한다.
 

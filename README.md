@@ -48,11 +48,11 @@ naverblog-mcp/
 
 ### 사용자가 요청하면
 
-![젠스시 사진 글 요청을 예로 자료 수집, Claude와 Gemini의 상호 토의, 합의안 기반 원고 작성, 검토·조립, 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
+![더타코부스 협찬 글 요청을 예로 자료 수집, Claude와 Gemini의 전략 토의, Gemini 1차 원고와 서버 점검, 수정 토의, Gemini 2차 원고, 치명 항목만 고친 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
 
 분석 편수는 기본값입니다. 내 글은 **같은 카테고리(예: `FOOD.zip`) 최신 5편**을 글을 쓸 때마다 읽고, 주제별 **15편**은 인기글을 우선해 모자라면 최신글로 채우며 **7일** 동안 재사용합니다. 같은 장소 리뷰는 장소마다 최대 **10편**, 협찬 글 작성 시 해당 협찬 사이트 참고 블로그는 최대 **5편**(`SPONSOR_REVIEWS_LIMIT`)을 읽습니다. `READ_OTHER_BLOGS=false`면 주제별 경향·같은 장소 리뷰·협찬 참고 분석을 생략합니다.
 
-Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로 **Claude와 Gemini가 최대 2라운드 상호 토의**(사진 없이 텍스트 근거만으로 구성·말투·용어·키워드 차별화 합의)를 마친 뒤, `prepare_writing_packet`이 합의안과 사진 JPEG로 원고 생성을 바로 시작합니다. Claude는 `gemini_draft_status`로 결과를 기다리고, 실패하면 이유를 알린 뒤 같은 자료를 전부 읽어 직접 씁니다. 검토한 원고는 `dry_run`으로 점검한 뒤 임시저장하며, `draft_status`가 `saved`일 때만 완료로 보고합니다.
+Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로 **Claude와 Gemini가 최대 2라운드 상호 토의**(사진 없이 텍스트 근거만으로 구성·말투·용어·키워드 차별화 합의)를 마친 뒤, `prepare_writing_packet`이 합의안과 사진 JPEG로 원고 생성을 바로 시작합니다. Claude는 `gemini_draft_status`로 결과를 기다리고, 1차 원고에 점검 문제가 있으면 직접 고치지 않고 `discuss_draft_revision`으로 Gemini와 **수정 토의**(최대 2라운드)를 한 뒤 `revise_gemini_draft`로 **Gemini가 2차 원고**를 씁니다(Gemini 집필은 총 2번). 2차 원고의 경미한 경고(문체, 줄 길이, 제목 길이 등)는 그대로 두고, 치명 항목(다른 사람 문장, 사실 오류, 촬영 시각 추정, 사진·배치 설명, 협찬 표기 등)만 Claude가 고쳐 `critical_edits`에 사유를 남깁니다. 사유 없이 바뀐 줄이 있으면 저장을 거부합니다. 1차 집필이 실패하면 이유를 알린 뒤 같은 자료를 전부 읽어 직접 씁니다. 원고는 `dry_run`으로 점검한 뒤 임시저장하며, `draft_status`가 `saved`일 때만 완료로 보고합니다.
 
 ## MCP 도구
 
@@ -75,7 +75,9 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 | 토의 | `discussion_status` | `discussion_id`로 Gemini의 토의 의견과 합의 준비 상태를 조회합니다. |
 | 집필 | `prepare_writing_packet` | 글감·합의안과 JPEG를 `packet_id`로 확정하고 Gemini 모드에서 생성을 시작합니다. |
 | 집필 | `read_writing_packet` | Claude 직접 작성 또는 Gemini 실패 시 확정 자료를 페이지별로 읽습니다. |
-| 집필 | `gemini_draft_status` | `generation_id`로 Gemini 진행 상태와 원고를 조회합니다. |
+| 집필 | `gemini_draft_status` | `generation_id`로 Gemini 진행 상태, 원고, 서버 점검(치명·경미)을 조회합니다. |
+| 집필 | `discuss_draft_revision` | 1차 원고의 점검 문제를 두고 Claude↔Gemini 수정 토의(최대 2라운드, 텍스트 전용)를 합니다. |
+| 집필 | `revise_gemini_draft` | 합의한 수정 방향으로 Gemini 2차 원고를 맡깁니다(묶음당 2번까지). |
 | 저장 | `write_post` | `dry_run`으로 원고를 점검하거나 에디터 임시저장을 접수합니다. |
 | 저장 | `draft_status` | `job_id`로 저장 진행 단계와 완료 신호를 확인합니다. |
 | 운영 | `check_setup` | 사진 폴더·가이드·브라우저·로그인 등 설치 상태를 점검합니다. |

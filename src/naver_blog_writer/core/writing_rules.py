@@ -55,8 +55,16 @@ GEMINI_HANDOFF = """작성자에 관계없이 글감 수집 때 scan_media, view
    claude 모드면 read_writing_packet(packet_id, page=0..pages-1)로 모든 쪽을 순서대로 읽고 직접 씁니다(사진 배치도 Claude가 정함).
    gemini 모드면 prepare_writing_packet이 Gemini 작성을 바로 시작해 generation_id를 돌려줍니다. Claude는 쓰지 않고
    gemini_draft_status(generation_id, wait_seconds=10)로 조회만 반복합니다(이때 read_writing_packet은 거부됩니다).
-   ready이면 사실을 대조하고 지도·영상·내 글 링크를 원래 자리에 결합합니다. 사진 배치는 Gemini 원고(blocks의 image/gallery)를 그대로 씁니다.
-   remove_lines(사진·배치 설명, 작업 과정 줄)는 지웁니다. unplaced_photos(놓이지 않은 사진)가 있으면 촬영 순서 자리에 넣고, skipped_photos는 이유와 함께 보고합니다. 지정 제목·메모 평가·협찬 표기는 유지합니다.
+   ready면 서버 점검 결과(review: critical=치명, minor=경미)가 함께 옵니다. Claude는 Gemini 원고의 문장을 직접 고치지 않습니다.
+   1차 원고에 점검 문제가 있으면 discuss_draft_revision(packet_id, claude_notes)으로 Gemini와 20년차 마케팅 전문가 수정 토의를 하고
+   (discussion_status로 조회, 최대 2라운드), 합의한 수정 방향(revision_plan)으로 revise_gemini_draft를 호출해 Gemini가 2차 원고를 씁니다
+   (Gemini 집필은 1차와 2차, 총 2번). claude_notes에는 서버 점검에 대한 판단, 자료와 다른 사실, 살릴 부분을 적습니다.
+   2차 원고(또는 문제가 없던 1차 원고)는 경미한 문제가 남아도 고치지 않고 그대로 저장합니다. 치명 항목(타인 문장, 사실 오류, 촬영 시각 추정,
+   사진·배치 설명과 작업 과정 줄, 협찬 표기, 저장 거부 규칙, 사용자 요청 위반)만 Claude가 그 줄을 고치고, 바꾼 줄은 write_post의
+   critical_edits에 사유와 함께 적습니다. 사유 없이 바뀐 줄이 있거나 치명 항목이 남으면 서버가 저장을 거부합니다.
+   2차 집필이 실패하면 1차 원고를 기준으로 같은 원칙(치명 항목만 수정)을 따릅니다.
+   사실 대조 뒤 지도·영상·내 글 링크를 원래 자리에 결합합니다. 사진 배치는 Gemini 원고(blocks의 image/gallery)를 그대로 씁니다.
+   remove_lines(사진·배치 설명, 작업 과정 줄)는 지웁니다(사유: 메타 문구). unplaced_photos(놓이지 않은 사진)가 있으면 촬영 순서 자리에 넣고, skipped_photos는 이유와 함께 보고합니다. 지정 제목·메모 평가·협찬 표기는 유지합니다.
    failed이면 Gemini에 다시 요청하지 않고, 사용자에게 실패 이유를 한 줄로 알린 뒤 claude 모드와 똑같이 같은 packet_id를
    read_writing_packet으로 모두 읽어 Claude가 직접 씁니다. 이후 점검(dry_run)과 임시저장 단계는 같습니다.
    write_post(dry_run 포함)에는 항상 packet_id를 넣습니다. gemini 모드에서 Gemini 결과(ready, 또는 failed 뒤 묶음 전부 읽기)가

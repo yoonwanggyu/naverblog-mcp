@@ -11,6 +11,7 @@ from mcp.server.fastmcp import FastMCP
 
 from . import (
     check_setup,
+    discuss_draft_revision,
     discuss_post_plan,
     discussion_status,
     draft_status,
@@ -29,6 +30,7 @@ from . import (
     read_writing_packet,
     recent_posts,
     refresh_trends,
+    revise_gemini_draft,
     save_research,
     scan_media,
     sponsor_reviews,
@@ -53,6 +55,8 @@ TOOLS: list[ModuleType] = [
     prepare_writing_packet,
     read_writing_packet,
     gemini_draft_status,
+    discuss_draft_revision,
+    revise_gemini_draft,
     write_post,
     draft_status,
     my_post_links,

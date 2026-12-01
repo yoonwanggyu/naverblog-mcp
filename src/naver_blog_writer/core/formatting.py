@@ -202,6 +202,17 @@ def _ending(line: str) -> str:
     return s[-2:] if len(s) >= 2 else s
 
 
+def is_capture_guess(line: str) -> bool:
+    """사진 촬영 날짜·시각으로 방문 시기를 추정한 줄. 연도까지 쓴 날짜('2025년 3월 6일')는 폴더 이름 날짜로 봅니다."""
+    return bool(CAPTURE_GUESS.search(visible(line))) and not re.search(r"\d{4}\s?년|\d{2,4}[./-]\d{1,2}[./-]\d{1,2}", line)
+
+
+def text_lines(blocks: list[dict]) -> list[str]:
+    """글(text)·소제목·마무리 상자의 화면 줄(빈 줄 제외). 추천 문구는 넣지 않습니다."""
+    return [clean_line(ln) for b in blocks if b.get("type") in ("text", "subtitle", "quote")
+            for ln in (b.get("text") or "").split("\n") if clean_line(ln)]
+
+
 def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str | None) -> list[str]:
     """저장을 막지는 않는 경고 목록. dry_run 결과에 포함됩니다."""
     w: list[str] = []
@@ -308,7 +319,7 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     if exif:
         w.append(f"촬영 시각을 분 단위로 쓴 줄 {len(exif)}개: {[x[:20] for x in exif[:2]]}. 사진 시각은 본문에 쓰지 않습니다. 빼세요.")
     # 연도까지 쓴 날짜('2025년 3월 6일')는 폴더 이름의 날짜를 옮긴 것으로 봅니다(후쿠오카 시험 글의 잘못된 경고).
-    guessed = [ln for ln in body if CAPTURE_GUESS.search(visible(ln)) and not re.search(r"\d{4}\s?년|\d{2,4}[./-]\d{1,2}[./-]\d{1,2}", ln)]
+    guessed = [ln for ln in body if is_capture_guess(ln)]
     if guessed:
         w.append(f"사진 촬영 날짜·시각으로 방문 시기를 추정한 줄 {len(guessed)}개: {[x[:22] for x in guessed[:3]]}. 방문 날짜·끼니·횟수는 "
                  "폴더 이름, 사용자 메모, 대화에 있을 때만 씁니다. 그 밖의 경험은 fill(직접 입력 자리 + 추천 문구)로 남기세요.")

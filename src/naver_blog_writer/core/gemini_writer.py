@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -11,7 +12,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from .. import config
-from . import agy_acp, formatting, media, writing_packet
+from . import agy_acp, draft_review, formatting, media, writing_packet
 from .agy_acp import FAILED_DIR_KEEP, executable, json_object, keep_failed
 from .writing_packet import LOCAL_OR_URL, Packet, Short
 
@@ -132,7 +133,7 @@ def assemble(packet: Packet, response: str) -> dict:
     photos = [i for i, (kind, _p) in enumerate(packet.visuals) if kind == "photo"]
     skipped = {int(s.visual[1:]) - 1: s.reason for s in copy.skipped}
     unplaced = [f"V{i + 1}" for i in photos if i not in used and i not in skipped]
-    return {"title": copy.title, "blocks": blocks,
+    return {"title": copy.title, "blocks": blocks, "copy": copy.model_dump(),
             "photo_layout": _layout_summary(blocks),
             "skipped_photos": [{"visual": f"V{i + 1}", "reason": r} for i, r in skipped.items() if i not in used],
             "unplaced_photos": unplaced,
@@ -152,8 +153,16 @@ def _layout_summary(blocks: list[dict]) -> dict[str, int]:
 
 FALLBACK = ("Gemini에 다시 요청하지 않습니다. 사용자에게 실패 이유를 한 줄로 알린 뒤, 같은 packet_id를 "
             "read_writing_packet(packet_id, page=0..pages-1)로 모두 읽고 Claude가 직접 씁니다. 이후 점검과 임시저장 단계는 같습니다.")
+REVISION_FALLBACK = ("2차 집필이 실패했습니다. Gemini에 다시 요청하지 않고 1차 원고를 기준으로 진행합니다. "
+                     "경미한 문제는 그대로 두고, 치명 항목(review.critical)만 Claude가 고쳐 critical_edits에 사유와 함께 적은 뒤 저장합니다.")
+MAX_ATTEMPTS = 2   # Gemini 집필은 1차 + (수정 토의 뒤) 2차까지
 
-__all__ = ["FAILED_DIR_KEEP", "FALLBACK", "assemble", "executable", "json_object", "keep_failed", "outcome", "start", "status"]
+REVISION_OUTPUT = """[2차 집필 지시] 위 자료로 쓴 1차 원고와, 그 원고의 점검 결과를 두고 메인 에이전트(Claude)와 합의한 수정 방향이 아래에 있다.
+수정 방향을 반영해 원고 전체를 다시 쓴다. 합의한 수정 대상 밖의 좋은 문장과 사진 배치는 그대로 살린다.
+출력 형식, 문안 자리(slots), 사진 V번호 규칙은 1차와 같다. 설명 문장 없이 JSON 객체 하나만 반환한다."""
+
+__all__ = ["FAILED_DIR_KEEP", "FALLBACK", "MAX_ATTEMPTS", "REVISION_FALLBACK", "assemble", "executable", "json_object", "keep_failed",
+           "outcome", "start", "start_revision", "state", "status"]
 
 
 @dataclass
@@ -161,60 +170,166 @@ class Generation:
     generation_id: str
     packet_id: str
     task: asyncio.Task
+    attempt: int = 1
 
 
+# packet_id마다 1차·2차 집필을 따로 보관합니다. 2차가 실패해도 1차 원고와 점검 결과가 남습니다.
+_attempts: dict[str, dict[int, Generation]] = {}
 _latest: Generation | None = None
 
 
-async def start(packet_id: str) -> dict:
+def _remember(gen: Generation) -> None:
     global _latest
+    _attempts.setdefault(gen.packet_id, {})[gen.attempt] = gen
+    while len(_attempts) > 4:   # 자료 묶음(최근 4개)과 같은 수만 둡니다
+        oldest = next(iter(_attempts))
+        if any(not g.task.done() for g in _attempts[oldest].values()):
+            break
+        del _attempts[oldest]
+    _latest = gen
+
+
+def _spawn(packet: Packet, generation_id: str, attempt: int, text: str) -> asyncio.Task:
+    async def run() -> dict:
+        response: str | None = None
+        try:
+            exe = executable()  # agy가 없어도 failed 기록을 남겨 Claude 대체 작성으로 넘어갈 수 있게 합니다.
+            response = await agy_acp.run_text(exe, config.AGY_MODEL, text, packet.images, timeout_s=config.AGY_TIMEOUT_S)
+            draft = assemble(packet, response)
+            # 점검은 원고가 나올 때 한 번만 계산합니다(폴링마다 다시 계산하지 않음). 디스크를 읽으므로 스레드에서 돌립니다.
+            review = await asyncio.to_thread(draft_review.review_draft, draft["title"], draft["blocks"], packet.place_names)
+            log.info("Gemini %d차 원고 완성(%s): 치명 %d, 경미 %d", attempt, generation_id[:8], len(review["critical"]), len(review["minor"]))
+            return {"status": "ready", "attempt": attempt, "draft": draft, "review": review, "model": config.AGY_MODEL,
+                    "packet_id": packet.packet_id, "next": _next_after_ready(attempt, review)}
+        except asyncio.TimeoutError:
+            message = f"Gemini {attempt}차 문안 생성 시간이 초과됐습니다. 임시저장은 시작하지 않았습니다."
+        except ValueError as exc:
+            message = str(exc) if type(exc) is ValueError else "Gemini 응답 형식을 확인하지 못했습니다."
+        except Exception:
+            message = "agy 실행 또는 응답 읽기 실패. 터미널의 agy 로그인과 AGY_PATH를 확인하세요."
+        out = {"status": "failed", "attempt": attempt, "message": message, "packet_id": packet.packet_id,
+               "fallback": FALLBACK if attempt == 1 else REVISION_FALLBACK}
+        log.warning("Gemini %d차 문안 실패(%s): %s", attempt, generation_id[:8], message)   # 실패 이유가 남지 않던 문제(2026-11-27)
+        if response is not None:
+            out["raw_saved"] = str(keep_failed(generation_id, response, message))
+        return out
+
+    return asyncio.create_task(run())
+
+
+def _next_after_ready(attempt: int, review: dict) -> str:
+    if attempt == 1 and review["issues"]:
+        return ("1차 원고에 점검 문제가 있습니다(review). Claude가 직접 고치지 말고 discuss_draft_revision(packet_id, claude_notes)으로 "
+                "Gemini와 수정 토의를 한 뒤 revise_gemini_draft로 2차 집필을 맡기세요.")
+    if attempt == 1:
+        return "1차 원고에 점검 문제가 없습니다. 사실 대조와 지도·영상·링크 결합 뒤 그대로 dry_run과 임시저장을 진행합니다."
+    return ("2차 원고입니다. 경미한 문제(review.minor)는 고치지 않고 그대로 저장합니다. 치명 항목(review.critical)과 사실 오류만 Claude가 고치고, "
+            "바꾼 줄은 write_post의 critical_edits에 사유와 함께 적습니다.")
+
+
+async def start(packet_id: str) -> dict:
+    """1차 집필. 같은 묶음의 결과(ready/failed)는 그대로 돌려주고 다시 요청하지 않습니다."""
     if config.DRAFT_WRITER != "gemini":
         raise ValueError("Gemini 글쓰기가 꺼져 있습니다(DRAFT_WRITER=claude).")
     packet = writing_packet.get(packet_id)
     if _latest and not _latest.task.done():
         if _latest.packet_id != packet_id:
             raise ValueError("다른 Gemini 문안을 생성 중입니다. gemini_draft_status로 먼저 확인하세요.")
-        return {"generation_id": _latest.generation_id, "status": "running"}
-    if _latest and _latest.packet_id == packet_id:  # 같은 묶음의 결과(ready/failed)는 그대로 돌려줍니다. 실패도 재요청하지 않습니다.
-        return {"generation_id": _latest.generation_id, "status": _latest.task.result().get("status")}
-
+        return {"generation_id": _latest.generation_id, "attempt": _latest.attempt, "status": "running"}
+    first = _attempts.get(packet_id, {}).get(1)
+    if first:
+        return {"generation_id": first.generation_id, "attempt": 1, "status": first.task.result().get("status")}
     generation_id = uuid4().hex
+    _remember(Generation(generation_id, packet_id, _spawn(packet, generation_id, 1, packet.text), 1))
+    return {"generation_id": generation_id, "attempt": 1, "status": "running"}
 
-    async def run() -> dict:
-        response: str | None = None
-        try:
-            exe = executable()  # agy가 없어도 failed 기록을 남겨 Claude 대체 작성으로 넘어갈 수 있게 합니다.
-            response = await agy_acp.run(exe, config.AGY_MODEL, packet)
-            return {"status": "ready", "draft": assemble(packet, response), "model": config.AGY_MODEL, "packet_id": packet_id}
-        except asyncio.TimeoutError:
-            message = "Gemini 문안 생성 시간이 초과됐습니다. 임시저장은 시작하지 않았습니다."
-        except ValueError as exc:
-            message = str(exc) if type(exc) is ValueError else "Gemini 응답 형식을 확인하지 못했습니다."
-        except Exception:
-            message = "agy 실행 또는 응답 읽기 실패. 터미널의 agy 로그인과 AGY_PATH를 확인하세요."
-        out = {"status": "failed", "message": message, "packet_id": packet_id, "fallback": FALLBACK}
-        log.warning("Gemini 문안 실패(%s): %s", generation_id[:8], message)   # 2탄 실패 이유가 남지 않았던 문제(2026-11-27)
-        if response is not None:
-            out["raw_saved"] = str(keep_failed(generation_id, response, message))
-        return out
 
-    _latest = Generation(generation_id, packet_id, asyncio.create_task(run()))
-    return {"generation_id": _latest.generation_id, "status": "running"}
+async def start_revision(packet_id: str, revision_plan: str, discussion_summary: dict | None = None) -> dict:
+    """2차 집필: 같은 자료 묶음(텍스트+사진 전체) + 1차 원고 + 점검 결과 + 합의한 수정 방향. 묶음당 2차까지만 씁니다."""
+    if config.DRAFT_WRITER != "gemini":
+        raise ValueError("Gemini 글쓰기가 꺼져 있습니다(DRAFT_WRITER=claude).")
+    packet = writing_packet.touch(packet_id)
+    tries = _attempts.get(packet_id, {})
+    second = tries.get(2)
+    if second:
+        state_ = "running" if not second.task.done() else second.task.result().get("status")
+        return {"generation_id": second.generation_id, "attempt": 2, "status": state_,
+                "note": f"Gemini 집필은 묶음당 {MAX_ATTEMPTS}회까지입니다. 이미 시작한 2차 집필을 돌려줍니다."}
+    first = tries.get(1)
+    if not first or not first.task.done() or first.task.result().get("status") != "ready":
+        raise ValueError("1차 원고가 완성(ready)된 뒤에만 2차 집필을 맡길 수 있습니다. gemini_draft_status로 먼저 확인하세요.")
+    if _latest and not _latest.task.done():
+        raise ValueError("다른 Gemini 작업이 진행 중입니다. gemini_draft_status로 먼저 확인하세요.")
+    plan = (revision_plan or "").strip()
+    if not plan:
+        raise ValueError("2차 집필에는 Claude와 Gemini가 합의한 수정 방향(revision_plan)이 필요합니다.")
+    if LOCAL_OR_URL.search(plan):
+        raise ValueError("수정 방향에는 파일 경로·URL을 넣지 않습니다.")
+    r1 = first.task.result()
+    extra = {"first_draft": r1["draft"]["copy"], "first_review": r1["review"], "revision_plan": plan}
+    if discussion_summary:
+        extra["revision_discussion"] = discussion_summary
+    text = packet.text + "\n\n" + REVISION_OUTPUT + "\n\n" + json.dumps(extra, ensure_ascii=False)
+    if len(text.encode()) > 512 * 1024:
+        raise ValueError("2차 집필 자료가 512KiB를 넘습니다. 수정 방향을 줄여 주세요.")
+    generation_id = uuid4().hex
+    _remember(Generation(generation_id, packet_id, _spawn(packet, generation_id, 2, text), 2))
+    log.info("Gemini 2차 집필 시작(%s, packet %s)", generation_id[:8], packet_id[7:15])
+    return {"generation_id": generation_id, "attempt": 2, "status": "running",
+            "next": "Gemini가 2차 원고를 쓰는 중입니다. gemini_draft_status(generation_id, wait_seconds=10)로 조회만 합니다."}
+
+
+def state(packet_id: str) -> dict:
+    """packet의 집필 상태: attempt1/attempt2 상태, 비교 기준 원고(2차 ready 우선, 2차 실패면 1차 ready), 1차 점검 결과."""
+    tries = _attempts.get(packet_id, {})
+    out: dict = {"attempt1": None, "attempt2": None, "base": None, "base_attempt": None, "review1": None}
+    for n in (1, 2):
+        g = tries.get(n)
+        if g:
+            out[f"attempt{n}"] = "running" if not g.task.done() else g.task.result().get("status")
+    r = {n: tries[n].task.result() for n in (1, 2) if n in tries and tries[n].task.done()}
+    if r.get(1, {}).get("status") == "ready":
+        out["review1"] = r[1]["review"]
+    for n in (2, 1):
+        if r.get(n, {}).get("status") == "ready":
+            out["base"], out["base_attempt"] = r[n]["draft"], n
+            break
+    return out
+
+
+def first_result(packet_id: str) -> dict:
+    """수정 토의에 쓸 1차 원고 결과(ready). 없거나 실패면 이유를 알려 줍니다."""
+    first = _attempts.get(packet_id, {}).get(1)
+    if not first:
+        raise ValueError("이 자료 묶음의 Gemini 1차 원고 기록이 없습니다(서버를 다시 시작하면 사라집니다).")
+    if not first.task.done():
+        raise ValueError("Gemini 1차 원고를 아직 쓰는 중입니다. gemini_draft_status로 ready를 확인하세요.")
+    res = first.task.result()
+    if res.get("status") != "ready":
+        raise ValueError("Gemini 1차 원고가 실패해 수정 토의를 할 수 없습니다. fallback 안내대로 Claude가 대체 작성합니다.")
+    return res
 
 
 def outcome(packet_id: str) -> str | None:
-    """이 packet_id로 만든 Gemini 문안의 상태(running/ready/failed). 기록이 없으면 None(서버 재시작 시 사라짐)."""
-    job = _latest
-    if not job or job.packet_id != packet_id:
-        return None
-    return job.task.result()["status"] if job.task.done() else "running"
+    """1차 집필 상태(running/ready/failed). 기록이 없으면 None(서버 재시작 시 사라짐). Claude 대체 작성은 1차 실패일 때만 열립니다."""
+    return state(packet_id)["attempt1"]
+
+
+def _public(result: dict) -> dict:
+    """조회 결과에서 2차 집필용 내부 원고(copy, 사진 V번호 JSON)를 뺍니다."""
+    if "draft" not in result:
+        return result
+    return {**result, "draft": {k: v for k, v in result["draft"].items() if k != "copy"}}
 
 
 async def status(generation_id: str | None, wait_seconds: int) -> dict:
     job = _latest
-    if not job or (generation_id is not None and generation_id != job.generation_id):
+    if generation_id is not None:
+        job = next((g for t in _attempts.values() for g in t.values() if g.generation_id == generation_id), None)
+    if not job:
         raise ValueError("현재 서버에 해당 Gemini 생성 기록이 없습니다.")
     if not 0 <= wait_seconds <= 10:
         raise ValueError("wait_seconds는 0~10초입니다.")
     await asyncio.wait({job.task}, timeout=wait_seconds)
-    return {"generation_id": job.generation_id, **(job.task.result() if job.task.done() else {"status": "running"})}
+    return {"generation_id": job.generation_id, "attempt": job.attempt,
+            **(_public(job.task.result()) if job.task.done() else {"status": "running"})}

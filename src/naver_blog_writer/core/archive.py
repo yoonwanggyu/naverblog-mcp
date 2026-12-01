@@ -65,11 +65,32 @@ def _sim(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _sentences(body: str) -> list[str]:
+# 정보 줄 바로 다음에 이어지는 사실 줄(영업시간 둘째 줄 '금~토 11:30~02:00 (라스트오더 01:30)', 전화번호).
+# 일반 서술 문장은 계속 검사합니다(미탐 방지). 더타코부스 글에서 이 줄이 '다른 사람 리뷰와 같은 문장'으로 잘못 잡혔습니다(2026-12-02).
+_FACT_CONT = re.compile(r"^[\s/·*\-]*(?:[월화수목금토일](?:요일)?\s?[~∼,·-]|평일|주말|매일|브레이크|BT\b|라스트\s?오더|L\.?O\b|휴무|정기\s?휴무)"
+                        r"[^\n]{0,40}?\d{1,2}\s?[:시]|^[\s(]*\d{2,4}-\d{3,4}-\d{4}")
+
+
+def _name_only(line: str, place_names: tuple[str, ...]) -> bool:
+    """상호명과 짧은 어미·조사만 있는 줄('**더타코부스 X 잭 다니엘 을지로점**이에요 🥃'). 같은 가게면 누구 글이든 같습니다."""
+    n = _norm(line)
+    return any(nn and nn in n and len(n.replace(nn, "")) <= 4 for nn in (_norm(name) for name in place_names))
+
+
+def _sentences(body: str, place_names: tuple[str, ...] = ()) -> list[str]:
     """줄마다, 그리고 문장 부호마다 나눈 문장. 마침표 없이 줄만 바꿔 쓰는 블로그 글도 한 줄씩 비교합니다.
-    가게 정보 줄(📍 주소, 📞 전화 등)은 같은 가게면 값이 같을 수밖에 없으므로 비교하지 않습니다."""
-    return [s for line in (body or "").split("\n") if not fact_line(line)
-            for s in split_sentences(line) if s.strip()]
+    가게 정보 줄(📍 주소, 📞 전화 등)과 그 바로 다음의 사실 이어짐 줄, 상호명만 있는 줄은 같은 가게면 같을 수밖에 없으므로 비교하지 않습니다."""
+    out: list[str] = []
+    prev_fact = False
+    for line in (body or "").split("\n"):
+        if fact_line(line) or (prev_fact and _FACT_CONT.search(line)):
+            prev_fact = True
+            continue
+        prev_fact = False
+        if place_names and _name_only(line, place_names):
+            continue
+        out += [s for s in split_sentences(line) if s.strip()]
+    return out
 
 
 def comparison_posts() -> list[dict]:
@@ -85,8 +106,21 @@ def comparison_posts() -> list[dict]:
     return blog + drafts + others
 
 
+def copied_lines(body: str, place_names: tuple[str, ...] = ()) -> list[str]:
+    """같은 장소 리뷰·협찬 참고 리뷰와 거의 같은(85% 이상) 문장. 다른 사람 글 복제라 치명 항목으로 봅니다."""
+    if not config.READ_OTHER_BLOGS:
+        return []
+    others = [p for p in comparison_posts() if p["source"] in OTHER_SOURCES]
+    return _near([s for s in _sentences(body, place_names) if len(_norm(s)) >= 12], others)
+
+
+def _near(new_sents: list[str], group: list[dict]) -> list[str]:
+    norm = [_norm(s) for p in group for s in _sentences(p.get("body") or "")]
+    return [s for s in new_sents if any(SequenceMatcher(None, _norm(s), q).ratio() >= 0.85 for q in norm if q)]
+
+
 def overlap_warnings(title: str, main_keyword: str | None, hook_pattern: str | None,
-                     subtitles: list[str], body: str) -> list[str]:
+                     subtitles: list[str], body: str, place_names: tuple[str, ...] = ()) -> list[str]:
     """최근 글과 겹치는 부분을 경고 목록으로 돌려줍니다. 저장을 막지는 않습니다."""
     past = comparison_posts()
     if not past:
@@ -110,7 +144,7 @@ def overlap_warnings(title: str, main_keyword: str | None, hook_pattern: str | N
     dup_subs = [s for s in subtitles if _norm(s) in past_subs]
     if dup_subs:
         w.append(f"소제목이 최근 글이나 같은 장소 리뷰와 똑같습니다: {dup_subs[:3]}. 표현을 바꾸세요.")
-    new_sents = [s for s in _sentences(body) if len(_norm(s)) >= 12]
+    new_sents = [s for s in _sentences(body, tuple(place_names)) if len(_norm(s)) >= 12]
     if new_sents:
         first, last_s = new_sents[0], new_sents[-1]
         for p in past:
@@ -121,16 +155,12 @@ def overlap_warnings(title: str, main_keyword: str | None, hook_pattern: str | N
                 w.append(f"도입 첫 문장이 '{p.get('title')}'의 도입과 비슷합니다.")
             if _sim(last_s, ps[-1]) >= 0.7:
                 w.append(f"마무리 문장이 '{p.get('title')}'의 마무리와 비슷합니다.")
-        def near(group: list[dict]) -> list[str]:
-            norm = [_norm(s) for p in group for s in _sentences(p.get("body") or "")]
-            return [s for s in new_sents if any(SequenceMatcher(None, _norm(s), q).ratio() >= 0.85 for q in norm if q)]
-
         others = [p for p in past if p["source"] in OTHER_SOURCES]
-        copied = near(others) if others else []
+        copied = _near(new_sents, others) if others else []
         if copied:
             w.append(f"같은 장소의 다른 사람 리뷰와 거의 같은 문장이 {len(copied)}개 있습니다(예: '{copied[0][:30]}'). "
                      "다른 사람 글의 문장은 쓰지 않습니다. 내 경험으로 다시 쓰세요.")
-        repeated = near(mine)
+        repeated = _near(new_sents, mine)
         if len(repeated) >= 3:
             w.append(f"최근 글과 거의 같은 문장이 {len(repeated)}개 있습니다(예: '{repeated[0][:30]}'). 유사문서 위험이 있으니 다시 쓰세요.")
     return w

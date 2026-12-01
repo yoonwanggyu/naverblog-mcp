@@ -5,7 +5,7 @@ import platform
 from mcp.types import ToolAnnotations
 
 from .. import config
-from ..core import blog_reader, gemini_writer, history, media, style, trends
+from ..core import blog_reader, editorial_council, gemini_writer, history, media, style, trends
 from ..core.browser import browser_session, check_login
 
 ANNOTATIONS = ToolAnnotations(title="설치 점검", readOnlyHint=True, openWorldHint=True)
@@ -24,6 +24,11 @@ async def check_setup(check_browser: bool = True) -> dict:
             add("Gemini 문안 작성", True, f"{gemini_writer.executable()} ({config.AGY_MODEL}, 로그인은 터미널에서 확인)")
         except ValueError as e:
             add("Gemini 문안 작성", False, str(e))
+        if config.EDITORIAL_DISCUSSION:
+            add("Claude ↔ Gemini 마케팅 토의", True,
+                f"켜짐 (최대 {editorial_council.MAX_ROUNDS}라운드, 텍스트 전용, 제한 {config.DISCUSSION_TIMEOUT_S}초)")
+        else:
+            add("Claude ↔ Gemini 마케팅 토의", True, "꺼짐(EDITORIAL_DISCUSSION=false)")
     add("NAVER_BLOG_ID", bool(config.BLOG_ID), config.BLOG_ID or "비어 있음. 설정 env에 블로그 ID를 넣으세요.")
     if not config.MEDIA_ROOTS:
         add("MEDIA_ROOTS", False, "비어 있음. Google Drive의 블로그 사진 폴더 경로를 넣으세요.")
@@ -57,16 +62,18 @@ async def check_setup(check_browser: bool = True) -> dict:
     add("하루 임시저장 한도", True, f"{history.drafts_today()}/{config.DAILY_DRAFT_LIMIT}건 사용")
     add("발행", True, "코드에서 차단됨. 발행은 사용자가 직접 합니다.")
     cache = blog_reader.load_cache()
-    add("내 스타일(최근 게시물)", True, f"{len(cache.get('posts', []))}개, 마지막으로 읽은 시각 {cache.get('synced_at') or '없음'} "
+    scope = f", {cache['match_note']}" if cache.get("match_note") else ""
+    add("내 스타일(같은 카테고리 최근 게시물)", True, f"{len(cache.get('posts', []))}개{scope}, 마지막으로 읽은 시각 {cache.get('synced_at') or '없음'} "
         "(get_style_guide가 매번 갱신)")
     add("사진 GPS 제거", True, "켜짐" if config.STRIP_GPS else "꺼짐 (원본 위치 정보가 함께 올라갑니다)")
     if config.READ_OTHER_BLOGS:
         ages = []
-        for topic in ("맛집", "여행", "결혼준비", "취업준비"):
+        for topic in ("맛집", "여행", "쇼핑", "결혼준비", "취업준비"):
             data = trends.load(topic)
             if data:
                 ages.append(f"{data['directory_name']} {data['updated_at']}")
-        add("다른 블로그 읽기", True, "켜짐: 같은 장소 리뷰(장소 글마다), 주제별 인기글 경향(7일마다). 저장된 경향: "
+        add("다른 블로그 읽기", True,
+            f"켜짐: 같은 장소 리뷰(장소 글마다), 협찬 참고 블로그(협찬 글 시 기본 {config.SPONSOR_REVIEWS_LIMIT}편), 주제별 인기글 경향(7일마다). 저장된 경향: "
             + (", ".join(sorted(set(ages))) or "아직 없음(첫 get_style_guide 때 만듦)"))
     else:
         add("다른 블로그 읽기", True, "꺼짐(READ_OTHER_BLOGS=false): 내 글 5개와 기본 가이드만 씁니다.")

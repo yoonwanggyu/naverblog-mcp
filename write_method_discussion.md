@@ -152,3 +152,17 @@
 | **MCP 도구 (신규 2개)** | `tools/discuss_post_plan.py`<br>`tools/discussion_status.py` | Round 1 시작 / Round 2 조율 요청 접수 도구 + 비동기 결과 조회 도구 (`tools/__init__.py` 등록) |
 | **기존 도구·지침** | `tools/prepare_writing_packet.py`, `server.py`, `prompts/write.py` | `discussion_id`·`discussion_status` 연동 및 작업 순서 동기화 |
 | **회귀 테스트** | `tests/gemini_writer_test.py` | 가짜 `agy`로 ① 1라운드 합의 종료, ② 2라운드 동적 핑퐁, ③ 3라운드 거부, ④ 토의 건너뛰기·참조 불일치 차단, ⑤ 토의 실패 Fallback, ⑥ 이미지 0장·`discussion_summary` 본문 미유입·비공개 캐시 미접근 검증 |
+
+---
+
+## 8. 1차 원고 수정 토의와 Gemini 2차 집필 (2026-12-02 추가)
+
+- **배경**: 더타코부스 글에서 Claude가 Gemini 1차 원고 66줄 중 56줄을 다시 썼다. 점검 경고가 요구한 수정은 10줄 안팎이었고, Claude의 수정 범위를 제한하는 규칙이 없었다.
+- **흐름**: Gemini 1차 원고 → 서버 점검(`review`: critical 치명 / minor 경미) → 문제가 있으면 `discuss_draft_revision`으로 Claude ↔ Gemini 수정 토의
+  (20년차 마케팅 전문가 관점, 텍스트 전용, 최대 2라운드, `discussion_status`로 조회) → 합의한 `revision_plan`으로 `revise_gemini_draft` → Gemini 2차 원고.
+  Gemini 집필은 자료 묶음당 2번까지다.
+- **2차 원고 이후**: 경미한 문제(문체, 줄 길이, 이모지, 제목 길이·유사도, 도입 유형 중복 등)는 고치지 않고 그대로 임시저장한다.
+  치명 항목(다른 사람 문장, 사실 오류, 촬영 시각 추정, 사진·배치 설명과 작업 과정 줄, 협찬 표기, 저장 거부 규칙, 사용자 요청 위반)만 Claude가 그 줄을 고치고
+  `write_post`의 `critical_edits`에 사유를 적는다. 사유 없이 바뀐 줄이 있거나 치명 항목이 남으면 서버가 저장을 거부한다.
+- **실패 처리**: 수정 토의가 실패하면 Claude 의견을 `revision_plan`으로 2차 집필을 진행한다. 2차 집필이 실패하면 1차 원고를 기준으로 같은 원칙(치명 항목만 수정)을 따른다.
+  Claude 대체 작성(`read_writing_packet`)은 1차 집필이 실패했을 때만 열린다.

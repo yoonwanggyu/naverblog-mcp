@@ -37,7 +37,9 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
    camera_groups(핸드폰이 아닌 필름·DSLR 등 카메라 사진)는 본문 시간 흐름에 넣지 않고 마무리 상자 바로 위에 종류별로 소제목 '○○ 컷'과 사진 묶음으로 모은다(사진별 설명 없음).
 7. 필수 사실이 빠진 경우만 질문하고, 나머지는 바로 진행한다. 구성안 승인을 따로 받지 않는다.
 8. {GEMINI_HANDOFF}
-   write_post(dry_run=true, main_keyword=..., hook_pattern=...)로 정리 결과를 확인한다. lint_warnings(마침표, 같은 어미 반복, 촬영 시각, 긴 줄 같은 말투 경고 포함)는 고칠 수 있는 만큼, overlap_warnings는 모두 고친다.
+   write_post(dry_run=true, main_keyword=..., hook_pattern=...)로 정리 결과를 확인한다. claude 모드면 lint_warnings(마침표, 같은 어미 반복, 촬영 시각, 긴 줄 같은 말투 경고 포함)는 고칠 수 있는 만큼, overlap_warnings는 모두 고친다.
+   gemini 모드면 Gemini 원고를 직접 고치지 않는다: 1차 원고에 문제가 있으면 수정 토의(discuss_draft_revision) 뒤 Gemini 2차 집필(revise_gemini_draft),
+   2차 원고의 경미한 경고는 그대로 두고 치명 항목만 고쳐 critical_edits에 사유를 적는다(draft_review로 확인).
 9. write_post로 작업을 접수한다. 접수는 성공이 아니다. draft_status(job_id, wait_seconds=10)로 확인하고 running이면 같은 ID로 조회만 계속한다. 접수 응답을 놓치면 draft_status()로 최근 작업 제목과 상태를 확인한다. saved일 때만 임시저장을 보고한다. 검증은 1회만 하고, 불일치·저장 미확인·실패·상태 불명이면 재전송하지 말고 결과를 알린다.
 10. 끝나면 제목, 소제목 목록, 사진 수, 글자 수, 검증 결과, 내가 발행 전에 할 일(직접 입력 자리 N곳과 주제, 추천 문구 줄 정리, 확인필요 N곳, 카테고리 선택, 사진 모자이크 확인 등)을 짧게 알려 준다.
 """

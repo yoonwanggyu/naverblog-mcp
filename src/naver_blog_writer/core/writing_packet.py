@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import time
@@ -101,6 +102,7 @@ class Packet:
     visuals: tuple[tuple[str, str], ...]   # V번호 순서의 (종류, 파일 경로). Gemini에게 보내지 않고 원고를 블록으로 바꿀 때만 씁니다
     expires: float
     discussion_status: str = "disabled"
+    place_names: tuple[str, ...] = ()   # 확정한 장소 이름. 원고 점검에서 상호명만 있는 줄을 다른 리뷰와의 겹침에서 뺄 때 씁니다
 
 
 _packets: dict[str, Packet] = {}
@@ -166,7 +168,8 @@ def freeze(brief: Brief) -> Packet:
     if packet_id not in _packets and len(_packets) >= 4:
         del _packets[next(iter(_packets))]
     visuals = tuple((kind, str(path)) for kind, path in source.visual_sources())
-    packet = Packet(packet_id, text, images, tuple(brief.slots), tuple(pages), visuals, now + 3600, discussion_status)
+    place_names = tuple(str(p.get("name")) for p in data["places"] if p.get("name"))
+    packet = Packet(packet_id, text, images, tuple(brief.slots), tuple(pages), visuals, now + 3600, discussion_status, place_names)
     _packets[packet_id] = packet
     return packet
 
@@ -185,6 +188,13 @@ def mark_read(packet_id: str, page: int) -> None:
 def fully_read(packet_id: str) -> bool:
     total, seen = _reads.get(packet_id, (0, set()))
     return bool(total) and len(seen) == total
+
+
+def touch(packet_id: str) -> Packet:
+    """2차 집필처럼 같은 묶음을 다시 쓸 때 유효기간(1시간)을 늘립니다."""
+    p = get(packet_id)
+    _packets[packet_id] = p = dataclasses.replace(p, expires=time.monotonic() + 3600)
+    return p
 
 
 def get(packet_id: str) -> Packet:

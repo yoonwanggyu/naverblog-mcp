@@ -64,4 +64,26 @@ copied = archive.overlap_warnings("상암동 평일 저녁 기록", None, None, 
                                   "📍 서울 마포구 성암로15길 47 1층 히카루\n"
                                   "(추천 문구) 퇴근하고 들렀는데 하이볼이 진하고 시원해서 좋았어요")
 check("추천 문구는 정보 줄과 달리 계속 경고", any("거의 같은 문장이 1개" in x for x in copied), str(copied))
+
+# 상호명만 있는 줄·영업시간 둘째 줄은 같은 가게면 같을 수밖에 없어 겹침에서 빼고, 일반 문장은 계속 잡습니다(2026-12-02 더타코부스 오탐).
+REVIEW2 = "🌮 <더타코부스 X 잭 다니엘 을지로점>\n* 주소 : 서울 중구 충무로7길 22 1층\n/ 금~토 11:30~02:00 (라스트오더 01:30)\n타코와 위스키 페어링이 정말 완벽했던 곳이에요"
+archive.place_reviews.load_recent_for_overlap = lambda: [{"title": "더타코부스 후기", "subtitles": [], "body": REVIEW2}]
+names = ("더타코부스 X 잭 다니엘 을지로점",)
+mine = ("**더타코부스 X 잭 다니엘 을지로점**이에요 🥃\n⏰ 일~목 11:30~23:00 (라스트오더 22:30)\n금~토 11:30~02:00 (라스트오더 01:30)\n"
+        "오늘은 을지로 골목 저녁 이야기예요")
+check("상호명만 있는 줄·영업시간 이어짐 줄은 겹침에서 뺌", archive.copied_lines(mine, names) == [], str(archive.copied_lines(mine, names)))
+check("정보 줄 다음이라도 일반 문장은 계속 겹침 검사", archive.copied_lines("⏰ 매일 11:00~22:00\n타코와 위스키 페어링이 정말 완벽했던 곳이에요", names)
+      == ["타코와 위스키 페어링이 정말 완벽했던 곳이에요"])
+from naver_blog_writer.core import draft_review  # noqa: E402
+
+crit = draft_review.critical_issues("[협찬] 🌮 FOOD.zip | 더타코부스, 내돈내산 후기", [
+    {"type": "text", "text": "라멘 사진 2장을 나란히\n도락은 1월 첫 평일 점심에 찾았어요\n타코와 위스키 페어링이 정말 완벽했던 곳이에요\n오늘의 이야기예요"}], names)
+check("치명 항목 분류(메타 문구, 촬영 시각 추정, 타인 문장, 협찬 표기)", sorted({c["reason"] for c in crit}) == ["메타 문구", "촬영 시각 추정", "타인 문장", "협찬 표기"]
+      and not any("오늘의 이야기" in c["line"] for c in crit), str(crit))
+check("경미 경고에서 치명 항목과 같은 경고는 뺌", draft_review.classify(["같은 장소의 다른 사람 리뷰와 거의 같은 문장이 1개", "제목 길이 70자. 권장 30~55자."])
+      == ["제목 길이 70자. 권장 30~55자."])
+rep = draft_review.edit_report("제목", [{"type": "text", "text": "가\n나\n📍 주소 1"}, {"type": "fill", "suggestions": ["다"]}],
+                               "제목", [{"type": "text", "text": "가\n나나\n📍 주소 2"}, {"type": "fill", "suggestions": ["다"]}],
+                               [])
+check("수정 범위: 바뀐 줄만 사유 확인(정보 줄 제외)", rep["changed"] == 1 and rep["unexplained"] == ["나나"] and rep["removed"] == 1, str(rep))
 sys.exit(0 if all(results) else 1)

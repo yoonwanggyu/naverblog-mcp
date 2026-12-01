@@ -63,6 +63,16 @@ def fake_agy():
             send({"id": req["id"], "result": {"stopReason": "end_turn"}})
             return
         rnum = 2 if "Round 2/2" in prompt else 1
+        if "1차 원고를 두고 2차 집필 방향" in prompt:   # 1차 원고 수정 토의(텍스트 전용)
+            assert "first_draft" in prompt and "first_review" in prompt and "claude_notes" in prompt
+            rev = {"round": rnum, "consensus_ready": True,
+                   "fixes": [{"target": "1번 자리", "problem": "도입이 짧음", "direction": "전시 동선을 한 줄 더"}],
+                   "keep": [{"target": "제목", "reason": "경미한 경고라 유지"}],
+                   "recommended_revision": {"instructions": ["1번 자리 도입 보강"], "keep_policy": "나머지 문장과 사진 배치는 유지"}}
+            send({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "agent_message_chunk",
+                  "content": {"type": "text", "text": json.dumps(rev, ensure_ascii=False)}}}})
+            send({"id": req["id"], "result": {"stopReason": "end_turn"}})
+            return
         if rnum == 2:
             assert "[Round 1 Gemini 의견]" in prompt and "[Round 2 Claude 수정안·반론]" in prompt
         plan_obj = {
@@ -91,6 +101,10 @@ def fake_agy():
         send({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}})
         send({"id": req["id"], "result": {"stopReason": "end_turn"}})
         return
+    second = "\n\n[2차 집필 지시]" in prompt
+    if second:   # 2차 집필: 같은 자료 묶음 텍스트 + 1차 원고 + 점검 + 합의한 수정 방향, 같은 사진
+        assert "first_draft" in prompt and "revision_plan" in prompt and "1번 자리 도입 보강" in prompt
+        prompt = prompt[:prompt.index("\n\n[2차 집필 지시]")]
     assert hashlib.sha256(prompt.encode()).hexdigest() == args[args.index("--expected-text")+1]
     assert all(b["type"] == "image" and b["mimeType"] == "image/jpeg" for b in content[1:])
     hashes = [hashlib.sha256(base64.b64decode(b["data"], validate=True)).hexdigest() for b in content[1:]]
@@ -118,6 +132,8 @@ def fake_agy():
         data["parts"][1]["visuals"] = ["V1", "V6"]
     if "나란히한장" in prompt:
         data["parts"][0]["visuals"] = ["V1"]
+    if second:
+        data["parts"][0]["lines"] = ["2차에서 전시 동선을 먼저 적었어요"] + data["parts"][0]["lines"]
     if "잘못된자리" in prompt:
         data["parts"][1]["slot"] = 3
     if "권한필드" in prompt:
@@ -145,6 +161,8 @@ async def test():
     from naver_blog_writer.prompts.write import write
     from naver_blog_writer.server import INSTRUCTIONS, build_server
     from naver_blog_writer.tools import extract_video_frames, find_place, place_reviews, sponsor_reviews
+    from naver_blog_writer.tools.check_setup import check_setup
+    from naver_blog_writer.tools.discuss_draft_revision import discuss_draft_revision
     from naver_blog_writer.tools.discuss_post_plan import discuss_post_plan
     from naver_blog_writer.tools.discussion_status import discussion_status
     from naver_blog_writer.tools.gemini_draft_status import gemini_draft_status
@@ -152,8 +170,9 @@ async def test():
     from naver_blog_writer.tools.load_research import load_research
     from naver_blog_writer.tools.prepare_writing_packet import prepare_writing_packet
     from naver_blog_writer.tools.read_writing_packet import read_writing_packet
+    from naver_blog_writer.tools.revise_gemini_draft import revise_gemini_draft
     from naver_blog_writer.tools.view_images import view_images
-    from naver_blog_writer.tools.write_post import Block, write_post
+    from naver_blog_writer.tools.write_post import Block, CriticalEdit, write_post
 
     blog_reader.save_cache({"blog_id": "testblog", "synced_ts": time.time(), "posts": []})
     config.MY_STYLE_PATH.write_text("내본문예시_SENTINEL\n주소: https://blog.naver.com/testblog/123", encoding="utf-8")
@@ -328,8 +347,62 @@ async def test():
         for f in (photo, *others):   # 원고를 받은 뒤 dry_run 점검을 위해 사진 파일을 다시 둡니다(묶음은 원본을 다시 읽지 않음)
             Image.new("RGB", (60, 60), "green").save(f)
         blocks = [Block(**b) for b in draft["blocks"]]
+        # 1차 원고에 점검 문제가 있으면 Claude가 고쳐 저장하지 못하고 수정 토의 → 2차 집필로 갑니다(2026-12-02 더타코부스: Claude가 56줄 재작성).
+        assert state["attempt"] == 1 and state["review"]["issues"] > 0 and "discuss_draft_revision" in state["next"], state["review"]
+        await rejected(pid, "discuss_draft_revision", blocks)
+        with patch.object(config, "EDITORIAL_DISCUSSION", True):   # 수정 토의 게이트 확인
+            rev = await discuss_draft_revision(packet_id=pid, claude_notes="도입이 짧아요. 사실 오류는 없습니다.")
+            assert rev["stage"] == "revision" and rev["discussion_id"].startswith("rev_"), rev
+            try:
+                await prepare_writing_packet(brief.model_copy(update={"discussion_id": rev["discussion_id"]}))
+            except ValueError as e:
+                assert "수정 토의" in str(e), str(e)
+            else:
+                raise AssertionError("수정 토의 ID로 자료를 확정했습니다")
+            rs = await discussion_status(rev["discussion_id"], wait_seconds=5)
+            assert rs["status"] == "ready" and rs["stage"] == "revision" and "revise_gemini_draft" in rs["next"], rs
+            try:
+                await revise_gemini_draft(pid, "1번 자리 도입 보강", discussion_id="disc_없는토의")
+            except ValueError as e:
+                assert "수정 토의" in str(e), str(e)
+            else:
+                raise AssertionError("수정 토의 없이 2차 집필을 맡겼습니다")
+            g2 = await revise_gemini_draft(pid, "1번 자리 도입 보강", discussion_id=rev["discussion_id"])
+            assert g2["attempt"] == 2 and g2["status"] == "running", g2
+            state2 = await gemini_draft_status(g2["generation_id"], 5)
+            assert state2["status"] == "ready" and state2["attempt"] == 2 and "copy" not in state2["draft"], state2
+        third = await revise_gemini_draft(pid, "한 번 더", discussion_id=rev["discussion_id"])
+        assert third["generation_id"] == g2["generation_id"] and "2회" in third["note"], third   # 묶음당 2차까지
+        try:
+            await read_writing_packet(pid, 0)   # 1차가 성공했으므로 Claude 대체 작성은 열리지 않습니다
+        except ValueError as e:
+            assert "Gemini가 씁니다" in str(e)
+        else:
+            raise AssertionError("2차 집필 뒤에 Claude가 묶음을 읽을 수 있습니다")
+        draft = state2["draft"]
+        blocks = [Block(**b) for b in draft["blocks"]]
         plan = json.loads((await write_post(draft["title"], blocks, dry_run=True, packet_id=pid))[1])
-        assert plan["writer"] == "gemini", plan["writer"]
+        assert plan["writer"] == "gemini (2차)", plan["writer"]
+        er = plan["draft_review"]["edit_report"]
+        assert er["changed"] == 0 and er["unexplained"] == [] and er["kept"] > 0, er
+        # 경미한 경고는 그대로 두고, Claude가 사유 없이 바꾼 줄은 실제 저장을 거부합니다. 치명 사유를 적으면 통과합니다.
+        edited = [b.model_copy(update={"text": b.text.replace("1관에 종이학이 있어요", "1관에는 종이학 작품이 있어요")}) if b.type == "text" else b
+                  for b in blocks]
+        try:
+            await write_post(draft["title"], edited, packet_id=pid, review_seconds=0)
+        except ValueError as e:
+            assert "사유 없이" in str(e) and "1관에는 종이학 작품이 있어요" in str(e), str(e)
+        else:
+            raise AssertionError("사유 없는 Claude 수정이 저장됐습니다")
+        ok_edit = [CriticalEdit(line="1관에는 종이학 작품이 있어요", reason="사실 오류")]
+        plan_e = json.loads((await write_post(draft["title"], edited, dry_run=True, packet_id=pid, critical_edits=ok_edit))[1])
+        assert plan_e["draft_review"]["edit_report"]["changed"] == 1 and plan_e["draft_review"]["edit_report"]["unexplained"] == [], plan_e["draft_review"]
+        from typing import get_args
+
+        from naver_blog_writer.core import draft_review
+        from naver_blog_writer.tools.write_post import EditReason
+        assert set(get_args(EditReason)) == set(draft_review.CRITICAL_REASONS)   # 수정 사유 목록은 두 곳이 같아야 함
+        print("PASS  1차 점검 문제 → 저장 거부 → 수정 토의(텍스트 전용) → Gemini 2차 집필(묶음당 2회) → 사유 없는 Claude 수정 거부, 치명 사유는 허용")
         assert plan["blocks"][3]["topic"] == "전시 감상" and plan["to_fill_before_publish"]["추천_문구_줄"] == 2
         assert plan["photo_layout"] == "나란히 1블록 3장 · 슬라이드 1블록 5장" and plan["layout_preview"][0].startswith("[나란히 3장"), plan["layout_preview"]
         print("PASS  Gemini 단계 건너뛰기 거부 → 작성 자료와 문안 자리 → 접수·중복 방지 → 결과 회수(사진 배치 포함) → dry_run(writer=gemini, 배치 미리보기)")
@@ -362,7 +435,7 @@ async def test():
             state = await gemini_draft_status(r["generation_id"], 5)
             assert state["status"] == "failed" and "agy를 찾을 수 없습니다" in state["message"], state
             await read_writing_packet(r["packet_id"], 0)
-        assert len(calls) == 10 and not config.HISTORY_PATH.exists()
+        assert len(calls) == 12 and not config.HISTORY_PATH.exists()
         print("PASS  11개 JPEG와 텍스트 해시·순서 일치, 자리/필드 오류·CLI 종료·모델/이미지 미지원·권한 요청 시 중단")
 
         with patch.object(config, "DRAFT_WRITER", "claude"):
@@ -396,7 +469,7 @@ async def test():
             assert "경로" in str(e)
         else:
             raise AssertionError("경로가 글감에 포함됐습니다")
-        assert len(calls) == 10
+        assert len(calls) == 12
         print("PASS  Claude 모드, 다른 글 읽기 설정, 경로 전송 차단")
 
     # 장수 제한은 없습니다(모음집 93장 등). Gemini 모드에서만 요청 크기(12MiB)를 넘으면 아무것도 보내지 않고 멈춥니다.
@@ -539,8 +612,38 @@ async def test():
         else:
             raise AssertionError("토의에 경로가 허용됐습니다")
     assert editorial_council.MAX_ROUNDS == 2
+    with patch.object(config, "DRAFT_WRITER", "gemini"), patch.object(config, "EDITORIAL_DISCUSSION", True):
+        setup_res = await check_setup(check_browser=False)
+        items = {c["item"]: c["detail"] for c in setup_res["checks"]}
+        assert "Claude ↔ Gemini 마케팅 토의" in items and "최대 2라운드" in items["Claude ↔ Gemini 마케팅 토의"], items
+        assert "협찬 참고 블로그" in items["다른 블로그 읽기"], items["다른 블로그 읽기"]
+    with patch.object(config, "DRAFT_WRITER", "gemini"), patch.object(config, "EDITORIAL_DISCUSSION", False):
+        off_items = {c["item"]: c["detail"] for c in (await check_setup(check_browser=False))["checks"]}
+        assert "꺼짐" in off_items["Claude ↔ Gemini 마케팅 토의"], off_items
     print("PASS  마케팅 토의(1라운드 합의·2라운드 동적 핑퐁·3라운드 거부·게이트·이미지 0장·요약 본문 미유입·실패 Fallback)")
 
+    # 2차 집필이 실패하면 1차 원고가 비교 기준이 되고(Claude 전면 재작성 우회 금지), 2차 없이 문제가 있는 1차 원고는 저장을 거부합니다.
+    from naver_blog_writer.tools import write_post as wp_mod
+    loop = asyncio.get_running_loop()
+
+    def done(res):
+        fut = loop.create_future()
+        fut.set_result(res)
+        return fut
+    d1 = {"title": "1차 제목", "blocks": [{"type": "text", "text": "1차 문장"}]}
+    ready1 = {"status": "ready", "draft": d1, "review": {"critical": [], "minor": ["제목 길이"], "issues": 1}}
+    with patch.object(config, "DRAFT_WRITER", "gemini"):
+        gemini_writer._attempts["packet_x"] = {1: gemini_writer.Generation("g1", "packet_x", done(ready1), 1)}
+        try:
+            wp_mod._require_writer("packet_x")
+        except ValueError as e:
+            assert "discuss_draft_revision" in str(e), str(e)
+        else:
+            raise AssertionError("문제가 있는 1차 원고가 2차 집필 없이 통과했습니다")
+        gemini_writer._attempts["packet_x"][2] = gemini_writer.Generation("g2", "packet_x", done({"status": "failed", "message": "x"}), 2)
+        assert wp_mod._require_writer("packet_x") == ("gemini (1차, 2차 실패)", d1)
+        assert gemini_writer.outcome("packet_x") == "ready"   # 2차 실패로는 Claude 대체 작성(read_writing_packet)이 열리지 않음
+        del gemini_writer._attempts["packet_x"]
     print("PASS  사진 장수 제한 없음(120장), Gemini 요청 크기 초과 시 부분 전송 없이 중단, 사진 없는 글은 텍스트 한 쪽만 확정")
 
 
