@@ -49,10 +49,15 @@ def classify(warnings: list[str]) -> list[str]:
 
 
 def review_draft(title: str, blocks: list[dict], place_names: tuple[str, ...] = ()) -> dict:
-    """Gemini 원고 한 편을 점검합니다(디스크를 읽으므로 asyncio.to_thread로 부릅니다). 태그·협찬 문구는 write_post 단계에서 봅니다."""
+    """Gemini 원고 한 편을 점검합니다(디스크를 읽으므로 asyncio.to_thread로 부릅니다). 태그·협찬 문구는 write_post 단계에서 봅니다.
+
+    AI 상투어·키워드 반복 경고는 _CRITICAL_WARNING_PREFIXES에 없으므로 경미(minor)로 분류됩니다.
+    """
     subtitles = [formatting.clean_line(b.get("text") or "") for b in blocks if b.get("type") == "subtitle"]
     body = "\n".join(formatting.text_lines(blocks) + _suggestions(blocks))
-    warnings = formatting.lint(title, blocks, None, None) + archive.overlap_warnings(title, None, None, subtitles, body, place_names)
+    inferred_kw = formatting.infer_keyword(title, blocks)
+    kw = inferred_kw if inferred_kw is not None else (place_names[0] if len(place_names) == 1 else None)
+    warnings = formatting.lint(title, blocks, None, None, main_keyword=kw) + archive.overlap_warnings(title, None, None, subtitles, body, place_names)
     critical = critical_issues(title, blocks, place_names)
     minor = classify(warnings)
     return {"critical": critical, "minor": minor, "issues": len(critical) + len(minor)}

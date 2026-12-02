@@ -411,7 +411,8 @@ async def _process(title: str, blocks: list[Block], tags: list[str] | None, main
     }
     sponsor_paras = formatting.to_paragraphs(sponsored, keep=True) if sponsored else []
     dumped = [b.model_dump() for b in blocks]
-    warnings = formatting.lint(title, dumped, tags, sponsored) + order_warnings
+    effective_kw = (main_keyword or "").strip() or formatting.infer_keyword(title, dumped)
+    warnings = formatting.lint(title, dumped, tags, sponsored, main_keyword=effective_kw) + order_warnings
     to_fill = formatting.count_placeholders(title, dumped)
     subtitles = [formatting.clean_line(b.text or "") for b in blocks if b.type == "subtitle"]
     body_text = "\n".join(

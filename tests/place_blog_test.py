@@ -262,7 +262,83 @@ async def main():
     check("READ_OTHER_BLOGS=false면 협찬 참고 분석 생략", isinstance(sp_off, dict) and sp_off.get("skipped") is True)
     config.READ_OTHER_BLOGS = True
 
-    # 9) 게시물이 하나도 없는 블로그
+    # 9) 최근 30일 반응 상위 정렬, 적응형 페이지네이션, fallback 헤더, top_endings(4자 이하·2편 이상 공통)·문체 통계
+    now_ms = int(_time.time() * 1000)
+    day_ms = 86400 * 1000
+    (site / "t_top.json").write_text(")]}',\n" + _json.dumps({"result": [
+        {"domainIdOrBlogId": "old_viral", "logNo": 101, "sympathyCnt": 999, "commentCnt": 100, "addDate": now_ms - 45 * day_ms},
+        {"domainIdOrBlogId": "tie_pop", "logNo": 102, "sympathyCnt": 10, "commentCnt": 5, "addDate": now_ms - 5 * day_ms},
+        {"domainIdOrBlogId": "low_pop", "logNo": 103, "sympathyCnt": 2, "commentCnt": 0, "addDate": now_ms - 3 * day_ms},
+    ]}), encoding="utf-8")
+    (site / "t_rec_1.json").write_text(_json.dumps({"result": {"postList": [
+        {"domainIdOrBlogId": "high_rec", "logNo": 104, "sympathyCnt": 12, "commentCnt": 8, "addDate": now_ms - 2 * day_ms},
+        {"domainIdOrBlogId": "tie_rec", "logNo": 105, "sympathyCnt": 10, "commentCnt": 5, "addDate": now_ms - 1 * day_ms},
+    ]}}), encoding="utf-8")
+    (site / "t_rec_2.json").write_text(_json.dumps({"result": {"postList": [
+        {"domainIdOrBlogId": "p2_high", "logNo": 106, "sympathyCnt": 50, "commentCnt": 10, "addDate": now_ms - 4 * day_ms},
+    ]}}), encoding="utf-8")
+    (site / "t_old_top.json").write_text(")]}',\n" + _json.dumps({"result": [
+        {"domainIdOrBlogId": "old_only", "logNo": 107, "sympathyCnt": 15, "commentCnt": 3, "addDate": now_ms - 60 * day_ms},
+    ]}), encoding="utf-8")
+    (site / "t_empty.json").write_text(_json.dumps({"result": {"postList": []}}), encoding="utf-8")
+
+    class _FakeResp:
+        def __init__(self, txt):
+            self._txt = txt
+
+        async def text(self):
+            return self._txt
+
+    class _FakePage:
+        def __init__(self, routes):
+            self.routes = routes
+            self.called = []
+            self.request = self
+
+        async def get(self, url, headers=None):
+            self.called.append(url)
+            for key, fname in self.routes.items():
+                if key in url:
+                    return _FakeResp((site / fname).read_text(encoding="utf-8"))
+            return _FakeResp((site / "t_empty.json").read_text(encoding="utf-8"))
+
+    saved_top, saved_rec = trends.TOP_URL, trends.RECENT_URL
+    trends.TOP_URL = "http://fake/top?seq={seq}"
+    trends.RECENT_URL = "http://fake/rec?seq={seq}&page={page}"
+    fp1 = _FakePage({"top": "t_top.json", "page=1": "t_rec_1.json", "page=2": "t_rec_2.json"})
+    ranked_3 = await trends.list_posts(fp1, 29, 3, now_ts=now_ms / 1000)
+    check("최근 30일 초과 제외 + 공감+댓글*2 반응 정렬(동점 인기 우선) + page 2 미호출",
+          [x["blog_id"] for x in ranked_3] == ["high_rec", "tie_pop", "tie_rec"]
+          and not any("page=2" in u for u in fp1.called),
+          str(([x["blog_id"] for x in ranked_3], fp1.called)))
+    fp2 = _FakePage({"top": "t_top.json", "page=1": "t_rec_1.json", "page=2": "t_rec_2.json"})
+    ranked_5 = await trends.list_posts(fp2, 29, 5, now_ts=now_ms / 1000)
+    check("30일 후보가 limit보다 적으면 page 2 추가 조회",
+          ranked_5[0]["blog_id"] == "p2_high" and any("page=2" in u for u in fp2.called),
+          str([x["blog_id"] for x in ranked_5]))
+    fp_old = _FakePage({"top": "t_old_top.json"})
+    fallback_posts = await trends.list_posts(fp_old, 29, 5, now_ts=now_ms / 1000)
+    check("30일 내 후보가 0건이면 전체 후보 fallback(recent_30d=False)",
+          len(fallback_posts) == 1 and fallback_posts[0]["recent_30d"] is False, str(fallback_posts))
+    trends.TOP_URL, trends.RECENT_URL = saved_top, saved_rec
+
+    t_loaded = trends.load("맛집")
+    t_raw = _json.dumps(t_loaded, ensure_ascii=False)
+    t_agg = t_loaded["aggregate"]
+    check("경향 집계에 자연 어미(4자 이하·2편 공통)·구어체·리듬·반응 포함, 본문·URL 미포함",
+          isinstance(t_agg.get("top_endings"), list) and len(t_agg["top_endings"]) >= 1
+          and all(2 <= len(e) <= 4 for e in t_agg["top_endings"])
+          and t_agg.get("casual_ratio") is not None and t_agg.get("line_len_std") is not None
+          and t_agg.get("ai_cliche_free") == "2/2" and "engagement" in t_agg
+          and "http" not in t_raw and "카운터 자리에서" not in t_raw,
+          str({k: t_agg.get(k) for k in ("top_endings", "casual_ratio", "line_len_std", "ai_cliche_free", "engagement")}))
+    rendered_recent = trends.render(t_loaded)
+    rendered_fb = trends.render({**t_loaded, "recent_days_applied": False})
+    check("부록 B 헤더에 최근 30일 적용/fallback 여부와 사람 문체 지표 표시",
+          "최근 30일 반응 상위" in rendered_recent and "자연스러운 어미" in rendered_recent
+          and "사람 문체 지표" in rendered_recent and "전체 기간 반응 상위" in rendered_fb and "최근 30일 후보 없음" in rendered_fb)
+
+    # 10) 게시물이 하나도 없는 블로그
     blog_reader.RSS_URL = base + "/empty.xml?{blog_id}"
     res = await get_style_guide()
     check("게시물이 없으면 기본 가이드만", res["recent_posts_sync"].get("posts_read") == 0

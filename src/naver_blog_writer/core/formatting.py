@@ -53,6 +53,12 @@ CAPTURE_GUESS = re.compile(r"(\d{1,2}\s?월|평일|주말|주중)[^.\n]{0,20}?(�
 FAQ_SUBTITLE = re.compile(r"자주\s?묻는\s?질문|FAQ|Q\s?&\s?A", re.I)
 # 사람이 쓰지 않는 억지 장치: 퀴즈, 비유 소제목
 GIMMICK = re.compile(r"뭐로\s?보이|무엇일까요|뭘까요|정답은|맞혀\s?보|퀴즈|퍼레이드|향연|대잔치|릴레이|쉼표|끝판왕|신세계")
+# AI가 쓴 티가 뚜렷한 상투어·보고서식 문구 (일상 연결어나 법적 협찬 표기는 오탐 방지를 위해 제외)
+AI_CLICHE = re.compile(
+    r"기록을\s?남겨\s?(?:볼|보)|오늘의\s?주인공은|알아보겠습니다|결론적으로|종합해\s?보면|"
+    r"다양한\s?측면|현명한\s?선택|완벽한\s?조화|특별한\s?경험|오감을\s?만족|"
+    r"여기부터는\s?직접\s?결제"
+)
 # 음식 생김새를 사진 보고 해설하는 줄(음식 이름과 설명은 fill의 추천 문구로만 씁니다)
 PHOTO_NARRATION = re.compile(r"접시|한\s?점|단면|올라가|올라와|놓여|담겨|색이|윤기|모양|빼곡|그을린|껍질|속이\s?꽉|토핑|소스가|소스 위")
 # 제목 카테고리별 `.zip |` 접두사 (이모지 + FOOD/CAFE/TRIP/SHOP/DATE.zip | ...)
@@ -213,7 +219,24 @@ def text_lines(blocks: list[dict]) -> list[str]:
             for ln in (b.get("text") or "").split("\n") if clean_line(ln)]
 
 
-def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str | None) -> list[str]:
+def infer_keyword(title: str, blocks: list[dict]) -> str | None:
+    """main_keyword가 비어 있을 때 place 블록 검색어나 제목 '.zip |' 뒤 대상명에서 기본 키워드를 추출합니다.
+    장소가 2곳 이상인 모음집 글은 특정 단일 키워드 스터핑 검사를 끄기 위해 None을 반환합니다."""
+    places = [clean_line(b.get("query") or "") for b in blocks if b.get("type") == "place" and (b.get("query") or "").strip()]
+    if len(set(places)) >= 2:
+        return None
+    if places:
+        return places[0]
+    t_body = re.sub(r"^\[(협찬|광고)\]\s*", "", (title or "").strip())
+    m = re.search(r"[A-Za-z]+\.zip\s*[|｜]\s*([^,(\[]+)", t_body)
+    if m:
+        cand = clean_line(m.group(1))
+        return cand if len(cand) >= 2 else None
+    return None
+
+
+def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str | None,
+         main_keyword: str | None = None) -> list[str]:
     """저장을 막지는 않는 경고 목록. dry_run 결과에 포함됩니다."""
     w: list[str] = []
     t = title.strip()
@@ -344,6 +367,30 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     gimmicks = [x for x in [t] + subtitles + body if GIMMICK.search(x)]
     if gimmicks:
         w.append(f"사람이 쓰지 않는 장치(퀴즈, 비유 소제목) {len(gimmicks)}곳: {[x[:20] for x in gimmicks[:3]]}. 빼거나 평범한 말로 바꾸세요.")
+    cliches = [ln for ln in body if AI_CLICHE.search(visible(ln))]
+    if cliches:
+        w.append(f"AI가 쓴 티가 나는 표현 {len(cliches)}곳: {[x[:24] for x in cliches[:3]]}. "
+                 "보고서·홍보문 투 대신 사람이 대화하듯 자연스럽게 풀어 쓰세요(스타일 가이드 3-2절).")
+    kw = clean_line(main_keyword or "")
+    if len(kw) >= 2:
+        variants = [kw]
+        if " " in kw:
+            head = kw.rsplit(" ", 1)[0].strip()
+            if len(head) >= 2 and head not in variants:
+                variants.append(head)
+        kw_pat = "|".join(re.escape(v) for v in variants)
+        end_stuff = [
+            ln for ln in body
+            if re.search(rf"(?:{kw_pat})(?:이에요|예요|입니다|이네요|네요|이거든요|거든요|이더라고요|더라고요|이었어요|였어요)[.!?~ㅎㅋ\s]*$",
+                         _EMOJI.sub("", visible(ln)).strip())
+        ]
+        if len(end_stuff) >= 2:
+            w.append(f"키워드 '{kw}'를 문장 끝에 반복 끼워 넣은 줄 {len(end_stuff)}개: {[x[:24] for x in end_stuff[:3]]}. "
+                     "'~하는 키워드예요' 식 기계적 반복은 AI 티가 나므로 자연스럽게 풀어 쓰세요(3-2절).")
+        total_kw_hits = sum(len(re.findall(kw_pat, visible(ln))) for ln in body)
+        if total_kw_hits >= 6:
+            w.append(f"본문에서 키워드 '{kw}'가 {total_kw_hits}번 반복됩니다(정보 줄 제외). "
+                     "키워드를 억지로 반복하지 말고 3~5번 안쪽으로 자연스럽게 녹이세요(3-2절).")
     narration = [x for x in body if PHOTO_NARRATION.search(x)]
     if narration:
         w.append(f"음식 생김새를 해설하는 줄 {len(narration)}개: {[x[:20] for x in narration[:3]]}. 음식 이름과 설명은 본문에 쓰지 말고 "

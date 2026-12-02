@@ -104,9 +104,9 @@ if _sg:
 RECENT_POSTS_LIMIT: int = max(1, min(_int("RECENT_POSTS_LIMIT", 5), 10))
 # 최근 게시물을 읽은 지 이 시간(분)이 지나면 write_post가 get_style_guide를 먼저 호출하라고 요구합니다.
 STYLE_SYNC_MAX_AGE_MIN: int = _int("STYLE_SYNC_MAX_AGE_MIN", 180)
-# 최신 경향: 네이버 주제별 인기글을 이 일수마다 다시 분석합니다(get_style_guide가 자동으로, refresh_trends로 직접).
+# 최신 경향: 네이버 주제별 최근 30일 반응 상위 글을 이 일수마다 다시 분석합니다(get_style_guide가 자동으로, refresh_trends로 직접).
 TREND_MAX_AGE_DAYS: int = max(1, _int("TREND_MAX_AGE_DAYS", 7))
-TREND_POSTS: int = max(5, min(_int("TREND_POSTS", 15), 30))
+TREND_POSTS: int = max(5, min(_int("TREND_POSTS", 10), 30))
 # 다른 사람 블로그 읽기(같은 장소 리뷰, 주제별 인기글 경향). false면 둘 다 읽지 않고 내 글 5개와 기본 가이드만 씁니다.
 READ_OTHER_BLOGS: bool = _bool("READ_OTHER_BLOGS", True)
 # 같은 장소 리뷰: place_reviews가 읽는 최신 블로그 리뷰 수

@@ -170,6 +170,55 @@ check("정상 문장은 잡지 않음", not [x for x in good_lines if x in found
 check("추천 문구(fill)는 검사하지 않음", f.meta_lines([{"type": "fill", "suggestions": ["사진 2장 찍을 만큼 예뻤어요", "a"]}]) == [])
 check("dry_run 경고에 필요 없는 줄 표시", any("독자에게 필요 없는 줄 2개" in x for x in lint([{"type": "text", "text": "라멘 사진 2장을 나란히\n상호를 몰라 지도는 빠졌어요"}])))
 
+# AI 상투어, 키워드 스터핑, infer_keyword, 사람 말투(사실 줄) vs fill(주관 평가) 경계, draft_review minor 분류
+GOOD_TAGS = [f"태그{i}" for i in range(12)]
+ai_blocks = img + fill + [{"type": "text", "text": "오늘의 주인공은 바로 이 집이에요\n결론적으로 기록을 남겨 볼게요"}] + closing
+check("AI 상투어 경고", has(lint(ai_blocks, title=GOOD_TITLE), "AI가 쓴 티가 나는 표현"))
+safe_conn = img + fill + [{"type": "text", "text": "게다가 역에서 도보 3분 거리예요\n더불어 이 글은 협찬을 받아 작성했습니다"}] + closing
+check("일상 연결어와 법적 협찬 표기는 AI 상투어 무경고", not has(lint(safe_conn, title=GOOD_TITLE), "AI가 쓴 티가 나는 표현"),
+      str([x for x in lint(safe_conn, title=GOOD_TITLE) if "AI" in x]))
+stuff_blocks = img + fill + [{"type": "text", "text": "퇴근하고 들르기 좋은 을지로3가술집이에요\n분위기가 색다른 을지로3가술집이네요"}] + closing
+w_stuff = f.lint(GOOD_TITLE, stuff_blocks, GOOD_TAGS, None, main_keyword="을지로3가술집")
+check("문장 끝 키워드 스터핑 경고", has(w_stuff, "문장 끝에 반복 끼워 넣은 줄"), str(w_stuff))
+rep_blocks = img + fill + [
+    {"type": "text", "text": "📍 더타코부스 을지로점 서울 중구\n📞 더타코부스 을지로점 02-1234-5678\n"
+                             "더타코부스 입구에서 대기했어요\n더타코부스 메뉴판을 받았거든요\n더타코부스 2층으로 올라갔어요\n"
+                             "더타코부스 바 테이블에 앉았네요\n더타코부스 셀프바가 있었어요\n더타코부스 영수증을 챙겼답니다"}
+] + closing
+w_rep = f.lint(GOOD_TITLE, rep_blocks, GOOD_TAGS, None, main_keyword="더타코부스 을지로점")
+check("본문 키워드 6회 이상 반복 경고(지점명 변형 매칭)", has(w_rep, "6번 반복"), str(w_rep))
+info_only_blocks = img + fill + [
+    {"type": "text", "text": "\n".join(f"📍 더타코부스 안내 {i}" for i in range(7)) + "\n더타코부스 입구에서 대기했어요"}
+] + closing
+check("정보 줄(fact_line)은 키워드 반복 횟수에서 제외",
+      not has(f.lint(GOOD_TITLE, info_only_blocks, GOOD_TAGS, None, main_keyword="더타코부스"), "반복됩니다"))
+check("infer_keyword: 단일 place·제목 추출 및 모음집(2곳 이상) 제외",
+      f.infer_keyword(GOOD_TITLE, [{"type": "place", "query": "더타코부스 을지로점"}]) == "더타코부스 을지로점"
+      and f.infer_keyword(GOOD_TITLE, [{"type": "place", "query": "A"}, {"type": "place", "query": "B"}]) is None
+      and f.infer_keyword("[협찬] 🌮 FOOD.zip | 더타코부스, 을지로 후기", []) == "더타코부스")
+human_fact = img + fill + [{"type": "text", "text": "저희는 2층 창가 자리에 앉았거든요 😊\n주문은 테이블 태블릿으로 진행했더라고요\n셀프바에서 앞접시를 챙겼답니다"}] + closing
+w_hf = f.lint(GOOD_TITLE, human_fact, GOOD_TAGS, None, main_keyword="더타코부스")
+check("사람 말투 사실 줄은 AI·주관 경고 없음",
+      not has(w_hf, "AI가 쓴 티") and not has(w_hf, "주관 평가로 보이는 문장"), str(w_hf))
+subj_line = img + fill + [{"type": "text", "text": "이 집 타코 진짜 감동이고 맛있었어요"}] + closing
+check("감상 줄을 text에 직접 쓰면 여전히 주관 평가 경고(fill 경계 유지)",
+      has(f.lint(GOOD_TITLE, subj_line, GOOD_TAGS, None), "주관 평가로 보이는 문장"))
+
+import tempfile  # noqa: E402
+
+from naver_blog_writer import config  # noqa: E402
+from naver_blog_writer.core import draft_review  # noqa: E402
+
+_orig_home = config.HOME
+config.HOME = Path(tempfile.mkdtemp(prefix="nbw_fmt_"))
+try:
+    rev = draft_review.review_draft(GOOD_TITLE, ai_blocks)
+finally:
+    config.HOME = _orig_home
+check("draft_review에서 AI 상투어는 critical이 아닌 minor로 분류",
+      not any("AI" in c.get("reason", "") for c in rev["critical"])
+      and any("AI가 쓴 티가 나는 표현" in m for m in rev["minor"]), str(rev))
+
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} 통과")
 sys.exit(1 if failed else 0)

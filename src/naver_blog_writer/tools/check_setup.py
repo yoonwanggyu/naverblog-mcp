@@ -73,7 +73,8 @@ async def check_setup(check_browser: bool = True) -> dict:
             if data:
                 ages.append(f"{data['directory_name']} {data['updated_at']}")
         add("다른 블로그 읽기", True,
-            f"켜짐: 같은 장소 리뷰(장소 글마다), 협찬 참고 블로그(협찬 글 시 기본 {config.SPONSOR_REVIEWS_LIMIT}편), 주제별 인기글 경향(7일마다). 저장된 경향: "
+            f"켜짐: 같은 장소 리뷰(장소 글마다), 협찬 참고 블로그(협찬 글 시 기본 {config.SPONSOR_REVIEWS_LIMIT}편), "
+            f"주제별 최근 {trends.RECENT_DAYS}일 반응 상위 {config.TREND_POSTS}편 경향(7일마다). 저장된 경향: "
             + (", ".join(sorted(set(ages))) or "아직 없음(첫 get_style_guide 때 만듦)"))
     else:
         add("다른 블로그 읽기", True, "꺼짐(READ_OTHER_BLOGS=false): 내 글 5개와 기본 가이드만 씁니다.")

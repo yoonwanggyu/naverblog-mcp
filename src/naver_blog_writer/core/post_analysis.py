@@ -16,6 +16,8 @@ from typing import Any
 
 from playwright.async_api import Page
 
+from . import formatting
+
 POST_URL = "https://blog.naver.com/PostView.naver?blogId={blog_id}&logNo={log_no}"
 
 COLLECT_JS = r"""
@@ -58,6 +60,13 @@ COLLECT_JS = r"""
 """
 
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⭐❤✅✔]")
+# 자연스러운 한국어 구어체·감탄·추임새 줄 판별
+_CASUAL_LINE = re.compile(r"(?:거든요|더라고요|더라구요|네요|랍니다|답니다|ㅎㅎ|ㅋㅋ|ㅠㅠ|ㅜㅜ|[!~]{1,3}\s*$)")
+# 문장 끝 2~4자 한글 종결 어미만 추출 (원문 단어·고유 표현 유출 원천 차단)
+_ENDING_PAT = re.compile(
+    r"(더라고요|더라구요|거든요|답니다|랍니다|았어요|었어요|했어요|이에요|습니다|입니다|을게요|볼게요|"
+    r"예요|네요|아요|어요|해요|군요|나요|까요|게요|았죠|었죠|했죠|이죠|였죠|았다|었다|했다|이다)$"
+)
 # 정보 줄: 정보 낱말이 있고, 값의 형태(가격, 시각, 비율, '항목: 값', 요일 휴무 등)가 있는 줄만. 감상 문장은 담지 않습니다.
 _INFO_WORD = re.compile(r"원|영업|브레이크|휴무|라스트\s?오더|주차|예약|웨이팅|캐치테이블|런치|디너|코스|운영|시간")
 _OPINION = re.compile(r"정말|너무|진짜|완전|저렴|비싸|가성비|합리적|생각하면|다니|ㅎㅎ|ㅋㅋ|ㅠ|맛있|좋았|좋은|최고|추천|행복|만족")  # 감상이 섞인 줄
@@ -101,6 +110,21 @@ def _tone(lines: list[str]) -> str:
     if yo >= max(da, hamnida):
         return "요"
     return "다" if da >= hamnida else "습니다"
+
+
+def _extract_endings(lines: list[str]) -> Counter:
+    """각 줄 마지막 어절에서 2~4자 한글 종결 어미만 집계합니다(본문 단어·고유 표현 미저장)."""
+    c: Counter = Counter()
+    for ln in lines:
+        s = _EMOJI.sub("", ln).strip()
+        s = re.sub(r"[\s.!?~,…:;)\]^ㅎㅋㅠㅜ]+$", "", s)
+        if not s:
+            continue
+        last_word = s.split()[-1]
+        m = _ENDING_PAT.search(last_word)
+        if m and 2 <= len(m.group(1)) <= 4:
+            c[m.group(1)] += 1
+    return c
 
 
 def title_features(title: str) -> dict[str, Any]:
@@ -191,6 +215,7 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
         "chars": len(re.sub(r"\s", "", body)),
         "lines": len(lines),
         "avg_line": round(sum(lens) / len(lens), 1) if lens else None,
+        "line_len_std": round(st.pstdev(lens), 1) if len(lens) >= 2 else None,
         "center_ratio": round(aligns["center"] / sum(aligns.values()), 2) if aligns else None,
         "images": images,
         "image_blocks": image_blocks,
@@ -205,6 +230,9 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
         "emoji": len(_EMOJI.findall(body)),
         "bold_lines": bold,
         "period_ratio": round(sum(1 for x in lines if x.rstrip().endswith(".")) / len(lines), 2) if lines else None,
+        "casual_ratio": round(sum(1 for x in lines if _CASUAL_LINE.search(x)) / len(lines), 2) if lines else None,
+        "ai_cliche_count": sum(1 for x in lines if formatting.AI_CLICHE.search(x)),
+        "endings": dict(_extract_endings(lines).most_common(12)),
         "tone": _tone(lines) if lines else None,
         "tags": len(data.get("tags") or []),
         "topics": [name for name, pat in TOPICS.items() if re.search(pat, body)],
@@ -264,13 +292,41 @@ def aggregate(stats: list[dict[str, Any]]) -> dict[str, Any]:
         q_styles.update(s["quote_styles"])
     tf = [s["title_features"] for s in stats]
     pp = [s["place_position"] for s in stats]
-    return {
+    ending_docs: Counter = Counter()
+    ending_freq: Counter = Counter()
+    for s in stats:
+        ed = s.get("endings") or {}
+        for k, cnt in ed.items():
+            if 2 <= len(k) <= 4:
+                ending_docs[k] += 1
+                ending_freq[k] += int(cnt)
+    top_endings = [
+        k for k, _ in sorted(
+            ((k, (d, ending_freq[k])) for k, d in ending_docs.items() if d >= 2),
+            key=lambda kv: kv[1],
+            reverse=True,
+        )[:8]
+    ]
+    eng_posts = [s for s in stats if "engagement_score" in s]
+    engagement = (
+        {
+            "sympathy": _median([s.get("sympathy") for s in eng_posts], 0),
+            "comments": _median([s.get("comments") for s in eng_posts], 0),
+            "score": _median([s.get("engagement_score") for s in eng_posts], 0),
+        }
+        if eng_posts
+        else None
+    )
+    cliche_known = [s for s in stats if "ai_cliche_count" in s]
+    ai_cliche_free = f"{sum(1 for s in cliche_known if s['ai_cliche_count'] == 0)}/{len(cliche_known)}" if cliche_known else None
+    out: dict[str, Any] = {
         "posts": n,
         "title_length": _median([t["length"] for t in tf], 0),
         "title_patterns": {k: f"{sum(1 for t in tf if t[k])}/{n}" for k in ("bracket", "bar", "quote", "emoji_end", "후기", "추천", "내돈내산")},
         "chars": _median([s["chars"] for s in stats], 0),
         "lines": _median([s["lines"] for s in stats], 0),
         "avg_line": _median([s["avg_line"] for s in stats]),
+        "line_len_std": _median([s.get("line_len_std") for s in stats]),
         "center_posts": f"{sum(1 for s in stats if (s['center_ratio'] or 0) > 0.5)}/{n}",
         "images": _median([s["images"] for s in stats], 0),
         "lines_between_images": _median([s["lines_between_images"] for s in stats]),
@@ -286,10 +342,16 @@ def aggregate(stats: list[dict[str, Any]]) -> dict[str, Any]:
         "emoji": _median([s["emoji"] for s in stats], 0),
         "bold_lines": _median([s["bold_lines"] for s in stats], 0),
         "period_ratio": _median([s["period_ratio"] for s in stats], 2),
+        "casual_ratio": _median([s.get("casual_ratio") for s in stats], 2),
+        "top_endings": top_endings,
+        "ai_cliche_free": ai_cliche_free,
         "tone": dict(Counter(s["tone"] for s in stats if s["tone"]).most_common()),
         "tags": _median([s["tags"] for s in stats], 0),
         "topics": dict(Counter(t for s in stats for t in s["topics"]).most_common()),
     }
+    if engagement is not None:
+        out["engagement"] = engagement
+    return out
 
 
 def blog_post_ids(url: str) -> tuple[str, str] | None:

@@ -59,9 +59,9 @@ Claude Desktop에 stdio 서버로 등록해서 쓴다. 사용자는 경로가 �
 - 블로그 읽기는 네 가지뿐이다. 모두 공개 글만, 화면에 보이는 브라우저로 천천히 읽는다.
   1. 내 블로그(`NAVER_BLOG_ID`)의 **같은 카테고리(예: `FOOD.zip`) 기준** 최근 게시물 최대 5개, 글쓰기마다(`core/blog_reader.py`, 같은 카테고리 글이 0편일 때만 전체 최근 글로 대체). `NBW_HOME/my_style.md`(10절)를 새로 쓰고 겹침 비교 대상으로 쓴다.
   2. 같은 장소의 최신 블로그 리뷰 최대 `PLACE_REVIEWS_LIMIT`(10)편, 장소 글의 장소마다 반드시(`write_post`가 24시간 안의 읽은 기록이나 실패 기록이 없으면 거부)(`core/place_reviews.py`, 플레이스 '블로그 리뷰' 최신순). Claude에게는 수치, 제목, 소제목, 60자 이하 정보 줄과 감상 줄(리뷰당 최대 6개, `feeling_samples`, 추천 문구 재료)만 보낸다. 추천 문구도 겹침 검사 대상이다. 이모지 머리표로 시작하는 가게 정보 줄(📍 주소, 📞 전화, ⏰ 영업시간 등, `formatting.fact_line`)은 사실이라 겹침 문장 비교에서 뺀다. 본문 줄은 `NBW_HOME/place_reviews/`에만 두고 24시간 동안 겹침 검사에만 쓴다.
-  3. 네이버 주제별 인기글과 최신글 최대 `TREND_POSTS`(15)편, `TREND_MAX_AGE_DAYS`(7)일마다(`core/trends.py`). 형식 수치만 `NBW_HOME/trends/`에 저장하고 본문은 저장하지 않는다. 가이드의 '부록 B. 최신 경향'이 된다.
+  3. 네이버 주제별 **최근 30일 반응 상위 `TREND_POSTS`(10)편**(공감 + 댓글×2 기준, 동점 시 인기글 우선, 30일 내 후보가 부족할 때만 최신글 2~3페이지 추가 조회, 0건이면 전체 기간 fallback), `TREND_MAX_AGE_DAYS`(7)일마다(`core/trends.py`). 형식·문체 수치(반응 중간값, 2편 이상 공통 2~4자 자연 어미 `top_endings`, 구어체 비율, 줄 길이 편차, AI 상투어 미포함 비율)만 `NBW_HOME/trends/`에 저장하고 본문과 글 주소는 저장하지 않는다. 가이드의 '부록 B. 최신 경향'이 된다.
   4. 협찬 사이트·플랫폼을 언급한 공개 블로그 최대 `SPONSOR_REVIEWS_LIMIT`(5)편, 협찬 글 작성 시(`core/sponsor_reviews.py`). 구성·소제목·협찬 표기 위치·제목 패턴 요약만 반환하고, 본문 줄은 `NBW_HOME/sponsor_reviews/`에 24시간만 보관해 겹침 검사에만 쓴다(글 주소 미저장).
-  2, 3, 4는 `READ_OTHER_BLOGS=false`면 읽지 않고 장소 리뷰 필수 확인도 끈다. 장소·협찬 리뷰 파일은 24시간 뒤 `place_reviews.purge_expired()`가 지우고, 경향·협찬 파일에는 글 주소를 저장하지 않는다.
+  2, 3, 4는 `READ_OTHER_BLOGS=false`면 읽지 않고 장소 리뷰 필수 확인과 `사람 글쓰기` 외부 웹 검색도 끈다. 장소·협찬 리뷰 파일은 24시간 뒤 `place_reviews.purge_expired()`가 지우고, 경향·협찬 파일에는 글 주소를 저장하지 않는다.
   다른 사람 글의 문장, 제목, 소제목을 글에 쓰지 않는다(`archive.overlap_warnings`가 같은 장소 리뷰와 거의 같은 문장을 한 문장부터 경고).
 - `write_post`는 최근 게시물을 읽은 지 `STYLE_SYNC_MAX_AGE_MIN`분이 지났으면 거부한다. 이 조건을 도구 인자로 우회할 수 없게 둔다.
 - **사진 수를 제한하지 않는다.** 서버에 글당 장수 상한을 두지 않고(`MAX_IMAGES_PER_POST` 삭제), Claude·Gemini도 스스로 줄이지 않는다(흐린 사진, 거의 같은 사진, 개인정보 사진만 빼고 보고). 이 한도 30장 때문에 93장 모음집이 30장만 올라가고 '1탄'으로 쪼개졌다(2026-11-26). 가이드 4-6절의 장수는 상위 블로그 참고값일 뿐이다.
@@ -89,9 +89,9 @@ Claude Desktop에 stdio 서버로 등록해서 쓴다. 사용자는 경로가 �
 uv sync                                                    # .venv 생성 (uv.lock 기준)
 BROWSER_CHANNEL=chrome uv run python tests/mock_editor_test.py   # 가짜 에디터 회귀 테스트 61항목(나란히 끌어다 놓기, 그룹사진, 업로드 오류, [협찬] 필수, 태그 한도 포함, 네이버 접속 없음)
 uv run python tests/folders_test.py                        # 폴더 찾기(날짜 형식, 오타, 확인 질문), 두 사람 사진과 영상 촬영 시각 정렬, 사진 묶음과 모음집 힌트, 카메라 컷과 필름 번호순 35항목
-BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py    # 장소, 같은 카테고리 내 스타일, 같은 장소 리뷰(감상 줄 포함), 협찬 참고 블로그 분석, 최신 경향, 사진 배치 분석, 다른 블로그 끄기 41항목
+BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py    # 장소, 같은 카테고리 내 스타일, 같은 장소 리뷰(감상 줄 포함), 협찬 참고 블로그 분석, 최근 30일 반응 상위 경향·자연 어미·문체 지표, 사진 배치 분석, 다른 블로그 끄기 46항목
 uv run python tests/archive_test.py                        # 겹침 경고(정보 줄 제외, 상호명·영업시간 이어짐 오탐 제외, 치명 분류, 수정 범위 포함) 17항목
-uv run python tests/formatting_test.py                     # 줄 정리, 추천 문구, 말투와 .zip 제목 형식, [협찬], 태그 10~30개, 이모지, 내 글 링크, 개인 규칙 파일 점검, 사진 배치 미리보기와 가독성 경고, 촬영 시각 추정과 fill 없는 구역 경고, 사진만 모은 구역, 폴더 날짜 줄, 사진·배치 설명과 작업 과정 줄, 추천 문구 머리말 없음과 3개 63항목
+uv run python tests/formatting_test.py                     # 줄 정리, 추천 문구, 말투와 .zip 제목 형식, [협찬], 태그 10~30개, 이모지, 내 글 링크, 개인 규칙 파일 점검, 사진 배치 미리보기와 가독성 경고, 촬영 시각 추정과 fill 없는 구역 경고, 사진만 모은 구역, 폴더 날짜 줄, 사진·배치 설명과 작업 과정 줄, 추천 문구 머리말 없음과 3개, AI 상투어·키워드 스터핑·사람 말투 경계·draft_review minor 분류 72항목
 BROWSER_CHANNEL=chrome uv run python tests/draft_job_test.py     # stdio MCP 접수·조회·중복·재시작 (NBW_TEST_SAVE_DELAY_S=81로 장시간 재현)
 uv run python tests/gemini_writer_test.py                       # 가짜 agy로 마케팅 토의(라운드·게이트·대체 작성)·문안 생성·회수·실패, 1차 점검 → 수정 토의 → 2차 집필 → 수정 범위 검사, dry_run, 외부 전송 없음
 uv run python tests/peer_review_test.py                         # 가짜 agy/claude로 상호 코드 리뷰(1~2라운드·차단·Fallback) 10항목
@@ -132,8 +132,8 @@ src/naver_blog_writer/
     ├── post_analysis.py  # 다른 사람 글 하나의 형식 분석과 집계 (place_reviews, trends 공용)
     ├── place_reviews.py  # 같은 장소 최신 리뷰 목록, 요약, 겹침 검사용 24시간 캐시(일반화)
     ├── sponsor_reviews.py  # 협찬 사이트 언급 공개 블로그 검색·요약, 24시간 겹침 캐시(place_reviews 재사용)
-    ├── trends.py         # 주제별 인기글 최신 경향 (7일 캐시, 부록 B)
-    ├── formatting.py     # 한 줄 한 호흡 정리, fill 렌더링, lint(말투 점검 포함)
+    ├── trends.py         # 주제별 최근 30일 반응 상위 10편 최신 경향·사람 문체 지표 (7일 캐시, 부록 B)
+    ├── formatting.py     # 한 줄 한 호흡 정리, fill 렌더링, lint(말투·AI 상투어·키워드 스터핑 점검 포함)
     ├── archive.py        # 최근 글 5개 기록과 겹침 경고 (블로그 사이트를 읽지 않음)
     ├── style.py  notes.py  history.py
     ├── draft_jobs.py     # 임시저장 작업 접수, 진행 단계, 결과, 재시작 뒤 상태

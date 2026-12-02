@@ -22,14 +22,14 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
 {PRIORITIES}
 
 [진행 순서]
-1. get_style_guide(topic=글 주제: 맛집, 카페, 데이트, 여행, 해외여행, 쇼핑, 결혼준비, 취업준비)를 호출한다. 내 블로그에서 같은 카테고리(예: FOOD.zip) 최근 게시물(최대 5개)로 갱신된 '내 스타일'과 주제별 '최신 경향'(7일마다 갱신)을 따르고, 그 글들과 제목, 메인 키워드, 도입 유형, 도입과 마무리 문장, 소제목 표현이 겹치지 않게 계획한다.
+1. get_style_guide(topic=글 주제: 맛집, 카페, 데이트, 여행, 해외여행, 쇼핑, 결혼준비, 취업준비)를 호출한다. 내 블로그에서 같은 카테고리(예: FOOD.zip) 최근 게시물(최대 5개)로 갱신된 '내 스타일'과 주제별 '최신 경향'(최근 30일 반응 상위 10편, 7일마다 갱신)을 따르고, 그 글들과 제목, 메인 키워드, 도입 유형, 도입과 마무리 문장, 소제목 표현이 겹치지 않게 계획한다.
 2. 사진 글이면 list_folders(query=대상)로 폴더를 찾는다. needs_confirmation=true면 confirm_question을 그대로 보여 주고 "이게 맞습니까?"에 대한 내 답을 기다린다. 맞다고 하면 scan_media(user_confirmed=true), 그다음 view_images로 사진을 확인한다. 영상은 extract_video_frames로 본다. 스캔·미리보기·협찬 참고·리서치·내 글 링크에는 이번 가이드의 writing_ref를 guide_ref로 준다.
 3. 장소 글이면 find_place(query=장소명, folder=폴더 경로)로 위치를 찾는다. place_block은 place 블록으로(도입 바로 다음), checklist_line은 지도 아래 정보 줄(📍)에 쓴다. confident=false면 후보를 보여 주고 나에게 묻는다.
    위치가 정해지면 장소마다 반드시 place_reviews(place_id=...)로 같은 장소의 최신 리뷰 10편을 분석한다(안 하면 저장이 거부된다). 그 글들의 문장, 제목, 소제목은 쓰지 않고,
    less_covered(덜 다룬 내용)를 내 사진과 메모로 채워 차별점을 만든다.
    협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고한다. 협찬 글 제목 맨 앞에는 반드시 '[협찬]'을 붙인다.
 4. {COPY_RULES}
-5. 미확인 사실은 load_research나 웹 검색으로 확인한다. 내 다른 글 링크를 요청했으면 my_post_links를 호출한다.
+5. 사람 글쓰기 기준 확인: load_research(query="사람 글쓰기", guide_ref=writing_ref)로 최신 'AI 글 특징 제외·사람 글쓰기 특징' 노트를 불러온다. 노트가 없거나 stale=true(30일 초과, notes.STALE_DAYS 기준)면 웹 검색으로 최신 AI 티 배제·사람 문체 특징을 조사해 save_research("사람 글쓰기", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결한다(단, READ_OTHER_BLOGS=false면 외부 웹 검색은 생략하고 저장된 노트와 기본 가이드 3-2절만 사용). 미확인 사실은 load_research나 웹 검색으로 확인한다. 내 다른 글 링크를 요청했으면 my_post_links를 호출한다.
 6. 사진과 영상은 scan_media의 order대로 배치한다. 영상이 여러 개면 video_question을 보여 주고 내가 고른 영상만 video 블록으로 넣는다.
    사진 수를 스스로 줄이지 않는다(흐린 사진, 거의 같은 사진, 개인정보 사진만 빼고 이유를 알려 준다). 사진 배치(개별, 나란히 2~3장, 슬라이드 4장 이상. 콜라주는 크기 조절이 안 돼 쓰지 않음)는
    photo_groups, post_kind, 내 글·같은 장소 리뷰·최신 경향의 photo_layout을 보고 가이드 4-6절 기준으로 고르고, dry_run의 layout_preview로
