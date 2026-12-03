@@ -18,6 +18,12 @@ async def load_research(query: str = "", read_first: bool = True, guide_ref: str
         out["content"] = notes.read(found[0]["path"])
         if guide_ref:
             source = writing_sources.collection(guide_ref)
-            source.evidence.append({"kind": "research", "name": found[0]["name"], "stale": found[0]["stale"],
-                                    "content": writing_sources.without_locations(out["content"])})
+            entry = {"kind": "research", "name": found[0]["name"], "stale": found[0]["stale"],
+                     "content": writing_sources.without_locations(out["content"])}
+            for idx, prev in enumerate(source.evidence):
+                if prev.get("kind") == "research" and prev.get("name") == entry["name"]:
+                    source.evidence[idx] = entry
+                    break
+            else:
+                source.evidence.append(entry)
     return out

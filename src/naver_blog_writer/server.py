@@ -41,7 +41,10 @@ INSTRUCTIONS = f"""네이버 블로그 초안 작성 도구입니다. 결과물�
    읽지 않은 장소가 있으면 write_post가 저장을 거부합니다. place 블록에는 place_block을 그대로(place_id 포함) 씁니다.
    협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고합니다. 협찬 글 제목 맨 앞에는 반드시 '[협찬]'을 붙입니다.
 6) {COPY_RULES}
-   사람 글쓰기 기준 확인: load_research(query="사람 글쓰기", guide_ref=writing_ref)로 최신 'AI 글 특징 제외·사람 글쓰기 특징' 노트를 불러옵니다. 노트가 없거나 stale=true(30일 초과, notes.STALE_DAYS 기준)면 웹 검색으로 최신 AI 티 배제·사람 문체 특징을 조사해 save_research("사람 글쓰기", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결합니다(단, READ_OTHER_BLOGS=false면 외부 웹 검색은 생략하고 저장된 노트와 기본 가이드 3-2절만 사용).
+   웹 리서치 기준 확인(사람 글쓰기 · 네이버 AI 브리핑 인용):
+     a) load_research(query="사람 글쓰기", guide_ref=writing_ref)로 최신 'AI 글 특징 제외·사람 글쓰기 특징' 노트를 불러옵니다. 없거나 stale=true(30일 초과, notes.STALE_DAYS 기준)면 웹 검색으로 최신 AI 티 배제·사람 문체 특징을 조사해 save_research("사람 글쓰기", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결합니다.
+     b) load_research(query="네이버 AI 브리핑", guide_ref=writing_ref)로 최신 '네이버 검색 AI 브리핑(AI 요약) 출처 인용 글쓰기 요령' 노트를 불러옵니다. 없거나 stale=true(30일 초과)면 웹 검색으로 네이버 AI 브리핑 출처 블로그로 채택·인용되는 최신 구조·작성 요령(공식 발표와 개인 분석·충돌 의견 병기)을 조사해 save_research("네이버 AI 브리핑", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결합니다.
+     (단, READ_OTHER_BLOGS=false면 두 주제의 외부 웹 검색은 생략하고 저장된 노트와 기본 가이드만 사용. AI 브리핑 요령도 0절 우선순위와 절대 규칙·에디터 규약—표 금지, '자주 묻는 질문' 금지, 주관 평가는 fill 분리, 사실만 쓰기, AI 티 배제—안에서 자연스럽게 반영합니다.)
    유튜브 글 작성 요령 충돌 점검: 자료 수집을 마친 뒤 prepare_writing_packet 직전에 부록 C(youtube_guide.md)가 상위 일반 기준(이번 사용자 요청·11절)과 충돌하는지 확인합니다. 충돌이 있으면(안전 가드 충돌 제외) 같은 글의 충돌을 한 번에 모아 추천안·선택지와 함께 사용자에게 묻고 답을 받은 뒤 진행합니다(10분 동안 입력이 없으면 돌아오셨을 때 '진행해'로 이어감). 10절·같은 장소 리뷰·부록 B·기본 가이드와 부딪칠 때는 부록 C가 자동 우선합니다. 유튜브 영상 수집은 글쓰기 중 실행하지 않고 /sync-youtube 예약·수동 명령으로만 갱신합니다.
    미확인 사실은 load_research나 웹 검색으로 확인합니다. 사용자가 내 다른 글 링크를 요청하면 my_post_links를 호출합니다.
 7) {GEMINI_HANDOFF}

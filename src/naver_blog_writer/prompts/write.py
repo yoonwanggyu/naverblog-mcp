@@ -29,7 +29,10 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
    less_covered(덜 다룬 내용)를 내 사진과 메모로 채워 차별점을 만든다.
    협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고한다. 협찬 글 제목 맨 앞에는 반드시 '[협찬]'을 붙인다.
 4. {COPY_RULES}
-5. 사람 글쓰기 기준 확인: load_research(query="사람 글쓰기", guide_ref=writing_ref)로 최신 'AI 글 특징 제외·사람 글쓰기 특징' 노트를 불러온다. 노트가 없거나 stale=true(30일 초과, notes.STALE_DAYS 기준)면 웹 검색으로 최신 AI 티 배제·사람 문체 특징을 조사해 save_research("사람 글쓰기", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결한다(단, READ_OTHER_BLOGS=false면 외부 웹 검색은 생략하고 저장된 노트와 기본 가이드 3-2절만 사용). 미확인 사실은 load_research나 웹 검색으로 확인한다. 내 다른 글 링크를 요청했으면 my_post_links를 호출한다.
+5. 웹 리서치 기준 확인(사람 글쓰기 · 네이버 AI 브리핑 인용):
+   - load_research(query="사람 글쓰기", guide_ref=writing_ref)로 최신 'AI 글 특징 제외·사람 글쓰기 특징' 노트를 불러온다. 없거나 stale=true(30일 초과, notes.STALE_DAYS 기준)면 웹 검색으로 최신 AI 티 배제·사람 문체 특징을 조사해 save_research("사람 글쓰기", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결한다.
+   - load_research(query="네이버 AI 브리핑", guide_ref=writing_ref)로 최신 '네이버 검색 AI 브리핑 출처 인용 글쓰기 요령' 노트를 불러온다. 없거나 stale=true(30일 초과)면 웹 검색으로 네이버 AI 브리핑에 출처 블로그로 채택·인용되는 최신 구조·작성 요령(공식 발표와 개인 분석·충돌 의견 병기)을 조사해 save_research("네이버 AI 브리핑", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결한다.
+   - 단, READ_OTHER_BLOGS=false면 두 주제의 외부 웹 검색은 생략하고 저장된 노트와 기본 가이드만 사용한다. AI 브리핑 요령을 반영할 때도 0절 우선순위와 에디터 규약(표 금지, '자주 묻는 질문' 금지, 주관 평가는 fill 분리, 사실만 쓰기, AI 티 배제)을 지킨다. 미확인 사실은 load_research나 웹 검색으로 확인한다. 내 다른 글 링크를 요청했으면 my_post_links를 호출한다.
 6. 사진과 영상은 scan_media의 order대로 배치한다. 영상이 여러 개면 video_question을 보여 주고 내가 고른 영상만 video 블록으로 넣는다.
    사진 수를 스스로 줄이지 않는다(흐린 사진, 거의 같은 사진, 개인정보 사진만 빼고 이유를 알려 준다). 사진 배치(개별, 나란히 2~3장, 슬라이드 4장 이상. 콜라주는 크기 조절이 안 돼 쓰지 않음)는
    photo_groups, post_kind, 내 글·같은 장소 리뷰·최신 경향의 photo_layout을 보고 가이드 4-6절 기준으로 고르고, dry_run의 layout_preview로

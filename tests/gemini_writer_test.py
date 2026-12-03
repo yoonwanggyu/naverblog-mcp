@@ -281,8 +281,26 @@ async def test():
     expected = [seen, seen_frame, *seen_others]
     for f in (photo, frame, *others):
         f.unlink()  # 집필 시 원본 재읽기 금지
+    notes.save("네이버 AI 브리핑", "구버전 요약 https://example.org/ai-briefing-old")
+    await load_research("네이버 AI 브리핑", guide_ref=ref)
+    notes.save("네이버 AI 브리핑", "소제목 직후 짧은 줄 완결 단락에 핵심 사실 선배치 https://example.org/ai-briefing")
+    await load_research("네이버 AI 브리핑", guide_ref=ref)  # 동일 노트 재로드 시 중복 적재 없이 최신 본문으로 교체
     notes.save("전시노트", "종이학 확인: 가상박물관 https://example.org/exhibit")
     await load_research("전시노트", guide_ref=ref)
+    ai_ev = [e for e in writing_sources.collection(ref).evidence if e.get("kind") == "research" and "AI_브리핑" in e["name"]]
+    assert len(ai_ev) == 1 and "짧은 줄 완결 단락" in ai_ev[0]["content"] and "구버전" not in ai_ev[0]["content"], ai_ev
+    # 웹 리서치 2종('네이버 AI 브리핑' 키워드)이 5개 지침 지점에 모두 동기화됐는지 확인
+    from naver_blog_writer import server as server_mod
+    from naver_blog_writer.core import writing_rules
+    from naver_blog_writer.prompts import write as write_prompt_mod
+    for label, text_src in (
+        ("server.INSTRUCTIONS", server_mod.INSTRUCTIONS),
+        ("prompts.write", str(write_prompt_mod.write())),
+        ("writing_rules.COPY_RULES", writing_rules.COPY_RULES),
+        ("editorial_council.COUNCIL_OUTPUT", editorial_council.COUNCIL_OUTPUT),
+        ("style/default.md", config.DEFAULT_STYLE_GUIDE.read_text(encoding="utf-8")),
+    ):
+        assert "네이버 AI 브리핑" in text_src, f"{label}에 '네이버 AI 브리핑' 리서치 지침이 누락됨"
     brief = Brief(request="시범 자료: 전시", title="지정 제목", outline="사용자 개요", memo="기억해요\n" * 110 + "500자이후메모",
                     facts=["1관에 종이학이 있음"], guide_ref=guide["writing_ref"], place_refs=[found["candidates"][1]["writing_ref"]],
                     user_updates=["정정: 전시명은 종이학"], web_findings=["박물관 공식 안내: 종이학 전시"], visual_count=len(expected),
@@ -350,6 +368,7 @@ async def test():
     assert data["places"][0]["phone"] == "번호" and data["place_reviews"][0]["reviews"][0]["info_lines"] == ["런치 12,000원"]
     assert data["user_updates"] == brief.user_updates and data["web_findings"] == brief.web_findings
     assert "종이학 확인: 가상박물관" in data["evidence"][-1]["content"] and data["evidence"][1]["kind"] == "video_frame"
+    assert any("짧은 줄 완결 단락" in e.get("content", "") for e in data["evidence"] if e.get("kind") == "research")
     with patch.object(config, "DRAFT_WRITER", "claude"):
         assert (await prepare_writing_packet(brief))["packet_id"] == pid
     # 별도 글의 미리보기 개수는 이 글과 섞이지 않습니다.
