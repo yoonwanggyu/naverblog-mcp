@@ -20,7 +20,7 @@ async def discuss_post_plan(
     if discussion_id:
         if proposal is not None:
             raise ValueError("Round 2에는 proposal 대신 discussion_id와 claude_response만 전달하세요.")
-        return await editorial_council.start_round2(discussion_id, claude_response or "")
+        return await editorial_council.start_round2(discussion_id, claude_response or "", expected_stage="plan")
     if proposal is None:
         raise ValueError("Round 1에는 proposal을, Round 2에는 discussion_id와 claude_response를 전달하세요.")
     return await editorial_council.start_round1(proposal)

@@ -7,7 +7,7 @@ Claude Desktop에 stdio 서버로 등록해서 쓴다. 사용자는 경로가 �
 ## 목적과 방향성
 - 블로그 주제는 "커플 데이트의 모든 것"(맛집, 카페, 여행, 결혼 준비, 취업 준비)이다. 주제별 고정 입력 필드를 만들지 않는다.
 - 블로그 목표: 블로그 방문자 수를 늘리고 광고 수익(체험단, 협찬, 애드포스트)을 얻는 것. 사람이 직접 쓴 후기처럼 읽히는 글이 우선이다.
-  글 형식의 기준은 네이버 맛집, 여행 상위 블로그 분석(`style/default.md` 부록 A)이다: 한 줄 한 호흡, 가운데 정렬, 짧은 이름표 소제목(질문형은 1개까지, '자주 묻는 질문' 없음), 지도와 정보 줄은 글 앞쪽, 끝은 마무리 상자.
+  글 형식의 기준은 최소 기본 규약(`style/default.md` 3·4절)이다: 한 줄 한 호흡, 가운데 정렬, 짧은 이름표 소제목(질문형은 1개까지, '자주 묻는 질문' 없음), 지도와 정보 줄은 글 앞쪽, 끝은 마무리 상자.
   제목 형식은 카테고리별 `.zip |` 형식을 따른다(음식 이름 나열 없음):
   - 음식점 리뷰: `(이모지) FOOD.zip | 식당명, (내돈내산·후기 등 자유롭게)`
   - 카페 리뷰: `(이모지) CAFE.zip | 카페명, (자유롭게)`
@@ -17,7 +17,7 @@ Claude Desktop에 stdio 서버로 등록해서 쓴다. 사용자는 경로가 �
   - 협찬 글: `[협찬] (이모지) <분류>.zip | 대상명, ...` (제목 맨 앞 `[협찬]` 필수, 누락 시 저장 거부, '내돈내산' 금지)
   태그는 최소 10개~최대 30개(네이버 한도)로 식당명·위치·커플데이트·핵심 키워드를 충실히 넣는다.
 - 품질 기준 두 가지: 도구를 정확한 순서로 호출할 것. 스타일 가이드(`style/default.md`)대로 글과 사진을 배치할 것.
-- 판단 기준은 `default.md` 0절: 평소에는 모든 자료(요청, 11절 개인 규칙, 10절 내 글 5개, 같은 장소 리뷰, 부록 B 경향, 기본 가이드)를 종합하고, 부딪칠 때만 **이번 사용자 요청 > 바꿀 수 없는 규칙 > 11절 > 10절 > 같은 장소 리뷰 > 부록 B > 기본 가이드** 순(단, 발행 금지·하루 한도·경로 제한·협찬 `[협찬]` 표기 등 시스템/법적 안전 가드는 코드에서 유지). 이 순서를 바꾸면 `default.md` 0절, `core/writing_rules.py`, `server.py` INSTRUCTIONS, `prompts/write.py`를 함께 고친다.
+- 판단 기준은 `default.md` 0절: 평소에는 모든 자료(요청, 11절 개인 규칙, 부록 C 유튜브 글 작성 요령, 10절 내 글 5개, 같은 장소 리뷰, 부록 B 경향, 기본 가이드)를 종합하고, 부딪칠 때만 **이번 사용자 요청 > 바꿀 수 없는 규칙 > 11절 > 부록 C(youtube_guide.md) > 10절 > 같은 장소 리뷰 > 부록 B > 기본 가이드** 순(단, 발행 금지·하루 한도·경로 제한·협찬 `[협찬]` 표기 등 시스템/법적 안전 가드는 코드에서 유지). 예외로 `부록 C(youtube_guide.md)`가 상위 일반 기준(이번 사용자 요청·11절)과 충돌할 때만(안전 가드 제외) `prepare_writing_packet` 직전에 한 번에 모아 추천안과 함께 사용자에게 선택을 묻는다. 이 순서를 바꾸면 `default.md` 0절, `core/writing_rules.py`, `server.py` INSTRUCTIONS, `prompts/write.py`를 함께 고친다.
 - 배포 목표: GitHub에서 clone한 다른 사람의 macOS나 Windows에서도 README 절차만으로 동작해야 한다.
 - 역할 분리: 서버는 이미지를 인식하지 않는다. 메타데이터를 읽고, 축소 이미지를 Claude에게 보여 주고, 지정된 파일을 업로드할 뿐이다.
 - 사용자는 화면에 뜬 크롬 창으로 최근 글 읽기, 경향 분석, 장소 검색, 같은 장소 리뷰 읽기, 로그인, 글 입력을 지켜본다. 브라우저는 이 서버가 Playwright로 직접 띄운다(별도 Playwright MCP를 쓰지 않는다).
@@ -27,7 +27,7 @@ Claude Desktop에 stdio 서버로 등록해서 쓴다. 사용자는 경로가 �
 - **메인 에이전트 — Claude**: 검색·도구 호출·장소 선택을 담당한다. 이번 가이드 참조로 사진·영상 장면과 노트를 모은 뒤 요청·메모·정정·외부 검색 근거·문안 자리를 `prepare_writing_packet`으로 확정한다. 두 모드 모두 이 묶음만 집필 근거로 쓴다. Claude 직접 작성은 `read_writing_packet` 전체 페이지를 쓴다. Gemini 모드에서는 `prepare_writing_packet`이 자료를 확정하면서 Gemini 작성을 바로 시작하고(`generation_id` 반환, Claude가 Gemini를 따로 부르는 도구는 없다), `read_writing_packet`은 Gemini가 `failed`일 때만 열린다. `ready` 원고의 사실을 대조하고 첨부를 조립한 뒤 `dry_run`과 임시저장을 진행한다. Gemini가 `failed`면 다시 요청하지 않고 사용자에게 이유를 한 줄로 알린 뒤, 같은 `packet_id`를 `read_writing_packet`으로 읽어 Claude가 직접 쓴다(이후 단계 동일, `gemini_writer.FALLBACK`). `write_post`(dry_run 포함)는 `packet_id`를 받아, `DRAFT_WRITER=gemini`면 그 묶음의 Gemini 결과가 `ready`이거나 `failed` 뒤 `read_writing_packet`으로 모든 쪽을 읽었을 때만 통과시키고 결과에 `writer`를 적는다(`_require_writer`). 안내문과 별도 도구(`generate_gemini_draft`)만 있을 때 Desktop의 Claude가 Gemini 단계를 건너뛰고 직접 써서 저장했다(2026-11-25). 그래서 Gemini 호출을 자료 확정 도구 안으로 옮기고 세 겹(확정 시 시작, 읽기 잠금, 저장 거부)으로 막는다.
 - **Gemini 2회 집필과 치명 항목만 Claude 수정(2026-12-02):** 더타코부스 글에서 Claude가 Gemini 원고 66줄 중 56줄을 다시 썼다(경고가 요구한 수정은 10줄 안팎). 원인은 Claude의 수정 범위를 제한하는 규칙이 없던 것. 지금 흐름: Gemini 1차 원고가 나오면 서버가 `core/draft_review.py`로 한 번 점검해(`review`: critical 치명 / minor 경미, 백그라운드 `asyncio.to_thread`, 폴링마다 재계산 없음) 결과에 붙인다. 문제가 있으면 `discuss_draft_revision`(1차 원고·점검·Claude 의견, 텍스트 전용, 최대 2라운드, `editorial_council` stage="revision", ID 접두사 `rev_`) → `revise_gemini_draft`(같은 묶음 텍스트+사진 + 1차 원고 + 합의한 수정 방향)로 Gemini가 2차 원고를 쓴다. 집필은 묶음당 2번(`gemini_writer.MAX_ATTEMPTS`, 1·2차를 `_attempts`에 따로 보관). 치명 = 메타 문구, 촬영 시각 추정, 같은 장소·협찬 리뷰와 거의 같은 문장, 협찬 제목의 '내돈내산'(+ write_post의 저장 거부 항목). 그 밖은 경미라 고치지 않고 저장한다. `write_post`는 ① 1차 점검에 문제가 있는데 2차 시도가 없으면 거부 ② 최신 ready 원고(2차 우선, 2차 실패면 1차) 대비 Claude가 바꾸거나 새로 쓴 줄(제목·글·소제목·마무리·추천 문구, 정보 줄 제외)이 `critical_edits`(사유: 타인 문장·사실 오류·촬영 시각 추정·메타 문구·협찬 표기·저장 거부 규칙·사용자 요청)에 없으면 실제 저장 거부(dry_run은 `draft_review`로 표시) ③ 치명 항목이 남으면 거부. `read_writing_packet`은 1차 집필 실패 때만 열린다(2차 실패로는 열리지 않음). 수정 토의 ID는 `prepare_writing_packet`에 못 쓰고, `EDITORIAL_DISCUSSION=true`면 2차 집필에 같은 묶음의 수정 토의 ID가 필수. 겹침 오탐 제외: 상호명만 있는 줄(`archive._name_only`, 장소 이름 변형 `draft_review.place_names`)과 정보 줄 바로 다음의 영업시간·전화 이어짐 줄(`_FACT_CONT`). 일반 문장은 계속 검사.
 - **글쓰기 서브에이전트 — Gemini 4 Neon (High, 추론 높음)**: `DRAFT_WRITER=gemini`일 때 블로그 제목과 문안을 작성해 Claude에게 반환한다. 두 모델은 작성 지침(`core/writing_rules.py`)을 공유한다. Gemini는 참조로 연결된 같은 가이드(10절 내 글 예시 포함)·선택한 장소·공개 리뷰 분석을 사용하고, 겹침 검사용 본문 캐시는 읽지 않는다.
-- 설정은 `DRAFT_WRITER`(기본 `claude`), `AGY_PATH`, `AGY_MODEL`(코드 기본 `gemini-3.8-flash-medium`), `EDITORIAL_DISCUSSION`(기본 `true`, gemini 모드에서 글 작성 전 텍스트 전용 마케팅 토의 최대 2라운드 수행), `DISCUSSION_TIMEOUT_S`(기본 180초). 이 맥은 `.env`에서 `AGY_MODEL=gemini-4-neon-high`다. `agy acp`에서 지정 모델의 가용성을 확인하고 `session/set_model`로 고정한 뒤 같은 텍스트와 같은 JPEG 바이트를 순서대로 준다. 누락·한도 초과 시 중단하며 관찰 텍스트로 대체하지 않는다.
+- 설정은 `DRAFT_WRITER`(기본 `claude`), `AGY_PATH`, `AGY_MODEL`(코드 기본 `gemini-3.8-flash-medium`), `EDITORIAL_DISCUSSION`(기본 `true`, gemini 모드에서 글 작성 전·수정 토의 최대 2라운드 및 유튜브 수익화 토의 `youtube` stage 최대 3라운드 수행 — 유튜브 토의도 `DRAFT_WRITER=gemini` + `EDITORIAL_DISCUSSION=true` 조건을 따름), `DISCUSSION_TIMEOUT_S`(기본 180초). 이 맥은 `.env`에서 `AGY_MODEL=gemini-4-neon-high`다. `agy acp`에서 지정 모델의 가용성을 확인하고 `session/set_model`로 고정한 뒤 같은 텍스트와 같은 JPEG 바이트를 순서대로 준다. 누락·한도 초과 시 중단하며 관찰 텍스트로 대체하지 않는다.
 - `agy acp`는 `--sandbox --disable-telemetry --include-default-customizations=false`와 임시 `--cli_dir_name`으로 띄우고 도구 권한 요청은 모두 거부한다. 생성 제한 `AGY_TIMEOUT_S`(기본 900초, 250초일 때 93장·138자리 모음집이 시간 초과). 응답 JSON(`{"title","parts":[{"slot","lines"}]}`)은 `gemini_writer`가 문안 자리와 대조해 블록으로 바꾼다.
 - Gemini 원고의 `text` 자리는 문단 사이 빈 줄을 `""`로 넣는다(가이드의 '생각이 바뀌는 곳에 빈 줄'). 줄 형식은 빈 문자열을 허용하고 `text`는 60줄까지, fill/subtitle/quote는 빈 줄을 뺀 뒤 개수를 센다. 이 빈 줄을 1글자 이상으로 막아 두어 실제 원고가 모두 '형식 오류'로 거부됐다(가짜 agy와 실모델 테스트는 한두 줄짜리 원고라 놓침, 2026-11-25). 앞뒤 설명 문장과 코드 울타리는 허용하고 JSON 객체는 하나만 받는다. 실패한 원문은 `NBW_HOME/gemini_failed/`에 최근 5개만 남는다.
 - 자료 모음(`writing_sources`)은 `get_style_guide`의 `writing_ref`마다 모은다. 장수 제한은 없다(`view_images`가 10장마다 약 900KB로 줄임). Gemini 모드에서만 묶음 확정 때 JPEG 합계 12MiB(`writing_packet.GEMINI_IMAGE_BYTES`, Gemini 요청 크기 한계)를 넘으면 아무것도 보내지 않고 멈춘다. `view_images`와 `extract_video_frames`는 `guide_ref`가 필수다. 같은 사진(경로)과 같은 영상 장면(경로+JPEG 해시)은 한 번만 담고 같은 V번호를 돌려준다. 더 크게 다시 본 사진은 그 자리의 JPEG만 큰 것으로 바꾼다. `visual_count`는 서로 다른 V번호 개수다.
@@ -56,15 +56,16 @@ Claude Desktop에 stdio 서버로 등록해서 쓴다. 사용자는 경로가 �
 - 하루 임시저장 한도(`DAILY_DRAFT_LIMIT`, 기본 2)를 도구 인자로 우회할 수 없게 둔다.
 - 고정 좌표 클릭과 추측성 대체 동작을 넣지 않는다. 요소 기준 클릭은 결과(커서 위치)를 확인할 때만 쓴다.
 - 검증은 텍스트 전문 대조 1회다. 스크린샷 검증과 자동 재시도를 넣지 않는다. 실패 스크린샷은 디스크에만 저장한다(`RETURN_ERROR_SCREENSHOT=true`일 때만 반환).
-- 블로그 읽기는 네 가지뿐이다. 모두 공개 글만, 화면에 보이는 브라우저로 천천히 읽는다.
+- 외부 공개 글·영상 읽기는 다섯 가지뿐이다. 모두 공개 콘텐츠만 읽는다(블로그 1~4는 화면에 보이는 브라우저로 천천히, 5는 Python `yt-dlp` `/videos` 탭).
   1. 내 블로그(`NAVER_BLOG_ID`)의 **같은 카테고리(예: `FOOD.zip`) 기준** 최근 게시물 최대 5개, 글쓰기마다(`core/blog_reader.py`, 같은 카테고리 글이 0편일 때만 전체 최근 글로 대체). `NBW_HOME/my_style.md`(10절)를 새로 쓰고 겹침 비교 대상으로 쓴다.
   2. 같은 장소의 최신 블로그 리뷰 최대 `PLACE_REVIEWS_LIMIT`(10)편, 장소 글의 장소마다 반드시(`write_post`가 24시간 안의 읽은 기록이나 실패 기록이 없으면 거부)(`core/place_reviews.py`, 플레이스 '블로그 리뷰' 최신순). Claude에게는 수치, 제목, 소제목, 60자 이하 정보 줄과 감상 줄(리뷰당 최대 6개, `feeling_samples`, 추천 문구 재료)만 보낸다. 추천 문구도 겹침 검사 대상이다. 이모지 머리표로 시작하는 가게 정보 줄(📍 주소, 📞 전화, ⏰ 영업시간 등, `formatting.fact_line`)은 사실이라 겹침 문장 비교에서 뺀다. 본문 줄은 `NBW_HOME/place_reviews/`에만 두고 24시간 동안 겹침 검사에만 쓴다.
   3. 네이버 주제별 **최근 30일 반응 상위 `TREND_POSTS`(10)편**(공감 + 댓글×2 기준, 동점 시 인기글 우선, 30일 내 후보가 부족할 때만 최신글 2~3페이지 추가 조회, 0건이면 전체 기간 fallback), `TREND_MAX_AGE_DAYS`(7)일마다(`core/trends.py`). 형식·문체 수치(반응 중간값, 2편 이상 공통 2~4자 자연 어미 `top_endings`, 구어체 비율, 줄 길이 편차, AI 상투어 미포함 비율)만 `NBW_HOME/trends/`에 저장하고 본문과 글 주소는 저장하지 않는다. 가이드의 '부록 B. 최신 경향'이 된다.
   4. 협찬 사이트·플랫폼을 언급한 공개 블로그 최대 `SPONSOR_REVIEWS_LIMIT`(5)편, 협찬 글 작성 시(`core/sponsor_reviews.py`). 구성·소제목·협찬 표기 위치·제목 패턴 요약만 반환하고, 본문 줄은 `NBW_HOME/sponsor_reviews/`에 24시간만 보관해 겹침 검사에만 쓴다(글 주소 미저장).
+  5. 유튜브 공개 채널 수집(`READ_YOUTUBE=true`, 기본 `true`, `core/youtube_guide.py`·`core/youtube_sync_job.py`): 등록 채널(`NBW_HOME/youtube/channels.json`, 최초 `@블퇴기` 자동 시드)의 `/videos` 탭(최신순, Shorts 제외)에서 신규 채널은 최근 1년(365일, 최대 500편 스캔)을 확인하고 다음 조회에서 완료 확인 시 최근 3개월(90일, 최대 150편 스캔) 증분으로 자동 전환한다. 미처리 영상이 10편 이하이거나 토의 게이트(`DRAFT_WRITER=gemini` + `EDITORIAL_DISCUSSION=true`) 비활성 시 원문 자막을 직접 반환(`direct`)하고, 미처리 11편 이상 + 게이트 활성 시 백그라운드 Map-Reduce 잡(`ytsync_...`, `youtube_sync_status` 조회)으로 전체 자막을 병렬 수집(`Semaphore(4)`)·Gemini 배치 압축(`NBW_HOME/youtube/digests.json` 스테이징: `summary` 180자·`points` 120자 이내, 7일 TTL, 저장 완료 시 정리)한 뒤 전체 요약집으로 1회 통합 토의(`discuss_youtube_strategy(sync_job_id=...)`)를 진행한다. 자막 원문은 디스크에 저장하지 않으며, 최종 120자 이내 요약 항목만 `NBW_HOME/youtube/items.json`에 보관해 `youtube_guide.md`(부록 C, 최대 15개)와 `youtube_issues.md`(보고·열람 전용, 최대 12개, 글쓰기 컨텍스트 미주입)로 결정론 렌더링한다. `READ_YOUTUBE=false`면 수집과 부록 C 부착 모두 비활성화한다.
   2, 3, 4는 `READ_OTHER_BLOGS=false`면 읽지 않고 장소 리뷰 필수 확인과 `사람 글쓰기` 외부 웹 검색도 끈다. 장소·협찬 리뷰 파일은 24시간 뒤 `place_reviews.purge_expired()`가 지우고, 경향·협찬 파일에는 글 주소를 저장하지 않는다.
   다른 사람 글의 문장, 제목, 소제목을 글에 쓰지 않는다(`archive.overlap_warnings`가 같은 장소 리뷰와 거의 같은 문장을 한 문장부터 경고).
 - `write_post`는 최근 게시물을 읽은 지 `STYLE_SYNC_MAX_AGE_MIN`분이 지났으면 거부한다. 이 조건을 도구 인자로 우회할 수 없게 둔다.
-- **사진 수를 제한하지 않는다.** 서버에 글당 장수 상한을 두지 않고(`MAX_IMAGES_PER_POST` 삭제), Claude·Gemini도 스스로 줄이지 않는다(흐린 사진, 거의 같은 사진, 개인정보 사진만 빼고 보고). 이 한도 30장 때문에 93장 모음집이 30장만 올라가고 '1탄'으로 쪼개졌다(2026-11-26). 가이드 4-6절의 장수는 상위 블로그 참고값일 뿐이다.
+- **사진 수를 제한하지 않는다.** 서버에 글당 장수 상한을 두지 않고(`MAX_IMAGES_PER_POST` 삭제), Claude·Gemini도 스스로 줄이지 않는다(흐린 사진, 거의 같은 사진, 개인정보 사진만 빼고 보고). 이 한도 30장 때문에 93장 모음집이 30장만 올라가고 '1탄'으로 쪼개졌다(2026-11-26).
 - **사진 배치는 작성자(Claude 또는 Gemini)가 글마다 정한다. 서버는 기본값을 두지 않는다.** 쓰는 배치는 세 가지: 개별(`image`), 나란히(`gallery` `strip` 2~3장, `editor.insert_strip`), 슬라이드(`gallery` `slide` 2~10장, `editor.insert_gallery`). `gallery`는 `layout`이 필수다. **콜라주는 쓰지 않는다**(사용자 요청, 발행 전에 사진 크기를 조절할 수 없음, 3장이면 위 2장 + 아래 1장): `Block`이 거부하고 Gemini가 고르면 2~3장은 나란히, 4장 이상은 슬라이드로 바꾼다. 같은 곳·같은 장면 사진은 2~3장이면 나란히, 4장 이상이면 슬라이드(가이드 4-6절). 2~3장 슬라이드는 `Block`이 거부하고 Gemini 원고는 나란히로 바꾼다. 근거: 사용자가 상암 1편을 발행하며 2~3장 묶음 8곳을 모두 나란히로 바꿨다(2026-11-28 발행 글과 임시저장 원본 비교). `insert_gallery()`의 콜라주 경로는 남아 있지만 쓰지 않는다. 판단 재료는 사진 이름 묶음(`photo_groups`), 글 유형(`post_kind`), 사진 내용, 다른 글의 배치 분석(`photo_layout`: 10절 내 글, `place_reviews` 같은 장소 리뷰, 부록 B 최신 경향)이고 부딪치면 0절 순서. 기준표는 가이드 4-6절. 서버는 한도(나란히 3장, 그룹 10장, 촬영 순서, 사진 중복)만 검사하고, `dry_run`이 `layout_preview`(모바일 화면 순서)와 `photo_layout` 요약, '사진 블록 4개 이상 글 없이 이어짐' 경고를 돌려준다. 가독성 판단은 저장 전 `dry_run`에서 한다(저장 후 화면 캡처 검증은 하지 않음). 모음집은 가이드 5절 '모음집' 틀.
 - 배치 분석(`post_analysis.layout_summary`/`layout_text`): 공개 글의 사진 블록 클래스로 나눈다. `se-image`=개별, `se-imageStrip`(`se-imageStrip2/3`)=나란히, `se-imageGroup se-l-collage`=콜라주, `se-imageGroup se-l-slide`=슬라이드. 글마다 배치별 블록·장수와 '글 없이 이어진 개별 사진 최대 수', 집계는 배치별 사용 글 수·사진 비율·블록당 장수. 같은 장소 리뷰 40편 조사에서 개별 426블록, 나란히 60, 콜라주 7, 슬라이드 1(2026-11-26).
 - 사진은 `scan_media`의 `order`(촬영 시각순: EXIF 원본 시각과 시간대 → 파일 이름 날짜 → 파일 수정 시각, `media.capture_time()`)대로 넣는다. 영상은 `com.apple.quicktime.creationdate`(아이폰 실제 촬영 시각)를 `creation_time`(Drive 업로드 때 바뀜)보다 먼저 읽는다.
@@ -93,14 +94,15 @@ BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py    # 장소, 같�
 uv run python tests/archive_test.py                        # 겹침 경고(정보 줄 제외, 상호명·영업시간 이어짐 오탐 제외, 치명 분류, 수정 범위 포함) 17항목
 uv run python tests/formatting_test.py                     # 줄 정리, 추천 문구, 말투와 .zip 제목 형식, [협찬], 태그 10~30개, 이모지, 내 글 링크, 개인 규칙 파일 점검, 사진 배치 미리보기와 가독성 경고, 촬영 시각 추정과 fill 없는 구역 경고, 사진만 모은 구역, 폴더 날짜 줄, 사진·배치 설명과 작업 과정 줄, 추천 문구 머리말 없음과 3개, AI 상투어·키워드 스터핑·사람 말투 경계·draft_review minor 분류 72항목
 BROWSER_CHANNEL=chrome uv run python tests/draft_job_test.py     # stdio MCP 접수·조회·중복·재시작 (NBW_TEST_SAVE_DELAY_S=81로 장시간 재현)
-uv run python tests/gemini_writer_test.py                       # 가짜 agy로 마케팅 토의(라운드·게이트·대체 작성)·문안 생성·회수·실패, 1차 점검 → 수정 토의 → 2차 집필 → 수정 범위 검사, dry_run, 외부 전송 없음
+uv run python tests/gemini_writer_test.py                       # 가짜 agy로 마케팅 토의(라운드·게이트·대체 작성)·유튜브 수익화 토의(직접 3라운드·Map-Reduce 27항목 통합 토의·단계 ID 격리·크기 상한·Fallback)·문안 생성·회수·실패, 1차 점검 → 수정 토의 → 2차 집필 → 수정 범위 검사, dry_run, 외부 전송 없음
+uv run python tests/youtube_guide_test.py                       # 유튜브 채널 시드·추가·삭제, /videos 탭 1년 백필→3개월 증분 전환·빈목록/잘림 감지·라운드 로빈·VTT 파싱, 120자/replaces_id 검증, 중복 교체·오래된 순 삭제, 부록 C 조립 순서(10절 뒤·11절 앞)·이슈 미주입, Map-Reduce 백그라운드 수집·압축(게이트·바이트 분할·실행 중 TTL 미제거·완료 후 보존 연장·digests 7일 TTL/스키마 상한/재시작 재개·실패 재시도), 손상 JSON 보호 44항목
 uv run python tests/peer_review_test.py                         # 가짜 agy/claude로 상호 코드 리뷰(1~2라운드·차단·Fallback) 10항목
 uvx ruff check src tests scripts
 uv run naver-blog-writer                                   # 서버 직접 실행 (보통은 Claude Desktop이 실행)
 uv run mcp dev src/naver_blog_writer/server.py             # MCP Inspector (Node 필요)
 uv run naver-blog-login                                    # 터미널 로그인 도우미
 ```
-코드를 바꾼 뒤에는 ruff와 여덟 테스트를 통과시킨 다음 보고한다. 실제 Gemini 이미지 입력 확인은 선택: `uv run python tests/gemini_image_live_test.py --live`(계정 한도 사용, 네이버 저장 없음).
+코드를 바꾼 뒤에는 ruff와 아홉 테스트를 통과시킨 다음 보고한다. 실제 Gemini 이미지 입력 확인은 선택: `uv run python tests/gemini_image_live_test.py --live`(계정 한도 사용, 네이버 저장 없음).
 
 ## 폴더 구조
 ```
@@ -114,15 +116,17 @@ src/naver_blog_writer/
 │   ├── __init__.py       # TOOLS 목록(노출 순서)과 register_all()
 │   ├── get_style_guide.py  recent_posts.py  list_folders.py  scan_media.py  view_images.py
 │   ├── extract_video_frames.py  find_place.py  place_reviews.py  sponsor_reviews.py  load_research.py  save_research.py
+│   ├── manage_youtube_channels.py  fetch_youtube_updates.py  youtube_sync_status.py  discuss_youtube_strategy.py  save_youtube_guide_updates.py  # 유튜브 채널 관리·수집(direct/Map-Reduce)·상태 조회·3라운드 수익화 토의·저장
 │   ├── discuss_post_plan.py  discussion_status.py  # 글 작성 전 마케팅·구성 토의(최대 2라운드, 텍스트 전용) 및 조회
 │   ├── prepare_writing_packet.py  read_writing_packet.py   # 집필 자료 묶음 확정(gemini 모드면 생성 시작), 페이지 읽기
 │   ├── gemini_draft_status.py    # Gemini 문안 결과(원고 + 서버 점검) 조회
 │   ├── discuss_draft_revision.py  revise_gemini_draft.py   # 1차 원고 수정 토의, Gemini 2차 집필
 │   ├── write_post.py  draft_status.py   # 접수, 입력, 검증, 저장 및 읽기 전용 상태 조회
 │   └── my_post_links.py  refresh_trends.py  check_setup.py  login_status.py  open_login_window.py  inspect_editor.py
-├── prompts/              # MCP 프롬프트(+ 메뉴의 /write, /research). 파일명 = 프롬프트명
+├── prompts/              # MCP 프롬프트(+ 메뉴의 /write, /research, /sync-youtube). 파일명 = 프롬프트명
 │   ├── write.py          # 입력 모두 선택: 폴더 또는 주제, 제목, 큰 틀, 메모
-│   └── research.py       # 최근 N개월, 출처 5개 이상, 광고 제외, 충돌 병기
+│   ├── research.py       # 최근 N개월, 출처 5개 이상, 광고 제외, 충돌 병기
+│   └── sync_youtube.py   # 등록 유튜브 채널 수집 → 최대 3라운드 수익화 토의 → youtube_guide.md/youtube_issues.md 갱신·보고
 └── core/                 # 공유 로직. MCP를 import하지 않는다
     ├── media.py  browser.py  editor.py  selectors.py
     ├── dates.py          # 날짜 표현 해석 (폴더 이름, 사용자 입력)
@@ -141,7 +145,9 @@ src/naver_blog_writer/
     ├── writing_sources.py  # writing_ref별 자료 모음과 미리보기 JPEG
     ├── writing_packet.py   # Brief 검증, 묶음 고정(packet_id), 페이지 읽기
     ├── agy_acp.py        # agy acp stdio JSON-RPC 클라이언트(모델 확인, set_model, 도구 거부, 공용 JSON/실패 저장 헬퍼)
-    ├── editorial_council.py  # 글 작성 전 Claude↔Gemini 마케팅 토의(최대 2라운드, 텍스트 전용, 게이트·Fallback)
+    ├── editorial_council.py  # Claude↔Gemini 토의 상태 머신(plan·revision 최대 2라운드, youtube 직접/Reduce 수익화 토의 최대 3라운드, 텍스트 전용, 게이트·Fallback)
+    ├── youtube_guide.py  # 유튜브 채널 관리, /videos 탭 최신순(신규 1년 백필→3개월 증분)+yt-dlp 자막 수집, 중복 교체·오래된 순 삭제, youtube_guide.md/youtube_issues.md 결정론 렌더링
+    ├── youtube_sync_job.py  # 대량 미처리(>10편) 백그라운드 Map-Reduce 수집·Gemini 배치 압축, digests.json(7일 TTL 스테이징) 관리·재개(완료 결과 메모리 1시간 보존, 조회 시 연장)
     ├── gemini_writer.py  # 묶음별 1·2차 집필 관리, 응답 JSON 검증과 블록 변환
     ├── draft_review.py   # Gemini 원고 점검(치명/경미 분류), Claude 수정 범위 비교
 tests/mock_editor/         # 가짜 SmartEditor (빈 문단을 대체하는 블록 삽입, Enter 직후 버려지는 ArrowUp, 정렬, 굵게, 인용구 모양과 여러 줄, 구분선, 장소, 링크 카드, 동영상 업로더, 사진 여러 장 선택 시 '사진 첨부 방식' 창과 그룹사진(슬라이드, 콜라주, 10장 초과 disabled), '파일 전송 오류' 창, 캡션, 늦게 뜨는 '작성 중인 글' 창, 이모지 손실, 발행 버튼)
@@ -152,7 +158,7 @@ tests/mock_editor/         # 가짜 SmartEditor (빈 문단을 대체하는 블�
 - docstring이 Claude가 보는 도구 설명이다. 한국어로 언제 쓰는지와 주의점을 2~5줄로 쓴다.
 - 입력 검증 실패는 예외로 던진다. 브라우저 작업 실패는 `FAILED ...` 텍스트로 반환한다.
 - 이미지는 `mcp.server.fastmcp.Image`로 반환하고 한 번에 최대 10장, 긴 변 1024px 기본.
-- 작업 순서(스타일 가이드와 같은 카테고리 최근 글과 최신 경향 → `writing_ref`, 폴더 찾기와 확인, 스캔, 보기(`guide_ref`), 장소 찾기, 같은 장소 리뷰, 협찬 글이면 `sponsor_reviews`, 요청 시 내 글 링크, gemini 토의 활성 시 `discuss_post_plan`→`discussion_status`, `prepare_writing_packet`, 작성자별 `read_writing_packet` 또는 `gemini_draft_status`, 1차 원고에 문제가 있으면 `discuss_draft_revision`→`discussion_status`→`revise_gemini_draft`→`gemini_draft_status`, 사실 대조와 조립(치명 항목만 수정, `critical_edits`), dry_run, 임시저장 접수→`draft_status`)는 `server.py`의 `INSTRUCTIONS`와 `prompts/write.py`에 있다. 바꾸면 둘 다 고친다.
+- 작업 순서(블로그: 스타일 가이드와 같은 카테고리 최근 글과 최신 경향 → `writing_ref`, 폴더 찾기와 확인, 스캔, 보기(`guide_ref`), 장소 찾기, 같은 장소 리뷰, 협찬 글이면 `sponsor_reviews`, 요청 시 내 글 링크, gemini 토의 활성 시 `discuss_post_plan`→`discussion_status`, `prepare_writing_packet`, 작성자별 `read_writing_packet` 또는 `gemini_draft_status`, 1차 원고에 문제가 있으면 `discuss_draft_revision`→`discussion_status`→`revise_gemini_draft`→`gemini_draft_status`, 사실 대조와 조립(치명 항목만 수정, `critical_edits`), dry_run, 임시저장 접수→`draft_status`; 유튜브 동기화: `fetch_youtube_updates` → 대량 시 `youtube_sync_status` → `discuss_youtube_strategy`→`discussion_status` → `save_youtube_guide_updates`)는 `server.py`의 `INSTRUCTIONS`, `prompts/write.py`, `prompts/sync_youtube.py`에 있다. 바꾸면 함께 고친다.
 - 파일, 이미지, ffmpeg처럼 오래 걸리는 동기 작업은 `asyncio.to_thread`로 돌린다. 오래 걸리는 도구는 `ctx.report_progress`로 진행 상황을 보낸다.
 - 사용자를 기다리는 도구(로그인)는 호출을 붙잡지 않는다. 창을 띄우고 바로 돌아온 뒤 상태 도구로 확인한다.
 

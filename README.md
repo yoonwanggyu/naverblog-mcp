@@ -9,7 +9,7 @@ Google Drive for desktop으로 동기화한 사진·영상과 블로그 자료�
 
 - 🔐 네이버 로그인은 사용자가 Chrome에서 직접 하고, 서버는 비밀번호를 저장하지 않고 전용 브라우저 프로필을 재사용합니다.
 - 👀 최근 글과 리뷰 읽기, 장소 검색, 에디터 입력은 서버가 띄운 Chrome 창에서 볼 수 있습니다.
-- 🧑‍🍳 맛집·여행 상위 블로그 48편 기본 가이드, 같은 카테고리 내 최근 글 5편, **최근 30일 반응(공감·댓글) 상위 10편**의 자연 어미·구어체·리듬 통계, **사람 글쓰기·AI 티 배제 리서치**를 종합해 사람이 직접 쓴 듯한 호흡과 말투로 작성합니다.
+- 🧑‍🍳 최소 기본 규약, **유튜브 수익화 글 작성 요령(부록 C)**, 같은 카테고리 내 최근 글 5편, **최근 30일 반응(공감·댓글) 상위 10편**의 자연 어미·구어체·리듬 통계, **사람 글쓰기·AI 티 배제 리서치**를 종합해 사람이 직접 쓴 듯한 호흡과 말투로 작성합니다.
 - ✍️ 메모에 없는 맛·분위기와 메뉴 사진 설명은 `[이 부분에 직접 입력하시기 바랍니다]`와 머리말 없는 추천 문구 3줄로 남깁니다.
 - 🤝 **Claude가 메인 에이전트**로 수집·판단·검토·저장을 맡습니다. 기본 작성자는 Claude이고, `DRAFT_WRITER=gemini`로 바꾸면 집필 전에 **Claude와 Gemini가 최대 2라운드 마케팅·구성 토의**(텍스트 전용)로 방향을 합의한 뒤, **Gemini**가 합의안과 같은 자료로 제목·문안과 사진 배치안을 작성합니다.
 - ⏱️ Gemini 마케팅 토의, 원고 생성, 네이버 임시저장은 각각 접수 ID를 먼저 반환하고, 상태를 한 번에 최대 10초씩 조회합니다.
@@ -44,11 +44,15 @@ naverblog-mcp/
 
 ### 아키텍처
 
-![Claude Desktop의 Claude가 로컬 MCP 서버로 Google Drive 사진과 네이버 자료(같은 카테고리 내 글 5편, 최근 30일 반응 상위 10편, 같은 장소 리뷰 10편, 협찬 참고, 사람 글쓰기 리서치)를 수집하고, Gemini와 최대 2라운드 상호 토의·점검으로 합의안을 만든 뒤 Gemini 집필 원고를 검토해 Chrome에서 임시저장하는 아키텍처](./docs/images/claude-gemini-architecture.png)
+![Claude Desktop의 메인 에이전트가 로컬 MCP 서버로 Google Drive 사진·영상, Chrome 네이버 자료, 웹 리서치, YouTube 채널 /videos 전략을 수집하고, Gemini와 상호 토의(글쓰기 2R·유튜브 3R) 및 Map 압축을 거쳐 원고·요약을 주고받는 아키텍처](./docs/images/claude-gemini-architecture.png)
 
 ### 사용자가 요청하면
 
-![더타코부스 협찬 글 요청을 예로 자료 수집(같은 카테고리 내 글 5편·최근 30일 반응 상위 10편·같은 장소 리뷰·협찬 참고·사람 글쓰기 조사), Claude와 Gemini의 전략 토의, Gemini 1차 원고와 서버 점검, 수정 토의, Gemini 2차 원고, 치명 항목만 고친 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
+![날짜·장소 사진 기반 블로그 글 요청(협찬 포함)에서 자료 수집(내 글 5편·최근 30일 반응 상위 10편·장소/협찬 리뷰·유튜브 가이드 부록 C·AI 티 조사), Claude↔Gemini 전략 토의, Gemini 1차 원고와 서버 자동 점검(치명·경미 분류), 수정 토의, Gemini 2차 원고, 치명 항목만 수정한 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
+
+### 유튜브 수익화 요약 자동화 (예약 동기화)
+
+![Claude Desktop 예약(약 3일마다 09:00) 또는 수동 요청(/sync-youtube)으로 채널 /videos 최신순 수집 및 대량 Map 압축(Gemini), 전체 요약집 기반 Claude↔Gemini 최대 3라운드 Reduce 통합 수익화 토의, 120자 검증·중복 교체·오래된 순 정리 후 youtube_guide.md(부록 C 자동 우선 반영)와 youtube_issues.md를 갱신·알림 보고하는 흐름](./docs/images/youtube-sync-workflow.png)
 
 분석 편수는 기본값입니다. 내 글은 **같은 카테고리(예: `FOOD.zip`) 최신 5편**을 글을 쓸 때마다 읽고, 주제별 경향은 **최근 30일 반응 상위 10편**(공감 + 댓글×2 기준, `TREND_POSTS`)의 형식·자연 어미·구어체·줄 길이 리듬 수치만 **7일** 동안 재사용합니다. 같은 장소 리뷰는 장소마다 최대 **10편**, 협찬 글 작성 시 해당 협찬 사이트 참고 블로그는 최대 **5편**(`SPONSOR_REVIEWS_LIMIT`)을 읽습니다. 여기에 더해 `load_research("사람 글쓰기")`로 **AI 글 티 배제 및 사람 글쓰기 특징** 노트를 확인(30일 초과 시 웹 조사로 갱신)해 본문 사실 줄 호흡과 `fill` 추천 문구 문체에 반영합니다. `READ_OTHER_BLOGS=false`면 주제별 경향·같은 장소 리뷰·협찬 참고 분석과 `사람 글쓰기` 외부 웹 검색을 생략합니다.
 
@@ -70,6 +74,11 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 | 참고 | `sponsor_reviews` | 협찬 글 작성 시 협찬 사이트 언급 공개 블로그의 구성·표기 패턴을 분석합니다. |
 | 참고 | `load_research` | 저장해 둔 리서치 노트를 읽습니다. |
 | 참고 | `save_research` | 출처가 있는 리서치 결과를 로컬 노트로 저장합니다. |
+| 유튜브 | `manage_youtube_channels` | 유튜브 참고 채널(`@블퇴기` 기본)을 채팅 링크로 조회·추가·삭제합니다. |
+| 유튜브 | `fetch_youtube_updates` | 등록 채널 `/videos` 탭(신규 1년 전체 → 완료 후 최근 3개월)에서 소량은 직접 수집, 대량(11편 이상)은 백그라운드 Map-Reduce 전체 수집·압축을 시작합니다. |
+| 유튜브 | `youtube_sync_status` | 대량 Map-Reduce 유튜브 수집·압축 작업의 진행 상태와 전체 요약집 결과를 조회합니다. |
+| 유튜브 | `discuss_youtube_strategy` | 유튜브 자막 또는 전체 요약집(`sync_job_id`)을 기반으로 Claude↔Gemini 수익화 전문가 토의(최대 3라운드, 텍스트 전용)를 합니다. |
+| 유튜브 | `save_youtube_guide_updates` | 합의된 핵심 항목을 검증 저장하고 중복 교체·오래된 순 삭제 후 `youtube_guide.md`·`youtube_issues.md`를 갱신합니다. |
 | 참고 | `my_post_links` | 사용자가 요청한 경우에만 글에 넣을 내 블로그 링크를 찾습니다. |
 | 토의 | `discuss_post_plan` | 집필 전 Claude↔Gemini 마케팅·구성 전략 토의(최대 2라운드, 텍스트 전용)를 시작·조율합니다. |
 | 토의 | `discussion_status` | `discussion_id`로 Gemini의 토의 의견과 합의 준비 상태를 조회합니다. |
@@ -94,10 +103,11 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 | [`server.py`의 `INSTRUCTIONS`](./src/naver_blog_writer/server.py) | MCP 연결 시 Claude에 전달되어 일반 요청을 해석하고 호출할 도구와 순서를 정합니다. |
 | [`/write`](./src/naver_blog_writer/prompts/write.py) | 입력창 `+` 메뉴에서 대상·제목·개요·메모를 지정해 블로그 글을 요청할 때 사용합니다. |
 | [`/research`](./src/naver_blog_writer/prompts/research.py) | 입력창 `+` 메뉴에서 출처를 확인하고 글에 쓸 리서치 노트를 만들 때 사용합니다. |
+| [`/sync-youtube`](./src/naver_blog_writer/prompts/sync_youtube.py) | 예약 작업(약 3일마다) 또는 수동 채팅에서 유튜브 채널 신규 영상을 분석·토의하고 `youtube_guide.md`·`youtube_issues.md`를 갱신합니다. |
 | [`writing_rules.py`](./src/naver_blog_writer/core/writing_rules.py), [`writing_packet.py`](./src/naver_blog_writer/core/writing_packet.py) | 자료 확정 시 공통 작성 규칙과 자리별 원고 형식을 가이드·요청·확인한 사실·JPEG에 합칩니다. |
 | [`default.md`](./style/default.md), [`style_guide.md`](./style/style_guide.md) | 기본 형식과 선택한 개인 규칙에 내 최근 글 예시(10절)와 최신 경향(부록 B)을 붙입니다. |
 
-규칙이 충돌할 때는 **이번 요청 → 바꿀 수 없는 규칙 → 개인 규칙 → 같은 카테고리 내 최근 글 → 같은 장소 리뷰 → 최신 경향 → 기본 가이드** 순으로 판단합니다(발행 금지·하루 한도·경로 제한·협찬 `[협찬]` 표기는 코드에서 유지). 제목은 카테고리별 `(이모지) FOOD/CAFE/TRIP/SHOP/DATE.zip |` 형식(협찬 글은 맨 앞 `[협찬]` 필수), 태그는 최소 10개에서 최대 30개로 작성합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2–3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
+규칙이 충돌할 때는 **이번 요청 → 바꿀 수 없는 규칙 → 개인 규칙(11절) → 유튜브 글 작성 요령(`youtube_guide.md`, 부록 C) → 같은 카테고리 내 최근 글(10절) → 같은 장소 리뷰 → 최신 경향(부록 B) → 기본 가이드** 순으로 판단합니다(발행 금지·하루 한도·경로 제한·협찬 `[협찬]` 표기는 코드에서 유지). 예외로 `youtube_guide.md`가 상위 일반 기준(이번 사용자 요청·11절)과 충돌할 때만 글쓰기 직전에 한 번에 모아 추천안과 함께 사용자에게 선택을 묻습니다. 유튜브 수집과 부록 C 부착은 `.env`의 `READ_YOUTUBE=false`로 끌 수 있으며, 유튜브 수익화 토의(최대 3라운드)도 `DRAFT_WRITER=gemini`와 `EDITORIAL_DISCUSSION=true` 설정을 따릅니다. 제목은 카테고리별 `(이모지) FOOD/CAFE/TRIP/SHOP/DATE.zip |` 형식(협찬 글은 맨 앞 `[협찬]` 필수), 태그는 최소 10개에서 최대 30개로 작성합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2–3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
 
 ### 예시: “만화 말투로 써줘”
 

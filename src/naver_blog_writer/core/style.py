@@ -1,10 +1,11 @@
 """스타일 가이드 조립.
 
 순서와 우선순위 (뒤로 갈수록 우선, 단 기본 가이드 2절 '절대 규칙'은 항상 지킴)
-1. 기본 가이드: style/default.md
+1. 기본 가이드(최소 규약): style/default.md
 2. 최신 경향(자동, 부록 B): NBW_HOME/trends/. 네이버 주제별 인기글의 형식 수치, TREND_MAX_AGE_DAYS일마다 갱신
 3. 내 스타일(자동, 10절): NBW_HOME/my_style.md. get_style_guide가 매번 내 블로그 최근 게시물 5개를 읽어 새로 씀
-4. 개인 고정 규칙(선택, 11절): STYLE_GUIDE_PATH 파일. 사용자가 직접 관리
+4. 유튜브 글 작성 요령(선택·자동, 부록 C): NBW_HOME/youtube_guide.md (READ_YOUTUBE=true, youtube_issues.md는 미주입)
+5. 개인 고정 규칙(선택, 11절): STYLE_GUIDE_PATH 파일. 사용자가 직접 관리
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 import re
 
 from .. import config
-from . import trends
+from . import trends, youtube_guide
 
 MY_STYLE_HEADER = """
 
@@ -48,6 +49,10 @@ def load_style_guide(topic: str | None = None) -> dict:
     if config.MY_STYLE_PATH.is_file():
         parts.append(MY_STYLE_HEADER + config.MY_STYLE_PATH.read_text(encoding="utf-8"))
         sources.append(str(config.MY_STYLE_PATH))
+    yt_md = youtube_guide.load_guide_markdown()
+    if yt_md:
+        parts.append("\n\n---\n\n" + yt_md)
+        sources.append(str(youtube_guide.guide_path()))
     if config.STYLE_GUIDE_PATH:
         if config.STYLE_GUIDE_PATH.is_file():
             rules = personal_rules(config.STYLE_GUIDE_PATH.read_text(encoding="utf-8"))

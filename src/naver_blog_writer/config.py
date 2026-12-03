@@ -82,6 +82,9 @@ ERROR_DIR: Path = HOME / "errors"              # 실패 시 스크린샷 (디스
 RESEARCH_DIR: Path = HOME / "research"         # /research 결과 노트
 MY_POSTS_DIR: Path = HOME / "my_posts"         # 내 블로그 최근 게시물 캐시 (get_style_guide가 매번 갱신)
 MY_STYLE_PATH: Path = HOME / "my_style.md"     # 최근 게시물로 자동 생성하는 '내 스타일' (매번 덮어씀)
+YOUTUBE_DIR: Path = HOME / "youtube"           # 유튜브 채널·처리 이력·항목 DB
+YOUTUBE_GUIDE_PATH: Path = HOME / "youtube_guide.md"    # 유튜브 글 작성 요령 (부록 C)
+YOUTUBE_ISSUES_PATH: Path = HOME / "youtube_issues.md"  # 유튜브 최근 블로그 이슈 (보고·열람 전용)
 HISTORY_PATH: Path = HOME / "post_history.json"
 LOG_PATH: Path = HOME / "server.log"
 
@@ -109,6 +112,8 @@ TREND_MAX_AGE_DAYS: int = max(1, _int("TREND_MAX_AGE_DAYS", 7))
 TREND_POSTS: int = max(5, min(_int("TREND_POSTS", 10), 30))
 # 다른 사람 블로그 읽기(같은 장소 리뷰, 주제별 인기글 경향). false면 둘 다 읽지 않고 내 글 5개와 기본 가이드만 씁니다.
 READ_OTHER_BLOGS: bool = _bool("READ_OTHER_BLOGS", True)
+# 유튜브 공개 채널 수집 및 부록 C(youtube_guide.md) 반영. false면 수집·부착 모두 비활성화합니다.
+READ_YOUTUBE: bool = _bool("READ_YOUTUBE", True)
 # 같은 장소 리뷰: place_reviews가 읽는 최신 블로그 리뷰 수
 PLACE_REVIEWS_LIMIT: int = max(1, min(_int("PLACE_REVIEWS_LIMIT", 10), 20))
 # 협찬 사이트 참고 리뷰: sponsor_reviews가 읽는 공개 블로그 수
@@ -150,5 +155,5 @@ RETURN_ERROR_SCREENSHOT: bool = _bool("RETURN_ERROR_SCREENSHOT", False)
 
 
 def ensure_dirs() -> None:
-    for d in (HOME, PROFILE_DIR, CACHE_DIR, ERROR_DIR, RESEARCH_DIR, MY_POSTS_DIR):
+    for d in (HOME, PROFILE_DIR, CACHE_DIR, ERROR_DIR, RESEARCH_DIR, MY_POSTS_DIR, YOUTUBE_DIR):
         d.mkdir(parents=True, exist_ok=True)

@@ -35,7 +35,7 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
    photo_groups, post_kind, 내 글·같은 장소 리뷰·최신 경향의 photo_layout을 보고 가이드 4-6절 기준으로 고르고, dry_run의 layout_preview로
    가독성을 확인한다. post_kind가 collection이면 가이드 5절 '모음집' 틀로 장소마다 짧게 쓴다. 고른 배치와 근거는 대화 보고에 한 줄로 적고 본문에는 쓰지 않는다(사진·배치 설명, 작업 과정 줄은 저장 거부).
    camera_groups(핸드폰이 아닌 필름·DSLR 등 카메라 사진)는 본문 시간 흐름에 넣지 않고 마무리 상자 바로 위에 종류별로 소제목 '○○ 컷'과 사진 묶음으로 모은다(사진별 설명 없음).
-7. 필수 사실이 빠진 경우만 질문하고, 나머지는 바로 진행한다. 구성안 승인을 따로 받지 않는다.
+7. 필수 사실이 빠진 경우, 또는 부록 C(youtube_guide.md)가 상위 일반 기준(이번 사용자 요청·11절)과 충돌할 때만(안전 가드 충돌 제외) prepare_writing_packet 직전에 같은 글의 충돌을 한 번에 모아 추천안·선택지와 함께 질문한다("10분 동안 입력이 없으면 돌아오셨을 때 '진행해'라고 말씀하시면 추천안대로 이어서 진행합니다"). 그 밖에는 구성안 승인을 따로 받지 않고 바로 진행한다.
 8. {GEMINI_HANDOFF}
    write_post(dry_run=true, main_keyword=..., hook_pattern=...)로 정리 결과를 확인한다. claude 모드면 lint_warnings(마침표, 같은 어미 반복, 촬영 시각, 긴 줄 같은 말투 경고 포함)는 고칠 수 있는 만큼, overlap_warnings는 모두 고친다.
    gemini 모드면 Gemini 원고를 직접 고치지 않는다: 1차 원고에 문제가 있으면 수정 토의(discuss_draft_revision) 뒤 Gemini 2차 집필(revise_gemini_draft),

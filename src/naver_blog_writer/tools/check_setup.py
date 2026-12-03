@@ -5,7 +5,7 @@ import platform
 from mcp.types import ToolAnnotations
 
 from .. import config
-from ..core import blog_reader, editorial_council, gemini_writer, history, media, style, trends
+from ..core import blog_reader, editorial_council, gemini_writer, history, media, style, trends, youtube_guide
 from ..core.browser import browser_session, check_login
 
 ANNOTATIONS = ToolAnnotations(title="설치 점검", readOnlyHint=True, openWorldHint=True)
@@ -78,6 +78,20 @@ async def check_setup(check_browser: bool = True) -> dict:
             + (", ".join(sorted(set(ages))) or "아직 없음(첫 get_style_guide 때 만듦)"))
     else:
         add("다른 블로그 읽기", True, "꺼짐(READ_OTHER_BLOGS=false): 내 글 5개와 기본 가이드만 씁니다.")
+    if config.READ_YOUTUBE:
+        yt_ok, yt_detail = youtube_guide.ytdlp_available()
+        try:
+            chs = youtube_guide.load_channels(seed_default=False)
+            yt_items = youtube_guide.load_items()
+            ch_label = f"채널 {len(chs)}개" if chs else "기본 채널 @블퇴기(첫 실행 시 등록)"
+            yt_extra = f", {ch_label}, 가이드 {sum(1 for x in yt_items if x.get('bucket') == 'guide')}개·이슈 {sum(1 for x in yt_items if x.get('bucket') == 'issue')}개"
+            yt_data_ok = True
+        except Exception as e:
+            yt_extra = f", youtube 데이터 점검 실패: {e}"
+            yt_data_ok = False
+        add("유튜브 전략 가이드", yt_ok and yt_data_ok, f"{yt_detail}{yt_extra}")
+    else:
+        add("유튜브 전략 가이드", True, "꺼짐(READ_YOUTUBE=false): 유튜브 수집과 부록 C를 비활성화했습니다.")
     if check_browser:
         try:
             async with browser_session() as (_ctx, page):

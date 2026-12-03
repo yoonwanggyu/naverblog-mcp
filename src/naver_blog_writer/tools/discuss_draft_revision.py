@@ -20,7 +20,7 @@ async def discuss_draft_revision(
     if discussion_id:
         if packet_id or claude_notes:
             raise ValueError("Round 2에는 discussion_id와 claude_response만 전달하세요.")
-        return await editorial_council.start_round2(discussion_id, claude_response or "")
+        return await editorial_council.start_round2(discussion_id, claude_response or "", expected_stage="revision")
     if not packet_id:
         raise ValueError("Round 1에는 packet_id와 claude_notes를, Round 2에는 discussion_id와 claude_response를 전달하세요.")
     packet = writing_packet.touch(packet_id)

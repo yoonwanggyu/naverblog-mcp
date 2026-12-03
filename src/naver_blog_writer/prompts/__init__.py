@@ -8,9 +8,9 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.prompts import Prompt
 
-from . import research, write
+from . import research, sync_youtube, write
 
-PROMPTS = [write, research]
+PROMPTS = [write, research, sync_youtube]
 
 
 def register_all(mcp: FastMCP) -> None:

@@ -1,6 +1,6 @@
 """본문 포맷 정규화와 점검(lint).
 
-규칙 (style/default.md 4-4절과 같음. 네이버 맛집, 여행 상위 블로그 48편을 분석한 기준)
+규칙 (style/default.md 3·4절 최소 형식 규약 기준)
 - 한 줄 = 한 호흡. 에디터의 한 문단(줄)은 보통 15~28자다. 작성자가 나눈 줄(\\n)은 그대로 둔다.
 - 너무 긴 줄(LINE_MAX자 초과)은 문장 끝, 쉼표, 연결 어미(~고, ~는데, ~서 등) 뒤에서 자동으로 나눈다.
   문장을 서로 합치지는 않는다.
@@ -420,7 +420,7 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     if n_ph == 0 and n_img >= 3:
         w.append("주관 평가 자리가 없습니다. 맛 평가, 외관 후기, 느낀 점은 직접 쓰지 말고 fill 블록(직접 입력 자리 + 추천 문구)으로 남기세요.")
     if any(b.get("type") == "fill" and not b.get("suggestions") for b in blocks):
-        w.append("추천 문구가 없는 fill 블록이 있습니다. 상황에 맞는 추천 문구를 3개 넣으세요(스타일 가이드 2-2절).")
+        w.append("추천 문구가 없는 fill 블록이 있습니다. 상황에 맞는 추천 문구를 3개 넣으세요(스타일 가이드 2-1절).")
     off3 = [b.get("topic") or "-" for b in blocks if b.get("type") == "fill" and b.get("suggestions") and len(b["suggestions"]) != 3]
     if off3:
         w.append(f"추천 문구가 3개가 아닌 fill {len(off3)}곳: {off3[:3]}. 사용자가 골라 고쳐 쓰도록 3개씩 넣으세요.")

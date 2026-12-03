@@ -49,8 +49,59 @@ def fake_agy():
     content = req["params"]["prompt"]
     prompt = content[0]["text"]
     if "[현재 토의 라운드]" in prompt:
-        # 토의 단계는 항상 텍스트 전용(이미지 0장)이며 비공개 본문 캐시·URL이 포함되지 않습니다.
+        # 토의 단계는 항상 텍스트 전용(이미지 0장)입니다.
         assert len(content) == 1, f"토의 단계에 이미지가 포함됐습니다: {len(content) - 1}장"
+        if "원문 자막 발췌" in prompt or "전체 통합 요약집" in prompt:   # 유튜브 수익화 전문가 토의(직접 또는 Reduce, 최대 3라운드)
+            time.sleep(0.03)
+            if feature == "yt_bad_json":
+                send({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "깨진 유튜브 응답"}}}})
+                send({"id": req["id"], "result": {"stopReason": "end_turn"}})
+                return
+            yt_r = 3 if "Round 3/3" in prompt else 2 if "Round 2/3" in prompt else 1
+            if "전체 통합 요약집" in prompt:
+                if yt_r == 1:
+                    assert "full_corpus_reduce" in prompt and "REDUCE_DIGEST_SENTINEL" in prompt
+                else:
+                    assert "REDUCE_DIGEST_SENTINEL" not in prompt, "Reduce Round 2~3에는 요약집 본문을 재전송하면 안 됨"
+                rec_items = [
+                    {"bucket": "guide", "topic_key": f"g_{i:02d}", "rule": f"통합 가이드 규칙 {i}", "video_id": "v_01", "published_at": "2026-12-01", "replaces_id": None}
+                    for i in range(15)
+                ] + [
+                    {"bucket": "issue", "topic_key": f"i_{i:02d}", "rule": f"통합 이슈 노트 {i}", "video_id": "v_02", "published_at": "2026-12-01", "replaces_id": None}
+                    for i in range(12)
+                ]
+                yt_fb = {
+                    "round": yt_r,
+                    "consensus_ready": True,
+                    "keep_highlights": [f"전체 종합 핵심 {yt_r}"],
+                    "drop_fluff": ["일상 영상 제외"],
+                    "critique": [],
+                    "recommended_items": rec_items,
+                }
+            else:
+                if yt_r == 1:
+                    assert "원문자막_SENTINEL" in prompt
+                else:
+                    assert "원문자막_SENTINEL" not in prompt, "Round 2~3에는 자막 원문을 재전송하면 안 됨"
+                    assert f"[Round {yt_r - 1} Gemini 의견]" in prompt
+                yt_fb = {
+                    "round": yt_r,
+                    "consensus_ready": yt_r == 3 or feature != "yt_3rounds",
+                    "keep_highlights": [f"R{yt_r} 핵심: 상호명을 제목 앞에 두고 보조 키워드는 뒤에 배치"],
+                    "drop_fluff": ["강의 홍보 문구 제거"],
+                    "critique": [f"R{yt_r} 비평"],
+                    "recommended_items": [{
+                        "bucket": "guide",
+                        "topic_key": "title_keyword_order",
+                        "rule": "제목 앞에 상호명을 두고 검색 키워드는 뒤에 자연스럽게 배치합니다",
+                        "video_id": "vid_01",
+                        "published_at": "2026-12-01",
+                        "replaces_id": None,
+                    }],
+                }
+            send({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": json.dumps(yt_fb, ensure_ascii=False)}}}})
+            send({"id": req["id"], "result": {"stopReason": "end_turn"}})
+            return
         assert all(s in prompt for s in ("내본문예시_SENTINEL", "개인규칙_SENTINEL", "최신경향_SENTINEL", "가지구이가 달달했어요"))
         assert not any(s in prompt for s in ("비공개비교_SENTINEL", "https://blog.naver.com/testblog/123"))
         time.sleep(0.05)
@@ -155,7 +206,12 @@ async def test():
         writing_packet,
         writing_sources,
     )
-    from naver_blog_writer.core.editorial_council import AgreedPlan, DiscussionProposal
+    from naver_blog_writer.core.editorial_council import (
+        AgreedPlan,
+        DiscussionProposal,
+        YoutubeStrategyProposal,
+        YoutubeVideoDigest,
+    )
     from naver_blog_writer.core.writing_packet import Brief, Slot
     from naver_blog_writer.core.writing_rules import COPY_RULES, PRIORITIES
     from naver_blog_writer.prompts.write import write
@@ -164,6 +220,7 @@ async def test():
     from naver_blog_writer.tools.check_setup import check_setup
     from naver_blog_writer.tools.discuss_draft_revision import discuss_draft_revision
     from naver_blog_writer.tools.discuss_post_plan import discuss_post_plan
+    from naver_blog_writer.tools.discuss_youtube_strategy import discuss_youtube_strategy
     from naver_blog_writer.tools.discussion_status import discussion_status
     from naver_blog_writer.tools.gemini_draft_status import gemini_draft_status
     from naver_blog_writer.tools.get_style_guide import get_style_guide
@@ -171,6 +228,7 @@ async def test():
     from naver_blog_writer.tools.prepare_writing_packet import prepare_writing_packet
     from naver_blog_writer.tools.read_writing_packet import read_writing_packet
     from naver_blog_writer.tools.revise_gemini_draft import revise_gemini_draft
+    from naver_blog_writer.tools.save_youtube_guide_updates import save_youtube_guide_updates
     from naver_blog_writer.tools.view_images import view_images
     from naver_blog_writer.tools.write_post import Block, CriticalEdit, write_post
 
@@ -612,6 +670,206 @@ async def test():
         else:
             raise AssertionError("토의에 경로가 허용됐습니다")
     assert editorial_council.MAX_ROUNDS == 2
+    assert editorial_council.MAX_ROUNDS_BY_STAGE == {"plan": 2, "revision": 2, "youtube": 3}
+
+    # 유튜브 수익화 전문가 토의(stage="youtube"): 7가지 회귀 검증
+    yt_prop = YoutubeStrategyProposal(
+        videos=[YoutubeVideoDigest(video_id="vid_01", title="블로그 제목 수익화 핵심", published_at="2026-12-01",
+                                   transcript_excerpt="원문자막_SENTINEL 제목 앞에 상호명을 두는 편이 클릭률이 높습니다")],
+        existing_items=[],
+    )
+    assert yt_prop.initial_summary == ""
+    with patch.object(config, "EDITORIAL_DISCUSSION", True), patch.object(asyncio, "create_subprocess_exec", fake_exec):
+        # ① Round 1 consensus_ready 조기 종료
+        feature = "ok"
+        y1 = await discuss_youtube_strategy(proposal=yt_prop)
+        assert y1["stage"] == "youtube" and y1["round"] == 1 and y1["max_rounds"] == 3
+        ys1 = await discussion_status(y1["discussion_id"], wait_seconds=5)
+        assert ys1["status"] == "ready" and ys1["feedback"]["consensus_ready"] is True and ys1["can_continue"] is True
+
+        # ② Round 1→2→3 진행 및 4라운드 거부 + Round 2~3 원문 미재전송
+        feature = "yt_3rounds"
+        y3 = await discuss_youtube_strategy(proposal=yt_prop.model_copy(update={"initial_summary": "3라운드 테스트 초안"}))
+        ys3_1 = await discussion_status(y3["discussion_id"], wait_seconds=5)
+        assert ys3_1["round"] == 1 and ys3_1["feedback"]["consensus_ready"] is False
+        await discuss_youtube_strategy(discussion_id=y3["discussion_id"], claude_response="R2 수정안: 수익화 핵심만 남깁니다.")
+        ys3_2 = await discussion_status(y3["discussion_id"], wait_seconds=5)
+        assert ys3_2["round"] == 2 and ys3_2["feedback"]["consensus_ready"] is False and ys3_2["can_continue"] is True
+        await discuss_youtube_strategy(discussion_id=y3["discussion_id"], claude_response="R3 최종 조율안입니다.")
+        ys3_3 = await discussion_status(y3["discussion_id"], wait_seconds=5)
+        assert ys3_3["round"] == 3 and ys3_3["feedback"]["consensus_ready"] is True and ys3_3["can_continue"] is False
+        try:
+            await discuss_youtube_strategy(discussion_id=y3["discussion_id"], claude_response="4라운드 시도")
+        except ValueError as e:
+            assert "최대 3라운드" in str(e), str(e)
+        else:
+            raise AssertionError("유튜브 4라운드 토의가 허용됐습니다")
+
+        # ⑤ 단계 간 ID 오용 거부(yt_ → prepare_writing_packet, disc_ → discuss_youtube_strategy/save_youtube_guide_updates)
+        try:
+            await prepare_writing_packet(brief.model_copy(update={"discussion_id": y1["discussion_id"], "agreed_plan": agreed}))
+        except ValueError as e:
+            assert "전략 토의" in str(e), str(e)
+        else:
+            raise AssertionError("yt_ ID가 prepare_writing_packet을 통과했습니다")
+        try:
+            await discuss_youtube_strategy(discussion_id=d1["discussion_id"], claude_response="잘못된 단계")
+        except ValueError as e:
+            assert "단계" in str(e), str(e)
+        else:
+            raise AssertionError("plan ID가 discuss_youtube_strategy를 통과했습니다")
+        try:
+            await save_youtube_guide_updates(processed_video_ids=["vid_01"], items=[], discussion_id=d1["discussion_id"])
+        except ValueError as e:
+            assert "discuss_youtube_strategy" in str(e), str(e)
+        else:
+            raise AssertionError("plan ID가 save_youtube_guide_updates를 통과했습니다")
+
+        # ④ agy 실패 시 재요청 없이 failed 처리 후 Claude 단독 저장 가능
+        feature = "yt_bad_json"
+        yf = await discuss_youtube_strategy(proposal=yt_prop.model_copy(update={"initial_summary": "실패 폴백 테스트"}))
+        ysf = await discussion_status(yf["discussion_id"], wait_seconds=5)
+        assert ysf["status"] == "failed" and "fallback" in ysf
+        prev_n = len(calls)
+        assert (await discuss_youtube_strategy(proposal=yt_prop.model_copy(update={"initial_summary": "실패 폴백 테스트"})))["status"] == "failed"
+        assert len(calls) == prev_n
+        saved_fb = await save_youtube_guide_updates(processed_video_ids=["vid_01"], items=[], discussion_id=yf["discussion_id"])
+        assert saved_fb["ok"] is True and saved_fb["discussion"]["status"] == "failed"
+
+        # ⑥ 최대 정상 수집량(10편 × 10,000자 한글)은 Round 1 통과, 상한 초과 시 Gemini 전송 없이 즉시 failed
+        feature = "ok"
+        full_batch = YoutubeStrategyProposal(
+            videos=[
+                YoutubeVideoDigest(video_id=f"vid_m{i}", title=f"수익화 영상 {i}", published_at="2026-12-01",
+                                   transcript_excerpt=("원문자막_SENTINEL " + "가" * 9_950))
+                for i in range(10)
+            ],
+            existing_items=[],
+            initial_summary="10편 최대 정상 수집량 테스트 초안",
+        )
+        y_max = await discuss_youtube_strategy(proposal=full_batch)
+        assert y_max["status"] == "running" and y_max["round"] == 1
+        ys_max = await discussion_status(y_max["discussion_id"], wait_seconds=5)
+        assert ys_max["status"] == "ready"
+        prev_n = len(calls)
+        with patch.object(editorial_council, "MAX_YT_TEXT_BYTES", 512):
+            y_big = await discuss_youtube_strategy(proposal=yt_prop.model_copy(update={"initial_summary": "상한 초과 테스트"}))
+        assert y_big["status"] == "failed" and "상한" in y_big["message"] and len(calls) == prev_n
+
+        # ⑦ Map-Reduce 완료 잡(sync_job_id) 기반 1회 통합 Reduce 토의(27개 항목: guide 15 + issue 12 수용) + 상호배타·0편 방어
+        from naver_blog_writer.core import youtube_sync_job
+        from naver_blog_writer.core.youtube_guide import YoutubeItemInput
+
+        loop_cur = asyncio.get_running_loop()
+        done_fut = loop_cur.create_future()
+        done_fut.set_result({
+            "job_id": "ytsync_reduce_test",
+            "status": "ready",
+            "mode": "full_corpus",
+            "channel_progress": [{"channel": "테스트채널"}],
+            "total_analyzed": 12,
+            "relevant_count": 2,
+            "irrelevant_count": 10,
+            "digests": [
+                {"video_id": "v_01", "channel": "테스트채널", "title": "수익화 1", "published_at": "2026-12-01",
+                 "category": "guide", "summary": "REDUCE_DIGEST_SENTINEL 핵심 전략", "guide_points": ["핵심 요령"], "issue_points": []},
+                {"video_id": "v_02", "channel": "테스트채널", "title": "이슈 2", "published_at": "2026-12-01",
+                 "category": "issue", "summary": "알고리즘 변화", "guide_points": [], "issue_points": ["최신성 우대"]},
+            ],
+            "processed_video_ids": ["v_01", "v_02"],
+            "no_transcript_ids": [],
+            "failed_videos": [],
+            "existing_items": [],
+        })
+        youtube_sync_job._jobs["ytsync_reduce_test"] = youtube_sync_job.SyncJob(
+            job_id="ytsync_reduce_test", task=done_fut, expires=time.monotonic() + 3600,
+            channel_progress=[], channel_errors=[], channels_checked=1, remaining_in_queue=0,
+        )
+        try:
+            # proposal과 sync_job_id 동시 전달 거부
+            try:
+                await discuss_youtube_strategy(proposal=yt_prop, sync_job_id="ytsync_reduce_test")
+            except ValueError as e:
+                assert "하나만" in str(e), str(e)
+            else:
+                raise AssertionError("proposal과 sync_job_id 동시 전달이 허용됐습니다")
+
+            yr = await discuss_youtube_strategy(sync_job_id="ytsync_reduce_test")
+            assert yr["stage"] == "youtube" and yr["round"] == 1
+            yrs = await discussion_status(yr["discussion_id"], wait_seconds=5)
+            assert yrs["status"] == "ready" and len(yrs["feedback"]["recommended_items"]) == 27, yrs
+
+            # Round 2에서는 요약집 본문 미재전송 확인
+            await discuss_youtube_strategy(discussion_id=yr["discussion_id"], claude_response="가이드 15개·이슈 12개 그대로 확정합니다.")
+            yrs2 = await discussion_status(yr["discussion_id"], wait_seconds=5)
+            assert yrs2["status"] == "ready" and yrs2["round"] == 2
+
+            saved_red = await save_youtube_guide_updates(
+                sync_job_id="ytsync_reduce_test",
+                discussion_id=yr["discussion_id"],
+                items=[YoutubeItemInput(**{k: v for k, v in it.items() if k != "replaces_id"}) for it in yrs["feedback"]["recommended_items"]],
+            )
+            assert saved_red["ok"] is True and saved_red["counts"] == {"guide": 15, "issue": 12}, saved_red
+
+            # 최대 길이(summary 180자 + guide 4×120자 + issue 3×120자) digest 200편도 Reduce 예산 컷으로 Round 1 성공
+            heavy_fut = loop_cur.create_future()
+            heavy_digests = [
+                {
+                    "video_id": f"hv_{i:03d}",
+                    "channel": "대형블로그채널",
+                    "title": f"블로그 수익화 핵심 전략 제{i}편",
+                    "published_at": f"2026-{(i % 12) + 1:02d}-{(i % 28) + 1:02d}",
+                    "category": "both",
+                    "summary": ("REDUCE_DIGEST_SENTINEL " + "가" * 155)[:180],
+                    "guide_points": [("나" * 118) for _ in range(4)],
+                    "issue_points": [("다" * 118) for _ in range(3)],
+                }
+                for i in range(200)
+            ]
+            heavy_fut.set_result({
+                "job_id": "ytsync_heavy_200",
+                "status": "ready",
+                "mode": "full_corpus",
+                "channel_progress": [{"channel": "대형블로그채널"}],
+                "total_analyzed": 200,
+                "relevant_count": 200,
+                "irrelevant_count": 0,
+                "digests": heavy_digests,
+                "processed_video_ids": [d["video_id"] for d in heavy_digests],
+                "no_transcript_ids": [],
+                "failed_videos": [],
+                "existing_items": [],
+            })
+            youtube_sync_job._jobs["ytsync_heavy_200"] = youtube_sync_job.SyncJob(
+                job_id="ytsync_heavy_200", task=heavy_fut, expires=time.monotonic() + 3600,
+                channel_progress=[], channel_errors=[], channels_checked=1, remaining_in_queue=0,
+            )
+            yh = await discuss_youtube_strategy(sync_job_id="ytsync_heavy_200")
+            assert yh["status"] == "running" and yh["round"] == 1, yh
+            yhs = await discussion_status(yh["discussion_id"], wait_seconds=5)
+            assert yhs["status"] == "ready" and len(yhs["feedback"]["recommended_items"]) == 27, yhs
+            heavy_disc = editorial_council._discussions[yh["discussion_id"]]
+            heavy_payload = json.loads(heavy_disc.base_data_json)
+            assert heavy_payload["corpus_stats"]["omitted_by_budget"] > 0 and heavy_payload["corpus_stats"]["included_in_reduce"] < 200
+
+            # 관련 영상 0편이면 Reduce 토의 거부
+            empty_fut = loop_cur.create_future()
+            empty_fut.set_result({"job_id": "ytsync_empty", "status": "ready", "digests": [], "processed_video_ids": ["v_irr"], "no_transcript_ids": [], "failed_videos": []})
+            youtube_sync_job._jobs["ytsync_empty"] = youtube_sync_job.SyncJob(
+                job_id="ytsync_empty", task=empty_fut, expires=time.monotonic() + 3600,
+                channel_progress=[], channel_errors=[], channels_checked=1, remaining_in_queue=0,
+            )
+            try:
+                await discuss_youtube_strategy(sync_job_id="ytsync_empty")
+            except ValueError as e:
+                assert "0편" in str(e), str(e)
+            else:
+                raise AssertionError("관련 영상 0편 Reduce 토의가 허용됐습니다")
+        finally:
+            youtube_sync_job._jobs.clear()
+
+    print("PASS  유튜브 수익화 토의(1R 조기종료·3R 최종·4R 차단·단계 ID 격리·실패 Fallback·크기 상한·Map-Reduce 27항목 통합 토의)")
+
     with patch.object(config, "DRAFT_WRITER", "gemini"), patch.object(config, "EDITORIAL_DISCUSSION", True):
         setup_res = await check_setup(check_browser=False)
         items = {c["item"]: c["detail"] for c in setup_res["checks"]}
