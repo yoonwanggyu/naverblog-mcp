@@ -5,10 +5,12 @@
 
 import os
 import sys
+import tempfile
 
 os.environ["NBW_NO_DOTENV"] = "1"
+os.environ["YOUTUBE_GUIDE_DIR"] = os.environ.get("NBW_HOME") or tempfile.mkdtemp(prefix="nbw_fmt_yt_")
 
-from naver_blog_writer.core import formatting as f  # noqa: E402
+from naver_blog_writer.core.writing import formatting as f  # noqa: E402
 
 results: list[tuple[str, bool, str]] = []
 
@@ -86,18 +88,27 @@ for sample in (
     "🛫 TRIP.zip | 후쿠오카, 2박 3일 커플 여행 첫째 날 기록",
     "🛒 SHOP.zip | 다이슨 에어랩, 3개월 직접 써본 솔직 리뷰",
     "💑 DATE.zip | 성수동, 점심부터 전시까지 하루 데이트 코스",
-    "[협찬] 🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 후기",
+    "🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시, 주말 런치 예약 팁과 방문 포인트",
 ):
     sw = lint(human + closing, title=sample)
-    check(f"카테고리 제목 통과({sample[:14]})", not any(k in " ".join(sw) for k in (".zip", "이모지", "기호", "흑백 글자")), str(sw))
+    check(f"카테고리 제목 통과({sample[:14]})", not any(k in " ".join(sw) for k in (".zip", "이모지", "기호", "흑백 글자", "과장")), str(sw))
 check("제목 .zip 형식 없으면 경고", has(lint(human + closing, title="🍣 일산 젠스시 주말 런치 오마카세 후기 정리"), ".zip |"))
 check("제목 분류가 5종 밖이면 경고", has(lint(human + closing, title="🍣 DAILY.zip | 젠스시, 주말 런치 내돈내산 후기"), "중 하나를 씁니다"))
 check("제목 앞 이모지 없으면 경고", has(lint(human + closing, title="FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 내돈내산 후기"), "이모지를 1개"))
 check("제목에 '~부터 ~까지' 음식 나열 경고", has(lint(human + closing, title="🍣 FOOD.zip | 젠스시, 전복부터 구운 가지, 굵은 롤까지"), "부터 ~까지"))
+check("제목 과장·낚시 표현 경고", has(lint(human + closing, title="🍣 FOOD.zip | 일산 젠스시, 안 가면 손해인 역대급 런치"), "과장·낚시"))
 check("협찬 글 제목의 내돈내산 경고", any("내돈내산" in x for x in f.lint(GOOD_TITLE, human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")))
-check("협찬 글 제목 맨 앞 [협찬] 누락 경고", any("[협찬]" in x for x in f.lint("🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 후기", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")))
-sp_w = f.lint("[협찬] 🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 후기", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
-check("협찬 글 제목 [협찬] 포함 시 제목·협찬 경고 없음", not any(k in " ".join(sp_w) for k in (".zip", "이모지", "[협찬]", "내돈내산")), str(sp_w))
+check("sponsor_self_paid_title 단일 헬퍼 검증",
+      f.sponsor_self_paid_title(GOOD_TITLE, "이 글은 식사를 제공받아 작성했습니다.")
+      and f.sponsor_self_paid_title(GOOD_TITLE, is_sponsored=True)
+      and f.sponsor_self_paid_title("[협찬] " + GOOD_TITLE)
+      and not f.sponsor_self_paid_title("🍣 FOOD.zip | 일산 오마카세 젠스시, 주말 런치 방문 포인트", "이 글은 식사를 제공받아 작성했습니다."))
+sp_w = f.lint("🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시, 주말 런치 예약 팁과 방문 포인트", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
+check("협찬 글 제목 [협찬] 없이 정상 통과(제목·협찬 경고 없음)", not any(k in " ".join(sp_w) for k in (".zip", "이모지", "[협찬]", "내돈내산", "과장")), str(sp_w))
+for pref in ("[협찬]", "[ 협찬 ]", "【협찬】", "(협찬)", "[광고]"):
+    pw = f.lint(f"{pref} 🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 포인트", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
+    check(f"제목 앞 {pref} 접두사 CTR 경고(사용자 요청 예외 안내 포함)",
+          any("클릭률(CTR)" in x and "무시하고 유지" in x for x in pw) and not any(".zip" in x or "이모지" in x for x in pw), str(pw))
 check("마무리 상자 없으면 경고", has(lint(human, title=GOOD_TITLE), "마무리 상자"))
 quiz = human + [{"type": "subtitle", "text": "초밥 퍼레이드"}, {"type": "text", "text": "여러분은 뭐로 보이세요?\n정답은 가지예요"}] + closing
 check("퀴즈와 비유 소제목 경고", has(lint(quiz, title=GOOD_TITLE), "사람이 쓰지 않는 장치"))
@@ -121,7 +132,7 @@ check("채울 자리 개수(직접 입력, 추천 문구 줄, 확인필요)", c 
 # 개인 고정 규칙 파일(11절): 주석은 빼고, 제목만 있으면 붙지 않음
 from pathlib import Path  # noqa: E402
 
-from naver_blog_writer.core.style import personal_rules  # noqa: E402
+from naver_blog_writer.core.writing.style import personal_rules  # noqa: E402
 
 tpl = (Path(__file__).parent.parent / "style" / "style_guide.md").read_text(encoding="utf-8")
 check("빈 틀(style_guide.md)은 11절로 붙지 않음", personal_rules(tpl) == "")
@@ -207,7 +218,7 @@ check("감상 줄을 text에 직접 쓰면 여전히 주관 평가 경고(fill �
 import tempfile  # noqa: E402
 
 from naver_blog_writer import config  # noqa: E402
-from naver_blog_writer.core import draft_review  # noqa: E402
+from naver_blog_writer.core.writing import draft_review  # noqa: E402
 
 _orig_home = config.HOME
 config.HOME = Path(tempfile.mkdtemp(prefix="nbw_fmt_"))

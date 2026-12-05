@@ -7,10 +7,12 @@ import os
 import sys
 import tempfile
 
+_arch_tmp = tempfile.mkdtemp(prefix="nbw_archive_")
 os.environ["NBW_NO_DOTENV"] = "1"  # 테스트는 레포의 .env를 읽지 않습니다
-os.environ["NBW_HOME"] = tempfile.mkdtemp(prefix="nbw_archive_")
+os.environ["NBW_HOME"] = _arch_tmp
+os.environ["YOUTUBE_GUIDE_DIR"] = _arch_tmp
 
-from naver_blog_writer.core import archive
+from naver_blog_writer.core.editor import archive
 
 results = []
 
@@ -74,12 +76,19 @@ mine = ("**더타코부스 X 잭 다니엘 을지로점**이에요 🥃\n⏰ 일
 check("상호명만 있는 줄·영업시간 이어짐 줄은 겹침에서 뺌", archive.copied_lines(mine, names) == [], str(archive.copied_lines(mine, names)))
 check("정보 줄 다음이라도 일반 문장은 계속 겹침 검사", archive.copied_lines("⏰ 매일 11:00~22:00\n타코와 위스키 페어링이 정말 완벽했던 곳이에요", names)
       == ["타코와 위스키 페어링이 정말 완벽했던 곳이에요"])
-from naver_blog_writer.core import draft_review  # noqa: E402
+from naver_blog_writer.core.writing import draft_review  # noqa: E402
 
 crit = draft_review.critical_issues("[협찬] 🌮 FOOD.zip | 더타코부스, 내돈내산 후기", [
     {"type": "text", "text": "라멘 사진 2장을 나란히\n도락은 1월 첫 평일 점심에 찾았어요\n타코와 위스키 페어링이 정말 완벽했던 곳이에요\n오늘의 이야기예요"}], names)
 check("치명 항목 분류(메타 문구, 촬영 시각 추정, 타인 문장, 협찬 표기)", sorted({c["reason"] for c in crit}) == ["메타 문구", "촬영 시각 추정", "타인 문장", "협찬 표기"]
       and not any("오늘의 이야기" in c["line"] for c in crit), str(crit))
+crit_no_prefix = draft_review.critical_issues("🌮 FOOD.zip | 을지로 타코 더타코부스, 내돈내산 후기", [], names, sponsored="식사를 제공받아 작성했습니다.")
+crit_flag = draft_review.critical_issues("🌮 FOOD.zip | 을지로 타코 더타코부스, 내돈내산 후기", [], names, is_sponsored=True)
+crit_ok = draft_review.critical_issues("🌮 FOOD.zip | 을지로 타코 더타코부스, 저녁 방문 포인트", [], names, is_sponsored=True)
+check("[협찬] 없는 협찬 제목의 '내돈내산'도 치명 분류(sponsored·is_sponsored)",
+      [c["reason"] for c in crit_no_prefix] == ["협찬 표기"]
+      and [c["reason"] for c in crit_flag] == ["협찬 표기"]
+      and crit_ok == [], str((crit_no_prefix, crit_flag, crit_ok)))
 check("경미 경고에서 치명 항목과 같은 경고는 뺌", draft_review.classify(["같은 장소의 다른 사람 리뷰와 거의 같은 문장이 1개", "제목 길이 70자. 권장 30~55자."])
       == ["제목 길이 70자. 권장 30~55자."])
 rep = draft_review.edit_report("제목", [{"type": "text", "text": "가\n나\n📍 주소 1"}, {"type": "fill", "suggestions": ["다"]}],

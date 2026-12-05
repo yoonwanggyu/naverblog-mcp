@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 async def main(root: Path):
     from naver_blog_writer import config
-    from naver_blog_writer.core.gemini_writer import executable
+    from naver_blog_writer.core.writing.gemini_writer import executable
 
     assert config.DRAFT_WRITER == "gemini" and config.AGY_MODEL == "gemini-4-neon-high", "Gemini 4 Neon High 설정을 확인하세요."
     marker = "".join(secrets.choice("ABCDEFGHJKLMNPRSTUVWXYZ23456789") for _ in range(7))
@@ -32,7 +32,7 @@ async def main(root: Path):
     source = root / "menu.jpg"
     image.save(source, quality=94)
     params = StdioServerParameters(command=sys.executable, args=["-m", "naver_blog_writer.server"], env={
-        "NBW_NO_DOTENV": "1", "NBW_HOME": str(root / "home"), "MEDIA_ROOTS": str(root), "STYLE_GUIDE_PATH": "",
+        "NBW_NO_DOTENV": "1", "NBW_HOME": str(root / "home"), "YOUTUBE_GUIDE_DIR": str(root / "home"), "MEDIA_ROOTS": str(root), "STYLE_GUIDE_PATH": "",
         "READ_OTHER_BLOGS": "false", "NAVER_BLOG_ID": "", "DRAFT_WRITER": "gemini", "AGY_MODEL": config.AGY_MODEL,
         "AGY_PATH": executable(), "PYTHONIOENCODING": "utf-8"})
     async with stdio_client(params) as streams, ClientSession(*streams, read_timeout_seconds=timedelta(seconds=25)) as client:

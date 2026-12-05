@@ -17,7 +17,7 @@ tmp = Path(tempfile.mkdtemp(prefix="nbw_pb_"))
 site = tmp / "site"
 site.mkdir()
 os.environ["NBW_NO_DOTENV"] = "1"  # 테스트는 레포의 .env를 읽지 않습니다
-os.environ.update(NBW_HOME=str(tmp / "home"), NAVER_BLOG_ID="myblog", HEADLESS=os.environ.get("HEADLESS", "true"),
+os.environ.update(NBW_HOME=str(tmp / "home"), YOUTUBE_GUIDE_DIR=str(tmp / "home"), NAVER_BLOG_ID="myblog", HEADLESS=os.environ.get("HEADLESS", "true"),
                   MEDIA_ROOTS=str(tmp))
 
 # 가짜 RSS: 글 7개 -> 최근 5개만 읽어야 함
@@ -93,10 +93,11 @@ threading.Thread(target=httpd.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{httpd.server_address[1]}"
 
 from naver_blog_writer import config  # noqa: E402
-from naver_blog_writer.core import archive, blog_reader, place, place_reviews, post_analysis, sponsor_reviews, trends  # noqa: E402
-from naver_blog_writer.tools.get_style_guide import get_style_guide  # noqa: E402
-from naver_blog_writer.tools.place_reviews import place_reviews as place_reviews_tool  # noqa: E402
-from naver_blog_writer.tools.sponsor_reviews import sponsor_reviews as sponsor_reviews_tool  # noqa: E402
+from naver_blog_writer.core.analysis import blog_reader, place, place_reviews, post_analysis, sponsor_reviews, trends  # noqa: E402
+from naver_blog_writer.core.editor import archive
+from naver_blog_writer.tools.blog.get_style_guide import get_style_guide  # noqa: E402
+from naver_blog_writer.tools.blog.place_reviews import place_reviews as place_reviews_tool  # noqa: E402
+from naver_blog_writer.tools.blog.sponsor_reviews import sponsor_reviews as sponsor_reviews_tool  # noqa: E402
 
 blog_reader.RSS_URL = base + "/rss.xml?{blog_id}"
 blog_reader.POST_URL = base + "/post_{log_no}.html?b={blog_id}"

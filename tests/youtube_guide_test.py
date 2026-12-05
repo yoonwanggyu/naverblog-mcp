@@ -16,13 +16,19 @@ from pathlib import Path
 
 tmp = Path(tempfile.mkdtemp(prefix="nbw_yt_"))
 os.environ["NBW_NO_DOTENV"] = "1"
-os.environ.update(NBW_HOME=str(tmp / "home"), NAVER_BLOG_ID="testblog", MEDIA_ROOTS=str(tmp))
+os.environ.update(
+    NBW_HOME=str(tmp / "home"),
+    YOUTUBE_GUIDE_DIR=str(tmp / "home"),
+    NAVER_BLOG_ID="testblog",
+    MEDIA_ROOTS=str(tmp),
+)
 
 from naver_blog_writer import config  # noqa: E402
-from naver_blog_writer.core import style, youtube_guide  # noqa: E402
-from naver_blog_writer.tools.check_setup import check_setup  # noqa: E402
-from naver_blog_writer.tools.manage_youtube_channels import manage_youtube_channels  # noqa: E402
-from naver_blog_writer.tools.save_youtube_guide_updates import save_youtube_guide_updates  # noqa: E402
+from naver_blog_writer.core.writing import style  # noqa: E402
+from naver_blog_writer.tools.system.check_setup import check_setup  # noqa: E402
+from naver_blog_writer.tools.youtube.manage_youtube_channels import manage_youtube_channels  # noqa: E402
+from naver_blog_writer.tools.youtube.save_youtube_guide_updates import save_youtube_guide_updates  # noqa: E402
+from naver_blog_writer.youtube import guide as youtube_guide  # noqa: E402
 
 results: list[tuple[str, bool, str]] = []
 
@@ -128,11 +134,11 @@ async def main() -> None:
           youtube_guide.load_channels()[0]["channel_id"] == "UC1234567890123456789012"
           and youtube_guide.load_channels()[0]["backfill_done"] is False)
 
-    # 5) save_updates: guide/issue 저장, 중복 topic_key 교체, 상한(guide 15 / issue 12) 초과 시 오래된 순 삭제
+    # 5) save_updates: guide/issue 저장, 중복 topic_key 교체, 상한(guide 20 / issue 12) 초과 시 오래된 순 삭제
     seed_items = [
         {"bucket": "guide", "topic_key": f"g_{i:02d}", "rule": f"작성 요령 {i}번입니다", "video_id": f"v{i}",
          "channel": "블퇴기", "published_at": f"2026-11-{i + 1:02d}"}
-        for i in range(15)
+        for i in range(20)
     ] + [
         {"bucket": "issue", "topic_key": f"i_{i:02d}", "rule": f"블로그 이슈 {i}번입니다", "video_id": f"vi{i}",
          "channel": "블퇴기", "published_at": f"2026-11-{i + 1:02d}"}
@@ -145,7 +151,7 @@ async def main() -> None:
         failed_videos=[{"video_id": "vid_fail_1", "error": "429"}],
     )
     check("초기 저장 및 두 마크다운 파일 생성",
-          res1["counts"] == {"guide": 15, "issue": 12}
+          res1["counts"] == {"guide": 20, "issue": 12}
           and youtube_guide.guide_path().is_file() and youtube_guide.issues_path().is_file())
 
     res2 = youtube_guide.save_updates(
@@ -158,7 +164,7 @@ async def main() -> None:
     check("중복 topic_key 교체 및 상한 초과 시 가장 오래된 항목 자동 삭제",
           len(res2["replaced"]) == 1 and res2["replaced"][0]["topic_key"] == "g_05"
           and {e["topic_key"] for e in res2["evicted"]} == {"g_00", "i_00"}
-          and res2["counts"] == {"guide": 15, "issue": 12})
+          and res2["counts"] == {"guide": 20, "issue": 12})
 
     # 6) ledger 재시도 정책 + 다음 fetch에서 서버 주도 backfill_done=True 자동 전환 + 90일 증분 창 적용
     fetched2 = await youtube_guide.fetch_updates(now_ts=now, tab_lister=fake_tab_lister, transcript_fetcher=fake_sub)
@@ -242,7 +248,7 @@ async def main() -> None:
           str((rr_ids, rr_res["remaining_in_queue"])))
     youtube_guide.remove_channel("@heavychannel")
 
-    # 8) core/style.py 조립: youtube_guide.md는 부록 C로 10절 뒤·11절 앞에 부착, youtube_issues.md는 절대 미주입, READ_YOUTUBE=false 시 미부착
+    # 8) core/writing/style.py 조립: youtube_guide.md는 부록 C로 10절 뒤·11절 앞에 부착, youtube_issues.md는 절대 미주입, READ_YOUTUBE=false 시 미부착
     config.MY_STYLE_PATH.write_text("내 최근 글 말투 샘플입니다.", encoding="utf-8")
     personal_file = tmp / "personal_style.md"
     personal_file.write_text("## 규칙\n- 인사는 항상 반갑게 시작합니다\n", encoding="utf-8")
@@ -285,8 +291,8 @@ async def main() -> None:
     youtube_guide.items_path().write_text(json.dumps([], ensure_ascii=False), encoding="utf-8")
 
     # 11) Map-Reduce 전체 분석 회귀 테스트 (게이트·배치 분할·캐시 재개·실패 재시도·TTL·스키마 상한)
-    from naver_blog_writer.core import youtube_sync_job
-    from naver_blog_writer.tools.youtube_sync_status import youtube_sync_status
+    from naver_blog_writer.tools.youtube.youtube_sync_status import youtube_sync_status
+    from naver_blog_writer.youtube import sync_job as youtube_sync_job
 
     # 11-a) 게이트 비활성(DRAFT_WRITER=claude 또는 EDITORIAL_DISCUSSION=false) → auto는 direct, map_runner 호출 0회
     map_calls: list[str] = []
@@ -503,6 +509,25 @@ async def main() -> None:
         config.DRAFT_WRITER, config.EDITORIAL_DISCUSSION = orig_writer, orig_disc
         youtube_sync_job._jobs.clear()
         youtube_guide.remove_channel("@mrchannel")
+
+    # 12) YOUTUBE_GUIDE_DIR 기본 경로(style/) 및 구 경로(~/.naver-blog-writer/youtube_guide.md) 호환 fallback 검증
+    import subprocess
+    default_dir = subprocess.check_output(
+        [sys.executable, "-c", "from naver_blog_writer import config; print(config.YOUTUBE_GUIDE_DIR)"],
+        env={k: v for k, v in os.environ.items() if k != "YOUTUBE_GUIDE_DIR"} | {"NBW_NO_DOTENV": "1"},
+        text=True,
+    ).strip()
+    check("YOUTUBE_GUIDE_DIR 미지정 시 기본 저장 경로는 레포 style/",
+          Path(default_dir).resolve() == (config.REPO_ROOT / "style").resolve(), default_dir)
+    check("테스트 격리 시 YOUTUBE_GUIDE_DIR은 임시 폴더를 가리켜 실제 style/ 보호",
+          youtube_guide.guide_path().parent.resolve() == (tmp / "home").resolve(), str(youtube_guide.guide_path()))
+    tilde_dir = subprocess.check_output(
+        [sys.executable, "-c", "from naver_blog_writer import config; print(config.YOUTUBE_GUIDE_DIR)"],
+        env={**os.environ, "NBW_NO_DOTENV": "1", "YOUTUBE_GUIDE_DIR": "~/nbw_yt_tilde_test"},
+        text=True,
+    ).strip()
+    check("YOUTUBE_GUIDE_DIR='~/...' 경로는 REPO_ROOT가 아니라 홈 디렉터리로 정상 확장",
+          Path(tilde_dir).resolve() == (Path.home() / "nbw_yt_tilde_test").resolve(), tilde_dir)
 
 
 asyncio.run(main())

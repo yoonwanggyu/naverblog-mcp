@@ -1,6 +1,6 @@
 """/write: 사진 폴더 또는 주제로 블로그 초안을 만들어 임시저장합니다. 모든 입력은 선택입니다."""
 
-from ..core.writing_rules import COPY_RULES, GEMINI_HANDOFF, PRIORITIES
+from naver_blog_writer.core.writing.writing_rules import COPY_RULES, GEMINI_HANDOFF, PRIORITIES
 
 TITLE = "블로그 글쓰기"
 
@@ -27,7 +27,7 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
 3. 장소 글이면 find_place(query=장소명, folder=폴더 경로)로 위치를 찾는다. place_block은 place 블록으로(도입 바로 다음), checklist_line은 지도 아래 정보 줄(📍)에 쓴다. confident=false면 후보를 보여 주고 나에게 묻는다.
    위치가 정해지면 장소마다 반드시 place_reviews(place_id=...)로 같은 장소의 최신 리뷰 10편을 분석한다(안 하면 저장이 거부된다). 그 글들의 문장, 제목, 소제목은 쓰지 않고,
    less_covered(덜 다룬 내용)를 내 사진과 메모로 채워 차별점을 만든다.
-   협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고한다. 협찬 글 제목 맨 앞에는 반드시 '[협찬]'을 붙인다.
+   협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고한다. 협찬 글 제목에는 '[협찬]'을 붙이지 않고(사용자 직접 요청 시 예외), 본문 첫 블록(sponsored)에 명확한 협찬 표기를 반드시 둔다('내돈내산' 금지).
 4. {COPY_RULES}
 5. 웹 리서치 기준 확인(사람 글쓰기 · 네이버 AI 브리핑 인용):
    - load_research(query="사람 글쓰기", guide_ref=writing_ref)로 최신 'AI 글 특징 제외·사람 글쓰기 특징' 노트를 불러온다. 없거나 stale=true(30일 초과, notes.STALE_DAYS 기준)면 웹 검색으로 최신 AI 티 배제·사람 문체 특징을 조사해 save_research("사람 글쓰기", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결한다.

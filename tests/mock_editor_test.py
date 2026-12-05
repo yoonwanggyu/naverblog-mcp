@@ -42,7 +42,7 @@ for vname in ("clip1.mp4", "clip2.mp4"):  # 폴더에 영상 2개: 사용자가 
                     "-metadata", "location=+37.5+127.0/", "-y", str(media_dir / vname)], check=True)
 
 os.environ["NBW_NO_DOTENV"] = "1"  # 테스트는 레포의 .env를 읽지 않습니다
-os.environ.update(MEDIA_ROOTS=str(media_dir), NAVER_BLOG_ID="testblog", NBW_HOME=str(tmp / "home"),
+os.environ.update(MEDIA_ROOTS=str(media_dir), NAVER_BLOG_ID="testblog", NBW_HOME=str(tmp / "home"), YOUTUBE_GUIDE_DIR=str(tmp / "home"),
                   HEADLESS=os.environ.get("HEADLESS", "true"), DAILY_DRAFT_LIMIT="3")
 
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(HERE / "mock_editor"))
@@ -53,13 +53,14 @@ threading.Thread(target=httpd.serve_forever, daemon=True).start()
 port = httpd.server_address[1]
 
 from naver_blog_writer import config  # noqa: E402
-from naver_blog_writer.core import blog_reader, draft_jobs, editor, place_reviews  # noqa: E402
-from naver_blog_writer.core import selectors as S  # noqa: E402
-from naver_blog_writer.core.browser import browser_session  # noqa: E402
-from naver_blog_writer.core.formatting import PLACEHOLDER  # noqa: E402
-from naver_blog_writer.tools.draft_status import draft_status  # noqa: E402
-from naver_blog_writer.tools.recent_posts import recent_posts  # noqa: E402
-from naver_blog_writer.tools.write_post import Block, write_post  # noqa: E402
+from naver_blog_writer.core.analysis import blog_reader, place_reviews  # noqa: E402
+from naver_blog_writer.core.editor import draft_jobs, editor
+from naver_blog_writer.core.editor import selectors as S  # noqa: E402
+from naver_blog_writer.core.editor.browser import browser_session  # noqa: E402
+from naver_blog_writer.core.writing.formatting import PLACEHOLDER  # noqa: E402
+from naver_blog_writer.tools.blog.draft_status import draft_status  # noqa: E402
+from naver_blog_writer.tools.blog.recent_posts import recent_posts  # noqa: E402
+from naver_blog_writer.tools.blog.write_post import Block, write_post  # noqa: E402
 
 S.WRITE_URLS[:] = [f"http://127.0.0.1:{port}/index.html?{{blog_id}}"]
 cap: dict = {}
@@ -119,7 +120,7 @@ BLOCKS = [
     Block(type="text", text="카페 말고 다른 데이트 기록도 궁금하시다면\n여기 남겨 둘게요"),
     Block(type="link", url="https://m.blog.naver.com/testblog/224000000001"),
 ]
-TITLE = "[협찬] 성수 데이트 코스 카페어니언 후기"
+TITLE = "☕ CAFE.zip | 성수역 카페어니언, 평일 오전 자리 잡기 좋은 시간대"
 TAGS = ["성수데이트", "카페어니언"]
 SPONSOR = "이 글은 업체로부터 음료를 제공받아 작성한 후기입니다."
 results: list[tuple[str, bool, str]] = []
@@ -266,10 +267,32 @@ async def main() -> int:
     except ValueError as e:
         check("필요 없는 줄이 남으면 임시저장 거부", "라멘 사진 2장을 나란히" in str(e), str(e)[:60])
     try:
-        await write_post(title="🍣 FOOD.zip | 성수 카페어니언 방문 후기", blocks=BLOCKS, tags=TAGS, sponsored=SPONSOR, review_seconds=0)
-        check("협찬 글 제목에 [협찬] 없으면 임시저장 거부", False, "통과해 버림")
+        await write_post(title="🍣 FOOD.zip | 성수 카페어니언, 주말 내돈내산 방문 후기", blocks=BLOCKS, tags=TAGS, sponsored=SPONSOR, review_seconds=0)
+        check("협찬 글 제목에 '내돈내산' 포함 시 임시저장 거부", False, "통과해 버림")
     except ValueError as e:
-        check("협찬 글 제목에 [협찬] 없으면 임시저장 거부", "[협찬]" in str(e), str(e)[:60])
+        check("협찬 글 제목에 '내돈내산' 포함 시 임시저장 거부", "내돈내산" in str(e), str(e)[:60])
+    try:
+        await write_post(title="[협찬] 🍣 FOOD.zip | 성수 카페어니언 방문 포인트", blocks=BLOCKS, tags=TAGS, dry_run=True)
+        check("제목에 [협찬] 접두사가 있는데 sponsored 비면 거부", False, "통과해 버림")
+    except ValueError as e:
+        check("제목에 [협찬] 접두사가 있는데 sponsored 비면 거부", "sponsored" in str(e), str(e)[:60])
+    from naver_blog_writer.core.writing import writing_packet  # noqa: E402
+    sp_pkt = writing_packet.Packet("packet_sp_test", "txt", (), (), (), (), time.monotonic() + 3600, "disabled", (), is_sponsored=True)
+    writing_packet._packets[sp_pkt.packet_id] = sp_pkt
+    try:
+        for mode_label, is_dry in (("dry_run", True), ("실제 저장", False)):
+            try:
+                await write_post(title=TITLE, blocks=BLOCKS, tags=TAGS, sponsored="   ", dry_run=is_dry, packet_id=sp_pkt.packet_id, review_seconds=0)
+                check(f"협찬 패킷(is_sponsored=True) + 빈 sponsored 거부({mode_label})", False, "통과해 버림")
+            except ValueError as e:
+                check(f"협찬 패킷(is_sponsored=True) + 빈 sponsored 거부({mode_label})", "sponsored" in str(e), str(e)[:60])
+    finally:
+        writing_packet._packets.pop(sp_pkt.packet_id, None)
+    try:
+        await write_post(title=TITLE, blocks=BLOCKS, tags=TAGS, dry_run=True, packet_id="packet_expired_missing")
+        check("만료·미존재 packet_id는 fail-closed 거부", False, "통과해 버림")
+    except ValueError as e:
+        check("만료·미존재 packet_id는 fail-closed 거부", "만료" in str(e) or "없거나" in str(e), str(e)[:60])
     try:
         await write_post(title=TITLE, blocks=BLOCKS, tags=[f"태그{i}" for i in range(31)], review_seconds=0)
         check("태그 30개 초과 시 임시저장 거부", False, "통과해 버림")

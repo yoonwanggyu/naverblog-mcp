@@ -12,7 +12,7 @@ import argparse
 import asyncio
 import sys
 
-from .core.browser import browser_session, check_login, interactive_login
+from naver_blog_writer.core.editor.browser import browser_session, check_login, interactive_login
 
 
 async def _check() -> dict:

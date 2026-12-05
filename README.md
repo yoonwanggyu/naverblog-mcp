@@ -21,23 +21,21 @@ Google Drive for desktop으로 동기화한 사진·영상과 블로그 자료�
 naverblog-mcp/
 ├── src/naver_blog_writer/
 │   ├── server.py, config.py     # MCP 등록·작업 지침, 환경 설정
-│   ├── prompts/                # /write, /research
-│   ├── tools/                  # Claude가 호출하는 MCP 도구
-│   └── core/                   # 자료 수집, 토의·집필·저장 로직
-│       ├── writing_rules.py    # 두 작성자가 공유하는 글쓰기 지침
-│       ├── editorial_council.py  # 집필 전 Claude↔Gemini 마케팅 토의(최대 2라운드)
-│       ├── writing_packet.py   # 요청·가이드·합의안·JPEG를 집필 자료로 확정
-│       ├── gemini_writer.py    # agy ACP를 통한 원고 생성·결과 처리
-│       ├── sponsor_reviews.py  # 협찬 사이트 참고 블로그 분석·겹침 캐시
-│       └── editor.py, draft_jobs.py  # 에디터 조작과 임시저장 작업
-├── scripts/peer_review.py      # 코드 작업 시 Claude↔Gemini 상호 코드 리뷰 CLI
-├── style/                      # default.md 기본 가이드, style_guide.md 개인 규칙
-├── docs/images/                # README 아키텍처·요청 흐름 그림
-├── tests/                      # 로컬 회귀 테스트
-├── CLAUDE.md, AGENTS.md        # 개발 규칙과 에이전트 작업 기준
-├── code_peer_review.md         # 코드 작업 상호 리뷰 규약
-├── write_method_discussion.md  # 블로그 글쓰기 전 마케팅 토의 규약
-└── pyproject.toml, uv.lock     # 실행 명령과 의존성
+│   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes)
+│   ├── youtube/                 # 유튜브 채널 수집·Map-Reduce 압축·가이드 생성
+│   ├── core/                    # 네이버 블로그 핵심 로직 (editor/·analysis/·writing/)
+│   ├── tools/                   # Claude가 호출하는 MCP 도구 (blog/·writing/·youtube/·system/)
+│   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /sync-youtube)
+├── agents/
+│   ├── peer_review/             # 코드 작업 상호 리뷰 규약 및 scripts/peer_review.py
+│   └── writing_discussion/      # 블로그 글쓰기 전 마케팅 토의 규약
+├── docs/
+│   ├── images/                  # README 아키텍처·요청 흐름 그림
+│   └── smarteditor_notes.md     # SmartEditor ONE DOM 함정·운영 노트
+├── style/                       # default.md 기본 가이드, style_guide.md 개인 규칙, youtube_*.md (자동 갱신)
+├── tests/                       # 로컬 회귀 테스트 9종
+├── CLAUDE.md, AGENTS.md         # 프로젝트 지도·개발 규칙과 에이전트 진입 포인터
+└── pyproject.toml, uv.lock      # 실행 명령과 의존성
 ```
 
 ## 동작 흐름
@@ -62,7 +60,7 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 
 | 구분 | 도구 | 하는 일 |
 |---|---|---|
-| 기준 | [`get_style_guide`](./src/naver_blog_writer/tools/get_style_guide.py) | 내 최근 글·주제 경향·기본 및 개인 규칙을 묶고 `writing_ref`를 반환합니다. |
+| 기준 | [`get_style_guide`](./src/naver_blog_writer/tools/blog/get_style_guide.py) | 내 최근 글·주제 경향·기본 및 개인 규칙을 묶고 `writing_ref`를 반환합니다. |
 | 기준 | `recent_posts` | 겹침 비교에 쓰는 내 최근 글과 임시저장 기록을 조회합니다. |
 | 기준 | `refresh_trends` | 네이버 주제별 최근 30일 반응(공감·댓글) 상위 10편의 형식·자연 어미·문체 통계를 갱신합니다. |
 | 미디어 | `list_folders` | 날짜·장소로 폴더를 찾고 후보가 애매하면 확인 질문을 반환합니다. |
@@ -104,10 +102,10 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 | [`/write`](./src/naver_blog_writer/prompts/write.py) | 입력창 `+` 메뉴에서 대상·제목·개요·메모를 지정해 블로그 글을 요청할 때 사용합니다. |
 | [`/research`](./src/naver_blog_writer/prompts/research.py) | 입력창 `+` 메뉴에서 출처를 확인하고 글에 쓸 리서치 노트를 만들 때 사용합니다. |
 | [`/sync-youtube`](./src/naver_blog_writer/prompts/sync_youtube.py) | 예약 작업(약 3일마다) 또는 수동 채팅에서 유튜브 채널 신규 영상을 분석·토의하고 `youtube_guide.md`·`youtube_issues.md`를 갱신합니다. |
-| [`writing_rules.py`](./src/naver_blog_writer/core/writing_rules.py), [`writing_packet.py`](./src/naver_blog_writer/core/writing_packet.py) | 자료 확정 시 공통 작성 규칙과 자리별 원고 형식을 가이드·요청·확인한 사실·JPEG에 합칩니다. |
+| [`writing_rules.py`](./src/naver_blog_writer/core/writing/writing_rules.py), [`writing_packet.py`](./src/naver_blog_writer/core/writing/writing_packet.py) | 자료 확정 시 공통 작성 규칙과 자리별 원고 형식을 가이드·요청·확인한 사실·JPEG에 합칩니다. |
 | [`default.md`](./style/default.md), [`style_guide.md`](./style/style_guide.md) | 기본 형식과 선택한 개인 규칙에 내 최근 글 예시(10절)와 최신 경향(부록 B)을 붙입니다. |
 
-규칙이 충돌할 때는 **이번 요청 → 바꿀 수 없는 규칙 → 개인 규칙(11절) → 유튜브 글 작성 요령(`youtube_guide.md`, 부록 C) → 같은 카테고리 내 최근 글(10절) → 같은 장소 리뷰 → 최신 경향(부록 B) → 기본 가이드** 순으로 판단합니다(발행 금지·하루 한도·경로 제한·협찬 `[협찬]` 표기는 코드에서 유지). 예외로 `youtube_guide.md`가 상위 일반 기준(이번 사용자 요청·11절)과 충돌할 때만 글쓰기 직전에 한 번에 모아 추천안과 함께 사용자에게 선택을 묻습니다. 유튜브 수집과 부록 C 부착은 `.env`의 `READ_YOUTUBE=false`로 끌 수 있으며, 유튜브 수익화 토의(최대 3라운드)도 `DRAFT_WRITER=gemini`와 `EDITORIAL_DISCUSSION=true` 설정을 따릅니다. 제목은 카테고리별 `(이모지) FOOD/CAFE/TRIP/SHOP/DATE.zip |` 형식(협찬 글은 맨 앞 `[협찬]` 필수), 태그는 최소 10개에서 최대 30개로 작성합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2–3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
+규칙이 충돌할 때는 **이번 요청 → 바꿀 수 없는 규칙 → 개인 규칙(11절) → 유튜브 글 작성 요령(`youtube_guide.md`, 부록 C) → 같은 카테고리 내 최근 글(10절) → 같은 장소 리뷰 → 최신 경향(부록 B) → 기본 가이드** 순으로 판단합니다(발행 금지·하루 한도·경로 제한·협찬 본문 상단 표기 및 제목 '내돈내산' 금지는 코드에서 유지). 예외로 `youtube_guide.md`가 상위 일반 기준(이번 사용자 요청·11절)과 충돌할 때만 글쓰기 직전에 한 번에 모아 추천안과 함께 사용자에게 선택을 묻습니다. 유튜브 수집과 부록 C 부착은 `.env`의 `READ_YOUTUBE=false`로 끌 수 있으며, 유튜브 수익화 토의(최대 3라운드)도 `DRAFT_WRITER=gemini`와 `EDITORIAL_DISCUSSION=true` 설정을 따릅니다. 제목은 카테고리별 `(이모지) FOOD/CAFE/TRIP/SHOP/DATE.zip |` 형식에 실제 네이버 검색 어순 핵심 키워드와 클릭하고 싶은 경험 후킹을 조합하며(협찬 글은 클릭률을 위해 제목 `[협찬]`을 빼고 본문 첫 블록에만 협찬 표기, '내돈내산' 금지), 태그는 최소 10개에서 최대 30개로 작성합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2–3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
 
 ### 예시: “만화 말투로 써줘”
 
@@ -135,7 +133,7 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 담백해서 제 취향이었어요.
 ```
 
-말투 우선순위를 바꾸려면 [`writing_rules.py`의 `PRIORITIES`](./src/naver_blog_writer/core/writing_rules.py#L3), 작성자에게 넘기는 자리별 출력 형식을 바꾸려면 [`writing_packet.py`의 `OUTPUT`](./src/naver_blog_writer/core/writing_packet.py#L67)를 보면 됩니다.
+말투 우선순위를 바꾸려면 [`writing_rules.py`의 `PRIORITIES`](./src/naver_blog_writer/core/writing/writing_rules.py#L3), 작성자에게 넘기는 자리별 출력 형식을 바꾸려면 [`writing_packet.py`의 `OUTPUT`](./src/naver_blog_writer/core/writing/writing_packet.py#L67)를 보면 됩니다.
 
 ## Claude Desktop 연결 (macOS)
 
@@ -149,7 +147,7 @@ cd naverblog-mcp
 uv sync
 ```
 
-이미 받은 맥에서는 저장소 폴더에서 `git pull --ff-only`와 `uv sync`만 실행합니다. `.env`는 Git에 올라가지 않으므로 맥마다 저장소 루트에서 따로 설정합니다.
+이미 받은 맥에서는 저장소 폴더에서 `git pull --ff-only`와 `uv sync`만 실행합니다. 이 서버는 레포를 클론해 `uv sync`로 설치하는 방식을 기준으로 동작합니다(`uv tool install` 같은 비편집 설치를 쓸 경우 `YOUTUBE_GUIDE_DIR`을 별도 지정해야 합니다). `.env`는 Git에 올라가지 않으므로 맥마다 저장소 루트에서 따로 설정합니다.
 
 ```dotenv
 NAVER_BLOG_ID=내블로그ID

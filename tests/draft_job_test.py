@@ -24,7 +24,8 @@ HERE = Path(__file__).resolve()
 
 def serve():
     from naver_blog_writer import config, server
-    from naver_blog_writer.core import blog_reader, editor, selectors
+    from naver_blog_writer.core.analysis import blog_reader
+    from naver_blog_writer.core.editor import editor, selectors
 
     assert os.environ["NBW_NO_DOTENV"] == "1" and config.BLOG_ID == "testblog"
     config.ensure_dirs()
@@ -47,7 +48,7 @@ def serve():
 
 @asynccontextmanager
 async def session(home: Path, port: int, delay: float):
-    env = {"NBW_NO_DOTENV": "1", "NBW_HOME": str(home), "MEDIA_ROOTS": str(home), "NAVER_BLOG_ID": "testblog",
+    env = {"NBW_NO_DOTENV": "1", "NBW_HOME": str(home), "YOUTUBE_GUIDE_DIR": str(home), "MEDIA_ROOTS": str(home), "NAVER_BLOG_ID": "testblog",
            "HEADLESS": "true", "DAILY_DRAFT_LIMIT": "2", "READ_OTHER_BLOGS": "false", "NBW_TEST_SAVE_DELAY_S": str(delay),
            "BROWSER_CHANNEL": os.environ.get("BROWSER_CHANNEL", ""), "PYTHONIOENCODING": "utf-8"}
     params = StdioServerParameters(command=sys.executable, args=[str(HERE), "--server", str(port)], env=env)

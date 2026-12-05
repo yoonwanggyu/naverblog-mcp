@@ -37,7 +37,7 @@ def sync_youtube(channel_url: str = "") -> str:
    - Round 1~2에서 `consensus_ready=true`이고 누락·이견이 없으면 바로 확정하고, 조율이 필요하면 `discuss_youtube_strategy(discussion_id=..., claude_response=...)`로 **최대 3라운드**까지 티키타카한다.
    - 토의가 `failed`이거나 게이트가 꺼져 있으면 재요청하지 않고 실패 사유를 한 줄 남긴 뒤 Claude 단독으로 위 기준에 맞춰 핵심 항목을 선별해 다음 단계를 진행한다.
 3. `save_youtube_guide_updates(...)`로 최종 합의된 항목을 한 번에 저장한다:
-   - `bucket`: 글 쓸 때 지킬 작성 규칙은 `'guide'`(`youtube_guide.md`, 최대 15개), 최근 알고리즘·이슈·운영 주의사항은 `'issue'`(`youtube_issues.md`, 최대 12개).
+   - `bucket`: 글 쓸 때 지킬 작성 규칙은 `'guide'`(`youtube_guide.md`, 최대 20개), 최근 알고리즘·이슈·운영 주의사항은 `'issue'`(`youtube_issues.md`, 최대 12개).
    - `rule`: URL·경로·원문 복사 없이 핵심만 120자 이내로 압축.
    - `topic_key`: 중복 교체 기준이 되는 짧은 `snake_case` 주제 키(40자 이내). 기존 `existing_items`와 겹치면 같은 `topic_key` 또는 `replaces_id`를 지정해 오래된 항목을 교체한다.
    - 전체 분석 모드에서는 `sync_job_id`와 `discussion_id`(토의 진행 시)를 함께 넘기면 처리 완료(관련+무관)·자막없음 영상 ID가 자동 병합된다(일시 실패 영상은 재시도 대상으로 유지). 소량 direct 모드에서는 `processed_video_ids`, `no_transcript_ids`, `failed_videos`, `discussion_id`를 빠짐없이 넘긴다.

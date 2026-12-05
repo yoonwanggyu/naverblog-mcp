@@ -1,6 +1,7 @@
 """MCP 도구 등록. 파일 1개 = 도구 1개, 파일명 = 함수명 = 도구명.
 
-새 도구를 만들면 모듈을 TOOLS에 추가합니다. 순서는 Claude에게 보이는 목록 순서입니다.
+기능별 하위 폴더(blog/, writing/, youtube/, system/)로 분리하되,
+TOOLS 목록 순서는 Claude에게 보이는 노출 순서 그대로 유지합니다.
 """
 
 from __future__ import annotations
@@ -9,37 +10,43 @@ from types import ModuleType
 
 from mcp.server.fastmcp import FastMCP
 
-from . import (
-    check_setup,
-    discuss_draft_revision,
-    discuss_post_plan,
-    discuss_youtube_strategy,
-    discussion_status,
+from .blog import (
     draft_status,
     extract_video_frames,
-    fetch_youtube_updates,
     find_place,
-    gemini_draft_status,
     get_style_guide,
-    inspect_editor,
     list_folders,
     load_research,
-    login_status,
-    manage_youtube_channels,
     my_post_links,
-    open_login_window,
     place_reviews,
-    prepare_writing_packet,
-    read_writing_packet,
     recent_posts,
     refresh_trends,
-    revise_gemini_draft,
     save_research,
-    save_youtube_guide_updates,
     scan_media,
     sponsor_reviews,
     view_images,
     write_post,
+)
+from .system import (
+    check_setup,
+    inspect_editor,
+    login_status,
+    open_login_window,
+)
+from .writing import (
+    discuss_draft_revision,
+    discuss_post_plan,
+    discussion_status,
+    gemini_draft_status,
+    prepare_writing_packet,
+    read_writing_packet,
+    revise_gemini_draft,
+)
+from .youtube import (
+    discuss_youtube_strategy,
+    fetch_youtube_updates,
+    manage_youtube_channels,
+    save_youtube_guide_updates,
     youtube_sync_status,
 )
 

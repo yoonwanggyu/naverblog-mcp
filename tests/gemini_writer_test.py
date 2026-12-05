@@ -65,7 +65,7 @@ def fake_agy():
                     assert "REDUCE_DIGEST_SENTINEL" not in prompt, "Reduce Round 2~3에는 요약집 본문을 재전송하면 안 됨"
                 rec_items = [
                     {"bucket": "guide", "topic_key": f"g_{i:02d}", "rule": f"통합 가이드 규칙 {i}", "video_id": "v_01", "published_at": "2026-12-01", "replaces_id": None}
-                    for i in range(15)
+                    for i in range(20)
                 ] + [
                     {"bucket": "issue", "topic_key": f"i_{i:02d}", "rule": f"통합 이슈 노트 {i}", "video_id": "v_02", "published_at": "2026-12-01", "replaces_id": None}
                     for i in range(12)
@@ -196,41 +196,34 @@ def fake_agy():
 
 async def test():
     from naver_blog_writer import config
-    from naver_blog_writer.core import (
-        blog_reader,
-        editorial_council,
-        gemini_writer,
-        notes,
-        post_analysis,
-        trends,
-        writing_packet,
-        writing_sources,
-    )
-    from naver_blog_writer.core.editorial_council import (
+    from naver_blog_writer.common import notes
+    from naver_blog_writer.core.analysis import blog_reader, post_analysis, trends
+    from naver_blog_writer.core.writing import editorial_council, gemini_writer, writing_packet, writing_sources
+    from naver_blog_writer.core.writing.editorial_council import (
         AgreedPlan,
         DiscussionProposal,
         YoutubeStrategyProposal,
         YoutubeVideoDigest,
     )
-    from naver_blog_writer.core.writing_packet import Brief, Slot
-    from naver_blog_writer.core.writing_rules import COPY_RULES, PRIORITIES
+    from naver_blog_writer.core.writing.writing_packet import Brief, Slot
+    from naver_blog_writer.core.writing.writing_rules import COPY_RULES, PRIORITIES
     from naver_blog_writer.prompts.write import write
     from naver_blog_writer.server import INSTRUCTIONS, build_server
-    from naver_blog_writer.tools import extract_video_frames, find_place, place_reviews, sponsor_reviews
-    from naver_blog_writer.tools.check_setup import check_setup
-    from naver_blog_writer.tools.discuss_draft_revision import discuss_draft_revision
-    from naver_blog_writer.tools.discuss_post_plan import discuss_post_plan
-    from naver_blog_writer.tools.discuss_youtube_strategy import discuss_youtube_strategy
-    from naver_blog_writer.tools.discussion_status import discussion_status
-    from naver_blog_writer.tools.gemini_draft_status import gemini_draft_status
-    from naver_blog_writer.tools.get_style_guide import get_style_guide
-    from naver_blog_writer.tools.load_research import load_research
-    from naver_blog_writer.tools.prepare_writing_packet import prepare_writing_packet
-    from naver_blog_writer.tools.read_writing_packet import read_writing_packet
-    from naver_blog_writer.tools.revise_gemini_draft import revise_gemini_draft
-    from naver_blog_writer.tools.save_youtube_guide_updates import save_youtube_guide_updates
-    from naver_blog_writer.tools.view_images import view_images
-    from naver_blog_writer.tools.write_post import Block, CriticalEdit, write_post
+    from naver_blog_writer.tools.blog import extract_video_frames, find_place, place_reviews, sponsor_reviews
+    from naver_blog_writer.tools.blog.get_style_guide import get_style_guide
+    from naver_blog_writer.tools.blog.load_research import load_research
+    from naver_blog_writer.tools.blog.view_images import view_images
+    from naver_blog_writer.tools.blog.write_post import Block, CriticalEdit, write_post
+    from naver_blog_writer.tools.system.check_setup import check_setup
+    from naver_blog_writer.tools.writing.discuss_draft_revision import discuss_draft_revision
+    from naver_blog_writer.tools.writing.discuss_post_plan import discuss_post_plan
+    from naver_blog_writer.tools.writing.discussion_status import discussion_status
+    from naver_blog_writer.tools.writing.gemini_draft_status import gemini_draft_status
+    from naver_blog_writer.tools.writing.prepare_writing_packet import prepare_writing_packet
+    from naver_blog_writer.tools.writing.read_writing_packet import read_writing_packet
+    from naver_blog_writer.tools.writing.revise_gemini_draft import revise_gemini_draft
+    from naver_blog_writer.tools.youtube.discuss_youtube_strategy import discuss_youtube_strategy
+    from naver_blog_writer.tools.youtube.save_youtube_guide_updates import save_youtube_guide_updates
 
     blog_reader.save_cache({"blog_id": "testblog", "synced_ts": time.time(), "posts": []})
     config.MY_STYLE_PATH.write_text("내본문예시_SENTINEL\n주소: https://blog.naver.com/testblog/123", encoding="utf-8")
@@ -291,7 +284,7 @@ async def test():
     assert len(ai_ev) == 1 and "짧은 줄 완결 단락" in ai_ev[0]["content"] and "구버전" not in ai_ev[0]["content"], ai_ev
     # 웹 리서치 2종('네이버 AI 브리핑' 키워드)이 5개 지침 지점에 모두 동기화됐는지 확인
     from naver_blog_writer import server as server_mod
-    from naver_blog_writer.core import writing_rules
+    from naver_blog_writer.core.writing import writing_rules
     from naver_blog_writer.prompts import write as write_prompt_mod
     for label, text_src in (
         ("server.INSTRUCTIONS", server_mod.INSTRUCTIONS),
@@ -374,8 +367,16 @@ async def test():
     # 별도 글의 미리보기 개수는 이 글과 섞이지 않습니다.
     assert not writing_sources.collection((await get_style_guide(refresh=False))["writing_ref"]).images
     print("PASS  두 모델의 작성 지침과 가이드 일치, 긴 메모 보존, 확정 지점과 공개 분석만 연결")
-    names = {t.name for t in await build_server().list_tools()}
-    assert {"sponsor_reviews", "discuss_post_plan", "discussion_status", "gemini_draft_status"} <= names and "generate_gemini_draft" not in names  # Gemini 작성은 Claude가 따로 부르지 않습니다
+    ordered_names = [t.name for t in await build_server().list_tools()]
+    expected_tools = [
+        "get_style_guide", "recent_posts", "list_folders", "scan_media", "view_images", "extract_video_frames",
+        "find_place", "place_reviews", "sponsor_reviews", "load_research", "save_research",
+        "manage_youtube_channels", "fetch_youtube_updates", "youtube_sync_status", "discuss_youtube_strategy", "save_youtube_guide_updates",
+        "discuss_post_plan", "discussion_status", "prepare_writing_packet", "read_writing_packet", "gemini_draft_status",
+        "discuss_draft_revision", "revise_gemini_draft", "write_post", "draft_status", "my_post_links", "refresh_trends",
+        "check_setup", "login_status", "open_login_window", "inspect_editor",
+    ]
+    assert ordered_names == expected_tools and "generate_gemini_draft" not in ordered_names, ordered_names
 
     # Windows에서도 실행 가능한 가짜 CLI: 실제 파이프·argv·cwd 처리는 그대로 두고 실행 파일만 대체합니다.
     spawn = asyncio.create_subprocess_exec
@@ -476,8 +477,8 @@ async def test():
         assert plan_e["draft_review"]["edit_report"]["changed"] == 1 and plan_e["draft_review"]["edit_report"]["unexplained"] == [], plan_e["draft_review"]
         from typing import get_args
 
-        from naver_blog_writer.core import draft_review
-        from naver_blog_writer.tools.write_post import EditReason
+        from naver_blog_writer.core.writing import draft_review
+        from naver_blog_writer.tools.blog.write_post import EditReason
         assert set(get_args(EditReason)) == set(draft_review.CRITICAL_REASONS)   # 수정 사유 목록은 두 곳이 같아야 함
         print("PASS  1차 점검 문제 → 저장 거부 → 수정 토의(텍스트 전용) → Gemini 2차 집필(묶음당 2회) → 사유 없는 Claude 수정 거부, 치명 사유는 허용")
         assert plan["blocks"][3]["topic"] == "전시 감상" and plan["to_fill_before_publish"]["추천_문구_줄"] == 2
@@ -590,11 +591,30 @@ async def test():
         await sponsor_reviews.sponsor_reviews("레뷰", topic="맛집", guide_ref=ref)  # 중복 호출 시 덮어씀
     sp_ev = [e for e in writing_sources.collection(ref).evidence if e.get("kind") == "sponsor_reviews"]
     assert len(sp_ev) == 1 and "revu.net" not in json.dumps(sp_ev, ensure_ascii=False) and "https://" not in json.dumps(sp_ev, ensure_ascii=False), sp_ev
-    # 협찬 Gemini 원고 제목('[협찬] 🍣 FOOD.zip | ...') 조립 검증
-    sp_out = gemini_writer.assemble(cam, json.dumps({"title": "[협찬] 🍣 FOOD.zip | 젠스시, 일산 런치 방문 후기", "parts": [
+    # 실제 sponsor_reviews 호출 경로로 확정된 Packet의 is_sponsored=True 전파 및 [협찬] 없는 '내돈내산' 치명 감지 검증
+    with patch.object(config, "DRAFT_WRITER", "claude"):
+        sp_pkt_info = await prepare_writing_packet(brief)
+        sp_pkt = writing_packet.get(sp_pkt_info["packet_id"])
+        assert sp_pkt.is_sponsored is True
+        sp_rev_bad = draft_review.review_draft(
+            "🍣 FOOD.zip | 일산 오마카세 젠스시, 주말 런치 내돈내산 후기",
+            [{"type": "text", "text": "젠스시 다녀왔어요"}],
+            sp_pkt.place_names,
+            is_sponsored=sp_pkt.is_sponsored,
+        )
+        assert any(c["reason"] == "협찬 표기" for c in sp_rev_bad["critical"]), sp_rev_bad
+        sp_rev_ok = draft_review.review_draft(
+            "🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시, 주말 런치 예약 팁과 방문 포인트",
+            [{"type": "text", "text": "젠스시 다녀왔어요"}],
+            sp_pkt.place_names,
+            is_sponsored=sp_pkt.is_sponsored,
+        )
+        assert not any(c["reason"] == "협찬 표기" for c in sp_rev_ok["critical"]), sp_rev_ok
+    # 협찬 Gemini 원고 제목('[협찬]' 없는 검색 키워드+후킹 형식) 조립 검증
+    sp_out = gemini_writer.assemble(cam, json.dumps({"title": "🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시, 주말 런치 예약 팁과 방문 포인트", "parts": [
         {"slot": 1, "visuals": ["V1"], "lines": ["젠스시에 다녀왔어요"]}, {"slot": 2, "lines": ["좋았어요", "또 갈래요"]},
         {"slot": 3, "visuals": ["V2", "V3"], "layout": "strip", "lines": ["필름카메라 컷"]}, {"slot": 4, "lines": ["끝", "댓글 주세요"]}]}))
-    assert sp_out["title"].startswith("[협찬] ")
+    assert not sp_out["title"].startswith("[협찬]") and "FOOD.zip |" in sp_out["title"]
 
     # 마케팅 토의(write_method_discussion.md): 1라운드 합의, 2라운드 동적 핑퐁, 3라운드 거부, 건너뛰기/참조 불일치 차단, 이미지 0장, 실패 Fallback 검증
     proposal = DiscussionProposal(
@@ -776,8 +796,8 @@ async def test():
         assert y_big["status"] == "failed" and "상한" in y_big["message"] and len(calls) == prev_n
 
         # ⑦ Map-Reduce 완료 잡(sync_job_id) 기반 1회 통합 Reduce 토의(27개 항목: guide 15 + issue 12 수용) + 상호배타·0편 방어
-        from naver_blog_writer.core import youtube_sync_job
-        from naver_blog_writer.core.youtube_guide import YoutubeItemInput
+        from naver_blog_writer.youtube import sync_job as youtube_sync_job
+        from naver_blog_writer.youtube.guide import YoutubeItemInput
 
         loop_cur = asyncio.get_running_loop()
         done_fut = loop_cur.create_future()
@@ -816,10 +836,10 @@ async def test():
             yr = await discuss_youtube_strategy(sync_job_id="ytsync_reduce_test")
             assert yr["stage"] == "youtube" and yr["round"] == 1
             yrs = await discussion_status(yr["discussion_id"], wait_seconds=5)
-            assert yrs["status"] == "ready" and len(yrs["feedback"]["recommended_items"]) == 27, yrs
+            assert yrs["status"] == "ready" and len(yrs["feedback"]["recommended_items"]) == 32, yrs
 
             # Round 2에서는 요약집 본문 미재전송 확인
-            await discuss_youtube_strategy(discussion_id=yr["discussion_id"], claude_response="가이드 15개·이슈 12개 그대로 확정합니다.")
+            await discuss_youtube_strategy(discussion_id=yr["discussion_id"], claude_response="가이드 20개·이슈 12개 그대로 확정합니다.")
             yrs2 = await discussion_status(yr["discussion_id"], wait_seconds=5)
             assert yrs2["status"] == "ready" and yrs2["round"] == 2
 
@@ -828,7 +848,7 @@ async def test():
                 discussion_id=yr["discussion_id"],
                 items=[YoutubeItemInput(**{k: v for k, v in it.items() if k != "replaces_id"}) for it in yrs["feedback"]["recommended_items"]],
             )
-            assert saved_red["ok"] is True and saved_red["counts"] == {"guide": 15, "issue": 12}, saved_red
+            assert saved_red["ok"] is True and saved_red["counts"] == {"guide": 20, "issue": 12}, saved_red
 
             # 최대 길이(summary 180자 + guide 4×120자 + issue 3×120자) digest 200편도 Reduce 예산 컷으로 Round 1 성공
             heavy_fut = loop_cur.create_future()
@@ -866,7 +886,7 @@ async def test():
             yh = await discuss_youtube_strategy(sync_job_id="ytsync_heavy_200")
             assert yh["status"] == "running" and yh["round"] == 1, yh
             yhs = await discussion_status(yh["discussion_id"], wait_seconds=5)
-            assert yhs["status"] == "ready" and len(yhs["feedback"]["recommended_items"]) == 27, yhs
+            assert yhs["status"] == "ready" and len(yhs["feedback"]["recommended_items"]) == 32, yhs
             heavy_disc = editorial_council._discussions[yh["discussion_id"]]
             heavy_payload = json.loads(heavy_disc.base_data_json)
             assert heavy_payload["corpus_stats"]["omitted_by_budget"] > 0 and heavy_payload["corpus_stats"]["included_in_reduce"] < 200
@@ -887,7 +907,7 @@ async def test():
         finally:
             youtube_sync_job._jobs.clear()
 
-    print("PASS  유튜브 수익화 토의(1R 조기종료·3R 최종·4R 차단·단계 ID 격리·실패 Fallback·크기 상한·Map-Reduce 27항목 통합 토의)")
+    print("PASS  유튜브 수익화 토의(1R 조기종료·3R 최종·4R 차단·단계 ID 격리·실패 Fallback·크기 상한·Map-Reduce 32항목 통합 토의)")
 
     with patch.object(config, "DRAFT_WRITER", "gemini"), patch.object(config, "EDITORIAL_DISCUSSION", True):
         setup_res = await check_setup(check_browser=False)
@@ -900,7 +920,7 @@ async def test():
     print("PASS  마케팅 토의(1라운드 합의·2라운드 동적 핑퐁·3라운드 거부·게이트·이미지 0장·요약 본문 미유입·실패 Fallback)")
 
     # 2차 집필이 실패하면 1차 원고가 비교 기준이 되고(Claude 전면 재작성 우회 금지), 2차 없이 문제가 있는 1차 원고는 저장을 거부합니다.
-    from naver_blog_writer.tools import write_post as wp_mod
+    from naver_blog_writer.tools.blog import write_post as wp_mod
     loop = asyncio.get_running_loop()
 
     def done(res):
@@ -929,7 +949,7 @@ if __name__ == "__main__":
         fake_agy()
     else:
         with tempfile.TemporaryDirectory(prefix="nbw_gemini_") as home:
-            os.environ.update(HOME=home, USERPROFILE=home, NBW_NO_DOTENV="1", NBW_HOME=home, NAVER_BLOG_ID="testblog", MEDIA_ROOTS=home,
+            os.environ.update(HOME=home, USERPROFILE=home, NBW_NO_DOTENV="1", NBW_HOME=home, YOUTUBE_GUIDE_DIR=home, NAVER_BLOG_ID="testblog", MEDIA_ROOTS=home,
                               READ_OTHER_BLOGS="true", DRAFT_WRITER="gemini", EDITORIAL_DISCUSSION="false", DISCUSSION_TIMEOUT_S="30",
                               AGY_PATH=sys.executable, AGY_MODEL="gemini-test")
             asyncio.run(test())

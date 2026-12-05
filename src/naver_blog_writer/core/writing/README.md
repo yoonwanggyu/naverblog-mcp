@@ -1,0 +1,19 @@
+# `core/writing/` — 스타일 · 포맷 · 토의 · Gemini 집필 (8개)
+
+스타일 가이드 조립, 본문 포맷·린트, 작성 지침, 자료 묶음 확정, Claude↔Gemini 상호 토의와 1·2차 집필·점검을 담당하는 폴더입니다.
+
+## 파일 목록
+- `style.py`: `style/default.md` + 부록 B + 10절 + 부록 C(`style/youtube_guide.md`) + 11절 조립
+- `formatting.py`: 한 줄 한 호흡 정리, `fill` 렌더링, 제목·협찬(`SPONSOR_PREFIX`, `sponsor_self_paid_title`)·말투·AI 티·키워드 스터핑 `lint`
+- `writing_rules.py`: `PRIORITIES`, `COPY_RULES`, `GEMINI_HANDOFF` 공통 작성 지침
+- `writing_sources.py`: `writing_ref`별 사진·영상 미리보기 JPEG 및 근거 자료 수집소
+- `writing_packet.py`: `Brief` 검증, `packet_id` 자료 묶음 고정(12MiB/512KiB·`is_sponsored`), 페이지 읽기
+- `editorial_council.py`: Claude ↔ Gemini 토의 상태 머신(`plan`·`revision` 2R, `youtube` 3R, 텍스트 전용)
+- `gemini_writer.py`: Gemini 1·2차 백그라운드 집필 및 응답 JSON 블록 조립
+- `draft_review.py`: Gemini 원고 치명/경미 자동 분류 및 Claude 수정 범위(`critical_edits`) 검증
+
+## 이 폴더만의 세부 규칙
+- `writing_rules.py`의 판단 우선순위나 작성 지침을 바꾸면 `style/default.md`, `server.py` `INSTRUCTIONS`, `prompts/write.py`를 반드시 함께 동기화합니다.
+- `tools/`에서 이 폴더를 참조할 때는 `tools/writing/`과 혼동되지 않게 절대 import(`from naver_blog_writer.core.writing import ...`)를 사용합니다.
+- `editorial_council.py`의 토의 단계에는 사진 JPEG 바이트를 전달하지 않고(텍스트 전용), `writing_packet.py`에서 경로·URL 유입을 차단합니다.
+- 이 폴더의 `__init__.py`는 빈 파일로 유지합니다.

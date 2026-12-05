@@ -61,11 +61,11 @@ subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "e
                check=True)
 
 os.environ["NBW_NO_DOTENV"] = "1"  # 테스트는 레포의 .env를 읽지 않습니다
-os.environ.update(MEDIA_ROOTS=str(root), NBW_HOME=str(tmp / "home"))
+os.environ.update(MEDIA_ROOTS=str(root), NBW_HOME=str(tmp / "home"), YOUTUBE_GUIDE_DIR=str(tmp / "home"))
 
-from naver_blog_writer.core import folders  # noqa: E402
-from naver_blog_writer.core.folders import search_folders  # noqa: E402
-from naver_blog_writer.tools.scan_media import scan_media  # noqa: E402
+from naver_blog_writer.common import folders  # noqa: E402
+from naver_blog_writer.common.folders import search_folders  # noqa: E402
+from naver_blog_writer.tools.blog.scan_media import scan_media  # noqa: E402
 
 TODAY = date(2026, 11, 18)
 results = []
@@ -153,7 +153,7 @@ async def order():
           and res["items"][-1]["time_source"] == "file_name" and res["items"][0]["time_source"] == "exif",
           str([(i["order"], i["time_source"]) for i in res["items"]]))
     check("기기별 사진 수", res["devices"].get("iPhone 16") == 2 and res["devices"].get("SM-S928N") == 1, str(res["devices"]))
-    from naver_blog_writer.tools.write_post import _photo_order_warnings
+    from naver_blog_writer.tools.blog.write_post import _photo_order_warnings
     paths = [Path(i["path"]) for i in res["items"] if i["kind"] == "image"]
     check("촬영 순서대로면 경고 없음", _photo_order_warnings(paths) == [])
     check("순서가 바뀌면 경고(첫 사진은 대표 사진이라 제외)",
@@ -175,7 +175,7 @@ async def groups():
         "만복국수집": ["만복국수집1.jpeg", "만복국수집2.jpeg", "만복국수집3.jpeg"], "뽀끼당": ["뽀끼당.jpeg", "뽀끼당2.jpeg"],
         "JTBC구내식당": ["JTBC구내식당-1.jpg", "JTBC구내식당 (2).jpg"]}, str(got))
     check("여러 장소 이름이 붙은 폴더는 모음집 힌트", res["post_kind"]["post_kind_hint"] == "collection", str(res["post_kind"]))
-    from naver_blog_writer.core import media
+    from naver_blog_writer.common import media
     many = [{"path": f"/x/한동이{n}.jpeg", "kind": "image", "order": n} for n in range(1, 13)]
     split, _ = media.photo_groups(many)
     check("10장 넘는 묶음은 그룹사진 한도(10장)로 나눔", [len(g["paths"]) for g in split] == [10, 2], str([len(g["paths"]) for g in split]))
@@ -195,7 +195,7 @@ async def cameras():
     got = {g["label"]: [p.rsplit("/", 1)[-1] for p in g["paths"]] for g in res["camera_groups"]}
     check("카메라 사진을 종류별로 묶음(파일 이름 → EXIF 기기 순)", got == {
         "필름카메라": ["scan_0007.jpg", "필름_01.jpg", "필름_02.jpg"], "미러리스": ["DSC_0101.JPG"], "DSLR": ["춘천 DSLR 컷.jpg"]}, str(got))
-    from naver_blog_writer.core.media import camera_groups, camera_kind
+    from naver_blog_writer.common.media import camera_groups, camera_kind
     film = [{"kind": "image", "path": f"/x/2026-11-26 오후 9.06.23필름카메라 {n}.JPG", "order": o, "camera_kind": {"label": "필름카메라", "device": ""}}
             for o, n in enumerate([22, 26, 11, 2, 10, 3], 1)]
     check("필름 스캔은 스캔 시각이 아니라 파일 번호순(2 → 3 → 10, 글자순 아님)",
@@ -206,7 +206,7 @@ async def cameras():
           and camera_kind("x.jpg", {"camera": "iPhone 16", "camera_make": "Apple"}) is None)
     check("카메라 사진은 이름 묶음에서 빠지고 마무리 상자 위 구역 안내", res["photo_groups"] == [] and "마무리 상자 바로 위" in (res["camera_note"] or ""),
           str(res["photo_groups"]))
-    from naver_blog_writer.tools.write_post import _group_order_warnings, _photo_order_warnings
+    from naver_blog_writer.tools.blog.write_post import _group_order_warnings, _photo_order_warnings
     phone = [trip / "IMG_0001.JPG", trip / "IMG_0002.JPG"]
     check("카메라 사진은 시간 순서 검사에서 뺌(본문 뒤 구역에 놓아도 경고 없음)",
           _photo_order_warnings([phone[0], phone[1], trip / "필름_02.jpg", trip / "필름_01.jpg"]) == [])

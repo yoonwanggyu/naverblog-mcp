@@ -83,8 +83,15 @@ RESEARCH_DIR: Path = HOME / "research"         # /research 결과 노트
 MY_POSTS_DIR: Path = HOME / "my_posts"         # 내 블로그 최근 게시물 캐시 (get_style_guide가 매번 갱신)
 MY_STYLE_PATH: Path = HOME / "my_style.md"     # 최근 게시물로 자동 생성하는 '내 스타일' (매번 덮어씀)
 YOUTUBE_DIR: Path = HOME / "youtube"           # 유튜브 채널·처리 이력·항목 DB
-YOUTUBE_GUIDE_PATH: Path = HOME / "youtube_guide.md"    # 유튜브 글 작성 요령 (부록 C)
-YOUTUBE_ISSUES_PATH: Path = HOME / "youtube_issues.md"  # 유튜브 최근 블로그 이슈 (보고·열람 전용)
+# 유튜브 마크다운 가이드·이슈 저장 폴더 (기본은 레포의 style/ — VS Code에서 바로 열람 가능, .gitignore 제외)
+_yt_dir = os.environ.get("YOUTUBE_GUIDE_DIR", "").strip().strip('"')
+if _yt_dir:
+    _yt_p = Path(_yt_dir).expanduser()
+    YOUTUBE_GUIDE_DIR: Path = (_yt_p if _yt_p.is_absolute() else REPO_ROOT / _yt_p).resolve()
+else:
+    YOUTUBE_GUIDE_DIR = (REPO_ROOT / "style").resolve()
+YOUTUBE_GUIDE_PATH: Path = YOUTUBE_GUIDE_DIR / "youtube_guide.md"    # 유튜브 글 작성 요령 (부록 C)
+YOUTUBE_ISSUES_PATH: Path = YOUTUBE_GUIDE_DIR / "youtube_issues.md"  # 유튜브 최근 블로그 이슈 (보고·열람 전용)
 HISTORY_PATH: Path = HOME / "post_history.json"
 LOG_PATH: Path = HOME / "server.log"
 

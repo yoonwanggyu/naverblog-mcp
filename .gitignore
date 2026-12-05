@@ -243,13 +243,13 @@ cache/
 /research/
 server.log
 
+# 자동 갱신되는 유튜브 블로그 요령·이슈 (VS Code style/에서 상시 열람, Git 제외)
+style/youtube_guide.md
+style/youtube_issues.md
+
 # OS, 편집기, Claude Code 개인 설정과 메모
 .DS_Store
 .vscode/
 .idea/
 .claude/settings.local.json
 CLAUDE.local.md
-
-# 구현 전 조사 보고서 (로컬 전용)
-reports/
-research_notes/

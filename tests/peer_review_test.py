@@ -1,4 +1,4 @@
-"""가짜 agy/claude 프로세스로 scripts/peer_review.py의 양방향 리뷰·동적 라운드·오류 Fallback을 검증합니다. 외부 연결 없음."""
+"""가짜 agy/claude 프로세스로 agents/peer_review/scripts/peer_review.py의 양방향 리뷰·동적 라운드·오류 Fallback을 검증합니다. 외부 연결 없음."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = REPO_ROOT / "scripts" / "peer_review.py"
+SCRIPT = REPO_ROOT / "agents" / "peer_review" / "scripts" / "peer_review.py"
 
 
 def fake_agy() -> None:
@@ -247,7 +247,8 @@ def run_tests() -> None:
         (git_repo / "new_helper.py").write_text("def hi(): return 1\n", encoding="utf-8")
         (git_repo / "한글메모.md").write_text("한글_경로_본문\n", encoding="utf-8")
         (git_repo / "aaa_notes.md").write_text("# doc\n", encoding="utf-8")
-        (git_repo / "code_peer_review.md").write_text("EMBEDDED_DOC_BODY\n", encoding="utf-8")
+        (git_repo / "agents" / "peer_review").mkdir(parents=True, exist_ok=True)
+        (git_repo / "agents" / "peer_review" / "code_peer_review.md").write_text("EMBEDDED_DOC_BODY\n", encoding="utf-8")
         (git_repo / ".env").write_text("SECRET=do_not_leak\n", encoding="utf-8")
 
         base_env = {
@@ -392,7 +393,7 @@ def run_tests() -> None:
             assert res["status"] == "failed" and "상호 코드 리뷰 미완료" in res["fallback"]
 
         # 10. .env 미유출, 프롬프트 내장 문서 중복 제외, .py 우선 수집 검증
-        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        sys.path.insert(0, str(REPO_ROOT / "agents" / "peer_review" / "scripts"))
         import peer_review
 
         diff_out = peer_review.collect_git_diff(git_repo)
