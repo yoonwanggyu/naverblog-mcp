@@ -13,6 +13,7 @@ from mcp.server.fastmcp import FastMCP
 from .blog import (
     draft_status,
     extract_video_frames,
+    fetch_sponsor_banner,
     find_place,
     get_style_guide,
     list_folders,
@@ -60,6 +61,7 @@ TOOLS: list[ModuleType] = [
     find_place,
     place_reviews,
     sponsor_reviews,
+    fetch_sponsor_banner,
     load_research,
     save_research,
     manage_youtube_channels,

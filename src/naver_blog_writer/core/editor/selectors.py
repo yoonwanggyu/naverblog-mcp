@@ -100,6 +100,11 @@ UPLOAD_PROGRESS = [".se-popup-progress", ".se-popup:has-text('올리는 중')", 
 # 인용구 안 본문, 사진 설명
 QUOTE_TEXT = [".se-quote .se-text-paragraph", ".se-quotation-container .se-text-paragraph", ".se-text-paragraph"]
 IMAGE_CAPTION = [".se-caption .se-text-paragraph", ".se-module-text.se-caption", "[class*='caption'] .se-text-paragraph"]
+# 이미지 클릭 시 속성 툴바의 링크 입력 UI 및 링크 부착 표시 아이콘 (2026-12-05 실제 SmartEditor ONE에서 확인)
+IMAGE_LINK_BUTTON = ["button[data-name='image-link']", "button.se-link-toolbar-button"]
+IMAGE_LINK_INPUT = ["input.se-custom-layer-link-input"]
+IMAGE_LINK_APPLY = ["button.se-custom-layer-link-apply-button"]
+IMAGE_LINK_ICON = [".se-image-link-icon"]
 
 # 장소 검색 팝업 (실제 에디터에서 확인한 구조). 아래 셀렉터는 모두 PLACE_POPUP 안에서만 찾습니다.
 # 화면에는 '글감 검색' 입력칸과 '추가' 버튼이 여러 개 있으므로 팝업 밖을 찾으면 엉뚱한 요소를 누릅니다.

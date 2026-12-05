@@ -230,6 +230,32 @@ check("draft_review에서 AI 상투어는 critical이 아닌 minor로 분류",
       not any("AI" in c.get("reason", "") for c in rev["critical"])
       and any("AI가 쓴 티가 나는 표현" in m for m in rev["minor"]), str(rev))
 
+# 협찬 배너 배치 및 '내돈내산' 가드 테스트
+banner_base = [
+    {"type": "text", "text": "을지로 점심 다녀왔어요"},
+    {"type": "fill", "topic": "맛", "suggestions": ["담백해요", "깔끔해요", "든든해요"]},
+    {"type": "quote", "style": "quotation_bubble", "text": "을지로 점심으로 추천해요\n공감과 댓글 부탁해요"},
+]
+top_banner_blocks = [{"type": "banner", "banner_ref": "banner_0123456789abcdef", "alt_text": "포블로그 협찬"}, *banner_base]
+top_bw = f.lint(GOOD_TITLE, top_banner_blocks, GOOD_TAGS, "본 포스팅은 포블로그를 통해 제공받아 작성했습니다.")
+check("상단 배너(blocks[0], sponsored 직후) 위치 경고 없음",
+      not any("협찬 배너" in x for x in top_bw) and not any("마무리 상자" in x for x in top_bw), str(top_bw))
+
+bottom_banner_blocks = [*banner_base, {"type": "banner", "banner_ref": "banner_0123456789abcdef", "alt_text": "하단 배너"}]
+bot_bw = f.lint(GOOD_TITLE, bottom_banner_blocks, GOOD_TAGS, "본 포스팅은 업체로부터 제공받아 작성했습니다.")
+check("하단 배너(마무리 상자 뒤) 위치·마무리 상자 경고 없음",
+      not any("협찬 배너" in x for x in bot_bw) and not any("마무리 상자" in x for x in bot_bw), str(bot_bw))
+
+mid_banner_blocks = [banner_base[0], {"type": "banner", "banner_ref": "banner_0123456789abcdef"}, *banner_base[1:]]
+mid_bw = f.lint(GOOD_TITLE, mid_banner_blocks, GOOD_TAGS, "본 포스팅은 업체로부터 제공받아 작성했습니다.")
+check("본문 중간 배너 위치 경고 발생", any("협찬 배너" in x and "중간" in x for x in mid_bw), str(mid_bw))
+
+self_paid_banner_w = f.lint("🍣 FOOD.zip | 성수동 내돈내산 파스타 맛집 후기", top_banner_blocks, GOOD_TAGS, None)
+check("배너 블록이 있을 때 제목 '내돈내산' 경고 발생", any("내돈내산" in x for x in self_paid_banner_w), str(self_paid_banner_w))
+
+lp = f.layout_preview(top_banner_blocks)
+check("layout_preview에 협찬 배너 표시", lp["layout_preview"][0].startswith("협찬 배너("), str(lp["layout_preview"][:2]))
+
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} 통과")
 sys.exit(1 if failed else 0)

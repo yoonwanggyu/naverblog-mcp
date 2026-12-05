@@ -1,0 +1,771 @@
+"""협찬 체험단 캠페인 페이지에서 공정위 배너(이미지·링크)와 가이드라인을 읽기 전용으로 수집합니다.
+
+- 사용자가 직접 제공한 캠페인 URL 1건만 열어 해당 페이지와 배너 이미지만 수집합니다(링크 따라가기·크롤링·외부 버튼 클릭 금지).
+- SSRF 방어: http/https 스킴만 허용하고, DNS 해석 및 page.route·이미지 다운로드(max_redirects=0 수동 리다이렉트 재검증)에서
+  사설·루프백·링크로컬·메타데이터 IP를 차단합니다.
+  (참고: 브라우저 자체 DNS 해석 특성상 고도화된 DNS 리바인딩까지 100% 막지는 못합니다.)
+- 보안: 외부 사이트의 원본 HTML을 그대로 복사하지 않고, 검증된 image_url·link_url·alt_text로 안전한 <a><img></a>를 재조립합니다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import html
+import io
+import ipaddress
+import json
+import logging
+import os
+import re
+import socket
+import tempfile
+import time
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+from urllib.parse import urljoin, urlparse
+from uuid import uuid4
+
+from PIL import Image
+from playwright.async_api import BrowserContext, Page, Route
+
+from naver_blog_writer import config
+from naver_blog_writer.core.writing import writing_sources
+
+log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------- 정책·추출 상수 (단일 원본)
+
+BANNER_CACHE_TTL_S = 86400
+MAX_BANNER_BYTES = 5 * 1024 * 1024
+MAX_GUIDELINES_CHARS = 3500
+MAX_ALT_CHARS = 120
+MAX_REDIRECTS = 3
+MIN_BANNER_WIDTH = 150
+MIN_BANNER_HEIGHT = 30
+
+_BANNER_REF_RE = re.compile(r"^banner_[0-9a-f]{16}$")
+_LOGIN_PATH_RE = re.compile(r"/(?:sns/)?(?:login|signin|sign-in|auth|member/login|accounts/login)(?:[/?#]|$)", re.I)
+_BOTTOM_HINT_RE = re.compile(r"(?:본문\s*)?(?:맨\s*아래|최하단|하단|끝\s*부분|제일\s*아래|글\s*끝)", re.I)
+_TOP_HINT_RE = re.compile(r"(?:본문\s*)?(?:맨\s*위|최상단|상단|첫\s*줄|제일\s*위|글\s*시작)", re.I)
+
+# DOM 추출 규칙 상수 (브라우저 평가 스크립트에 JSON으로 주입)
+_DOM_EXTRACT_CONFIG: dict[str, Any] = {
+    "tier1Selectors": [
+        "#sponsorBanner",
+        ".sponsor-banner-wrap",
+        ".disclosure-banner-wrap",
+        "[id*='sponsorBanner' i]",
+        "[class*='sponsor-banner' i]",
+        "[class*='sponsor_banner' i]",
+        "[class*='disclosure-banner' i]",
+        "[class*='disclosure_banner' i]",
+    ],
+    "copyButtonRe": r"(?:배너|스폰서|공정위|협찬|제공).*(?:복사|copy)|배너\s*복사",
+    "sponsorSectionRe": r"(?:공정위|협찬\s*배너|스폰서\s*배너|경제적\s*이해관계|체험단\s*배너|본문.*붙여넣기|disclosure|sponsor.?banner)",
+    "excludeTextRe": r"(?:위젯|widget|레퍼럴|추천\s*링크|사이드바|블로그\s*스킨)",
+    "excludeIdClassRe": r"(?:widget|referral|head_banner|main_banner|top_banner|promo|ad_banner|slick-slider|swiper)",
+    "excludeAncestorSelector": "header, nav, footer, .slick-slider, .swiper, .modal:not(.show)",
+    "minWidth": MIN_BANNER_WIDTH,
+    "minHeight": MIN_BANNER_HEIGHT,
+}
+
+_FORMAT_TO_EXT = {
+    "JPEG": ".jpg",
+    "PNG": ".png",
+    "GIF": ".gif",
+    "WEBP": ".webp",
+    "BMP": ".bmp",
+}
+
+
+# ---------------------------------------------------------------- URL · SSRF 검증
+
+def _is_forbidden_ip(ip_str: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True
+    return bool(
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    )
+
+
+def _resolve_host_ips(host: str, port: int) -> list[str]:
+    """호스트의 IP 주소 목록을 해석합니다(테스트에서 DNS 모킹 지점)."""
+    try:
+        # IP 리터럴이면 DNS 조회 없이 바로 반환
+        ipaddress.ip_address(host.strip("[]"))
+        return [host.strip("[]")]
+    except ValueError:
+        pass
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return list(dict.fromkeys(info[4][0] for info in infos if info[4]))
+
+
+def validate_external_url_sync(url: str) -> str:
+    """외부 http/https 공개 URL만 허용하고 사설·루프백·메타데이터 주소를 차단합니다."""
+    raw = (url or "").strip()
+    if not raw or any(ch in raw for ch in ("\r", "\n", "\x00")):
+        raise ValueError("올바른 http/https 주소가 아닙니다.")
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError(f"허용되지 않는 URL 스킴입니다({parsed.scheme or '없음'}). http/https만 허용합니다.")
+    if parsed.username or parsed.password:
+        raise ValueError("인증 정보(아이디/비밀번호)가 포함된 URL은 허용하지 않습니다.")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("URL에 호스트 이름이 없습니다.")
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
+        raise ValueError(f"로컬/내부 호스트는 접근할 수 없습니다: {host}")
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    try:
+        ips = _resolve_host_ips(host, port)
+    except OSError as e:
+        raise ValueError(f"호스트 주소를 확인할 수 없습니다({host}): {e}") from None
+    if not ips:
+        raise ValueError(f"호스트의 IP 주소를 확인할 수 없습니다: {host}")
+    for ip in ips:
+        if _is_forbidden_ip(ip):
+            raise ValueError(f"보안상 사설·로컬·메타데이터 주소에는 접근할 수 없습니다: {host}")
+    return raw
+
+
+async def validate_external_url_async(url: str) -> str:
+    return await asyncio.to_thread(validate_external_url_sync, url)
+
+
+async def install_ssrf_route(page: Page):
+    """페이지 탐색·리다이렉트·서브리소스 요청마다 사설/로컬/메타데이터 IP를 차단합니다. 해제용 핸들러를 반환합니다."""
+
+    async def _guard(route: Route) -> None:
+        req_url = route.request.url
+        scheme = urlparse(req_url).scheme.lower()
+        if scheme in ("data", "blob", "about"):
+            await route.continue_()
+            return
+        if scheme not in ("http", "https"):
+            log.warning("SSRF route 차단(비허용 스킴): %s", req_url[:120])
+            await route.abort("blockedbyclient")
+            return
+        try:
+            await validate_external_url_async(req_url)
+        except ValueError as e:
+            log.warning("SSRF route 차단: %s (%s)", req_url[:120], e)
+            await route.abort("blockedbyclient")
+            return
+        await route.continue_()
+
+    await page.route("**/*", _guard)
+    return _guard
+
+
+# ---------------------------------------------------------------- HTML 파싱 & 안전한 재조립
+
+class _SnippetParser(HTMLParser):
+    """<textarea>/<code> 속 배너 HTML 스니펫에서 첫 유효 <a>/<img src> 쌍만 안전하게 파싱합니다."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._href_stack: list[str] = []
+        self.candidates: list[dict[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        amap = {k.lower(): (v or "").strip() for k, v in attrs}
+        if t == "a":
+            self._href_stack.append(amap.get("href", ""))
+        elif t == "img":
+            src = amap.get("src") or amap.get("data-src") or ""
+            if src:
+                href = next((h for h in reversed(self._href_stack) if h), "")
+                self.candidates.append({
+                    "image_url": src,
+                    "link_url": href,
+                    "alt_text": amap.get("alt", ""),
+                })
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a" and self._href_stack:
+            self._href_stack.pop()
+
+
+def parse_banner_snippet_html(snippet: str, base_url: str) -> dict[str, str] | None:
+    parser = _SnippetParser()
+    try:
+        parser.feed(snippet)
+        parser.close()
+    except Exception:
+        return None
+    for cand in parser.candidates:
+        img = urljoin(base_url, cand["image_url"])
+        if not img.lower().startswith(("http://", "https://")):
+            continue
+        link = urljoin(base_url, cand["link_url"]) if cand["link_url"] else ""
+        if link and not link.lower().startswith(("http://", "https://")):
+            link = ""
+        return {
+            "image_url": img,
+            "link_url": link,
+            "alt_text": cand["alt_text"][:MAX_ALT_CHARS],
+        }
+    return None
+
+
+def build_banner_html(image_url: str, link_url: str | None = None, alt_text: str = "") -> str:
+    """검증된 URL과 텍스트만으로 안전한 배너 HTML(<a><img></a> 또는 <img>)을 재조립합니다."""
+    img = (image_url or "").strip()
+    if not img.lower().startswith(("http://", "https://")):
+        raise ValueError("배너 이미지 주소는 http/https만 허용합니다.")
+    clean_alt = re.sub(r"[\r\n\t\x00-\x1f]+", " ", (alt_text or "").strip())[:MAX_ALT_CHARS]
+    img_tag = f'<img src="{html.escape(img, quote=True)}" alt="{html.escape(clean_alt, quote=True)}">'
+    link = (link_url or "").strip()
+    if link:
+        if not link.lower().startswith(("http://", "https://")):
+            raise ValueError("배너 링크 주소는 http/https만 허용합니다.")
+        title_attr = f' title="{html.escape(clean_alt, quote=True)}"' if clean_alt else ""
+        return f'<a href="{html.escape(link, quote=True)}" target="_blank" rel="noopener"{title_attr}>{img_tag}</a>'
+    return img_tag
+
+
+# ---------------------------------------------------------------- 캐시 및 백업 이미지 저장
+
+def banner_cache_dir() -> Path:
+    d = config.CACHE_DIR / "sponsor_banners"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _atomic_write_bytes(dest: Path, data: bytes) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", dir=str(dest.parent))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp_name, dest)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _verify_and_save_image_sync(raw: bytes) -> dict[str, Any]:
+    if not raw:
+        raise ValueError("배너 이미지 응답이 비어 있습니다.")
+    if len(raw) > MAX_BANNER_BYTES:
+        raise ValueError(f"배너 이미지 크기가 {MAX_BANNER_BYTES // (1024 * 1024)}MiB를 초과합니다.")
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            im.verify()
+        with Image.open(io.BytesIO(raw)) as im:
+            fmt = (im.format or "").upper()
+            width, height = im.size
+    except Exception as e:
+        raise ValueError(f"유효한 이미지 파일이 아닙니다: {e}") from None
+    ext = _FORMAT_TO_EXT.get(fmt)
+    if not ext:
+        raise ValueError(f"지원하지 않는 배너 이미지 형식입니다: {fmt or '알 수 없음'}")
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    dest = banner_cache_dir() / f"img_{digest}{ext}"
+    _atomic_write_bytes(dest, raw)
+    return {"path": str(dest), "width": width, "height": height, "format": fmt}
+
+
+async def _download_banner_image(ctx: BrowserContext, image_url: str, referer: str) -> dict[str, Any]:
+    """배너 백업 이미지를 다운로드합니다. max_redirects=0으로 리다이렉트마다 SSRF 재검증을 수행합니다."""
+    cur_url = await validate_external_url_async(image_url)
+    for hop in range(MAX_REDIRECTS + 1):
+        resp = await ctx.request.get(
+            cur_url,
+            headers={"Referer": referer},
+            max_redirects=0,
+            timeout=15000,
+        )
+        status = resp.status
+        if 300 <= status < 400:
+            loc = resp.headers.get("location") or resp.headers.get("Location")
+            if not loc or hop >= MAX_REDIRECTS:
+                raise ValueError(f"배너 이미지 리다이렉트가 허용 한도({MAX_REDIRECTS}회)를 초과했거나 대상이 없습니다.")
+            cur_url = await validate_external_url_async(urljoin(cur_url, loc.strip()))
+            continue
+        if status < 200 or status >= 300:
+            raise ValueError(f"배너 이미지를 내려받지 못했습니다(HTTP {status}).")
+        clen = resp.headers.get("content-length") or resp.headers.get("Content-Length")
+        if clen and clen.strip().isdigit() and int(clen.strip()) > MAX_BANNER_BYTES:
+            raise ValueError(f"배너 이미지 크기가 {MAX_BANNER_BYTES // (1024 * 1024)}MiB를 초과합니다.")
+        body = await resp.body()
+        return await asyncio.to_thread(_verify_and_save_image_sync, body)
+    raise ValueError("배너 이미지 리다이렉트 처리에 실패했습니다.")
+
+
+def _cleanup_expired_cache_sync(now: float) -> None:
+    d = banner_cache_dir()
+    for p in d.glob("banner_*.json"):
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+            if float(rec.get("expires_at", 0)) <= now:
+                p.unlink(missing_ok=True)
+        except Exception:
+            continue
+
+
+def save_banner_cache_sync(payload: dict[str, Any]) -> str:
+    now = time.time()
+    _cleanup_expired_cache_sync(now)
+    banner_ref = f"banner_{uuid4().hex[:16]}"
+    rec = {
+        **payload,
+        "banner_ref": banner_ref,
+        "created_at": now,
+        "expires_at": now + BANNER_CACHE_TTL_S,
+    }
+    dest = banner_cache_dir() / f"{banner_ref}.json"
+    _atomic_write_bytes(dest, json.dumps(rec, ensure_ascii=False, indent=2).encode("utf-8"))
+    return banner_ref
+
+
+def load_banner_ref_sync(banner_ref: str) -> dict[str, Any]:
+    ref = (banner_ref or "").strip()
+    if not _BANNER_REF_RE.match(ref):
+        raise ValueError(f"올바르지 않은 banner_ref 형식입니다: {ref}")
+    p = banner_cache_dir() / f"{ref}.json"
+    if not p.is_file():
+        raise ValueError(f"협찬 배너 참조({ref})를 찾을 수 없습니다. fetch_sponsor_banner를 다시 호출하세요.")
+    try:
+        rec = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as e:
+        raise ValueError(f"협찬 배너 캐시 파일이 손상되었습니다({ref}): {e}") from None
+    if float(rec.get("expires_at", 0)) <= time.time():
+        p.unlink(missing_ok=True)
+        raise ValueError(f"협찬 배너 참조({ref})가 만료되었습니다(24시간). fetch_sponsor_banner를 다시 호출하세요.")
+    return rec
+
+
+def resolve_cached_banner_image_sync(cached_path: str) -> Path:
+    """서버가 sponsor_banners 캐시 폴더에 저장한 배너 백업 이미지 경로를 검증합니다."""
+    p = Path(cached_path).expanduser().resolve(strict=True)
+    cache_root = banner_cache_dir().resolve()
+    if not p.is_relative_to(cache_root):
+        raise ValueError(f"협찬 배너 캐시 폴더 밖의 이미지 경로는 사용할 수 없습니다: {p}")
+    return p
+
+
+# ---------------------------------------------------------------- 범용 DOM 추출 (읽기 전용)
+
+_EXTRACT_DOM_JS = """
+(cfg) => {
+  const copyRe = new RegExp(cfg.copyButtonRe, 'i');
+  const sponsorRe = new RegExp(cfg.sponsorSectionRe, 'i');
+  const excludeTextRe = new RegExp(cfg.excludeTextRe, 'i');
+  const excludeIdClassRe = new RegExp(cfg.excludeIdClassRe, 'i');
+
+  const isVisible = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    const style = window.getComputedStyle(el);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return false;
+    if (el.closest('.modal:not(.show), [aria-hidden="true"], [hidden]')) return false;
+    return true;
+  };
+
+  const isExcluded = (el) => {
+    if (!el) return true;
+    if (cfg.excludeAncestorSelector && el.closest(cfg.excludeAncestorSelector)) return true;
+    let cur = el;
+    for (let depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
+      const idCls = `${cur.id || ''} ${typeof cur.className === 'string' ? cur.className : ''}`;
+      if (excludeIdClassRe.test(idCls)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  };
+
+  const imgRecord = (img, containerText, sourceTier) => {
+    const src = (img.currentSrc || img.src || img.getAttribute('data-src') || '').trim();
+    if (!src) return null;
+    const rect = img.getBoundingClientRect();
+    const w = img.naturalWidth || Math.round(rect.width);
+    const h = img.naturalHeight || Math.round(rect.height);
+    const a = img.closest('a[href]');
+    const href = a ? (a.href || a.getAttribute('href') || '').trim() : '';
+    return {
+      tier: sourceTier,
+      image_url: src,
+      link_url: href,
+      alt_text: (img.alt || (a && a.title) || '').trim(),
+      width: w,
+      height: h,
+      hint: (containerText || '').replace(/\\s+/g, ' ').trim().slice(0, 220),
+    };
+  };
+
+  // Tier 1: 명시적 배너 래퍼 또는 보이는 배너 복사 버튼의 dataset / 인접 컨테이너
+  const tier1 = [];
+  for (const sel of cfg.tier1Selectors) {
+    for (const wrap of document.querySelectorAll(sel)) {
+      if (!isVisible(wrap) || isExcluded(wrap)) continue;
+      const txt = (wrap.innerText || '').trim();
+      if (excludeTextRe.test(txt) && !sponsorRe.test(txt)) continue;
+      for (const img of wrap.querySelectorAll('img')) {
+        if (!isVisible(img)) continue;
+        const rec = imgRecord(img, txt, 'tier1_wrapper');
+        if (rec) tier1.push(rec);
+      }
+      for (const btn of wrap.querySelectorAll('button, a')) {
+        if (!isVisible(btn)) continue;
+        const ds = btn.dataset || {};
+        const dSrc = ds.bannerSrc || ds.src || ds.imageUrl || '';
+        const dLink = ds.bannerLink || ds.href || ds.url || '';
+        if (dSrc) {
+          tier1.push({
+            tier: 'tier1_dataset',
+            image_url: dSrc,
+            link_url: dLink,
+            alt_text: ds.bannerAlt || ds.alt || '',
+            width: 0,
+            height: 0,
+            hint: txt.replace(/\\s+/g, ' ').slice(0, 220),
+          });
+        }
+      }
+    }
+  }
+  for (const btn of document.querySelectorAll('button, a[role="button"], input[type="button"]')) {
+    if (!isVisible(btn) || isExcluded(btn)) continue;
+    const btxt = (btn.innerText || btn.value || '').trim();
+    if (!copyRe.test(btxt) || excludeTextRe.test(btxt)) continue;
+    const ds = btn.dataset || {};
+    const wrap = btn.closest('section, article, div') || btn.parentElement;
+    const wtxt = wrap ? (wrap.innerText || '').trim() : btxt;
+    if (ds.bannerSrc || ds.src || ds.imageUrl) {
+      tier1.push({
+        tier: 'tier1_button_dataset',
+        image_url: ds.bannerSrc || ds.src || ds.imageUrl || '',
+        link_url: ds.bannerLink || ds.href || ds.url || '',
+        alt_text: ds.bannerAlt || ds.alt || '',
+        width: 0,
+        height: 0,
+        hint: wtxt.replace(/\\s+/g, ' ').slice(0, 220),
+      });
+    }
+    if (wrap && !isExcluded(wrap)) {
+      for (const img of wrap.querySelectorAll('img')) {
+        if (!isVisible(img)) continue;
+        const rec = imgRecord(img, wtxt, 'tier1_button_wrap');
+        if (rec) tier1.push(rec);
+      }
+    }
+  }
+
+  // Tier 2: 보이는 HTML 코드 박스(<textarea>, <code>, <pre>, <input>)
+  const tier2Snippets = [];
+  for (const el of document.querySelectorAll('textarea, code, pre, input[type="text"], input[readonly]')) {
+    if (!isVisible(el) || isExcluded(el)) continue;
+    const val = (el.value !== undefined && el.value !== '' ? el.value : (el.textContent || '')).trim();
+    if (!/<img\\b/i.test(val)) continue;
+    const parentTxt = ((el.parentElement && el.parentElement.innerText) || '').trim();
+    if (excludeTextRe.test(parentTxt) && !sponsorRe.test(parentTxt)) continue;
+    tier2Snippets.push({
+      snippet: val.slice(0, 2000),
+      hint: parentTxt.replace(/\\s+/g, ' ').slice(0, 220),
+    });
+  }
+
+  // Tier 3: 협찬/공정위 문구가 포함된 일반 섹션 DOM의 배너 이미지
+  const tier3 = [];
+  for (const img of document.querySelectorAll('img')) {
+    if (!isVisible(img) || isExcluded(img)) continue;
+    const rect = img.getBoundingClientRect();
+    const w = img.naturalWidth || Math.round(rect.width);
+    const h = img.naturalHeight || Math.round(rect.height);
+    if (w < cfg.minWidth || h < cfg.minHeight) continue;
+    const alt = (img.alt || '').trim();
+    const box = img.closest('section, article, div') || img.parentElement;
+    const btxt = box ? (box.innerText || '').trim().slice(0, 400) : '';
+    const src = img.currentSrc || img.src || '';
+    if (excludeTextRe.test(btxt) && !sponsorRe.test(btxt)) continue;
+    if (sponsorRe.test(alt) || sponsorRe.test(btxt) || /sponsor|disclosure|fairtrade|공정위/i.test(src)) {
+      const rec = imgRecord(img, btxt, 'tier3_section');
+      if (rec) tier3.push(rec);
+    }
+  }
+
+  // 로그인 신호 및 캠페인 본문 텍스트 (header/nav/footer 제외로 로그인 닉네임·메뉴 노이즈 차단)
+  const bodyText = (document.body ? document.body.innerText : '') || '';
+  let contentText = bodyText;
+  if (document.body) {
+    const clone = document.body.cloneNode(true);
+    for (const rm of clone.querySelectorAll('header, nav, footer, script, style, noscript, .modal:not(.show)')) {
+      rm.remove();
+    }
+    const cleaned = (clone.innerText || clone.textContent || '').trim();
+    if (cleaned) contentText = cleaned;
+  }
+  const hasPasswordInput = !!document.querySelector('input[type="password"]');
+  const loginLinkVisible = Array.from(document.querySelectorAll('a, button')).some(el => {
+    if (!isVisible(el)) return false;
+    const t = (el.innerText || '').trim();
+    return /^(로그인|회원가입|간편\\s*로그인|카카오\\s*로그인|네이버\\s*로그인)$/.test(t);
+  });
+  const logoutLinkVisible = Array.from(document.querySelectorAll('a, button')).some(el => {
+    if (!isVisible(el)) return false;
+    const t = (el.innerText || '').trim();
+    return /^(로그아웃|마이페이지|내\\s*캠페인)$/.test(t);
+  });
+
+  return {
+    finalUrl: location.href,
+    title: (document.title || '').trim(),
+    bodyText: bodyText.trim(),
+    contentText: contentText.trim(),
+    hasPasswordInput,
+    loginLinkVisible,
+    logoutLinkVisible,
+    tier1,
+    tier2Snippets,
+    tier3,
+  };
+}
+"""
+
+
+def _infer_position(hint: str) -> str:
+    if _TOP_HINT_RE.search(hint):
+        return "top"
+    if _BOTTOM_HINT_RE.search(hint):
+        return "bottom"
+    return "top"
+
+
+def _clean_guidelines(raw_text: str) -> str:
+    text = re.sub(r"[ \t]+", " ", raw_text or "")
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    text = writing_sources.without_locations(text)
+    if len(text) > MAX_GUIDELINES_CHARS:
+        text = text[:MAX_GUIDELINES_CHARS].rstrip() + "\n…(이하 생략)"
+    return text
+
+
+async def _pick_valid_banner(dom: dict[str, Any], base_url: str) -> dict[str, Any] | None:
+    """Tier 1 → Tier 2 → Tier 3 순으로 첫 유효 배너(SSRF 검증 통과)를 고릅니다."""
+    # Tier 1: wrapper/dataset 결과 병합(같은 image_url에 link_url이 한쪽에만 있는 경우 보완)
+    tier1_merged: dict[str, dict[str, Any]] = {}
+    for item in dom.get("tier1") or []:
+        raw_img = (item.get("image_url") or "").strip()
+        if not raw_img:
+            continue
+        img_url = urljoin(base_url, raw_img)
+        raw_link = (item.get("link_url") or "").strip()
+        link_url = urljoin(base_url, raw_link) if raw_link else ""
+        prev = tier1_merged.get(img_url)
+        if prev is None:
+            tier1_merged[img_url] = {**item, "image_url": img_url, "link_url": link_url}
+        else:
+            if not prev.get("link_url") and link_url:
+                prev["link_url"] = link_url
+            if not prev.get("alt_text") and item.get("alt_text"):
+                prev["alt_text"] = item["alt_text"]
+            if (item.get("width") or 0) > (prev.get("width") or 0):
+                prev["width"], prev["height"] = item.get("width", 0), item.get("height", 0)
+
+    candidates: list[dict[str, Any]] = list(tier1_merged.values())
+
+    # Tier 2: HTML 코드 박스 스니펫 파싱
+    for box in dom.get("tier2Snippets") or []:
+        parsed = parse_banner_snippet_html(box.get("snippet") or "", base_url)
+        if parsed:
+            candidates.append({
+                "tier": "tier2_snippet",
+                "image_url": parsed["image_url"],
+                "link_url": parsed["link_url"],
+                "alt_text": parsed["alt_text"],
+                "width": 0,
+                "height": 0,
+                "hint": box.get("hint") or "",
+            })
+
+    # Tier 3: 협찬/공정위 섹션 DOM
+    for item in dom.get("tier3") or []:
+        raw_img = (item.get("image_url") or "").strip()
+        if not raw_img:
+            continue
+        raw_link = (item.get("link_url") or "").strip()
+        candidates.append({
+            **item,
+            "image_url": urljoin(base_url, raw_img),
+            "link_url": urljoin(base_url, raw_link) if raw_link else "",
+        })
+
+    for cand in candidates:
+        try:
+            valid_img = await validate_external_url_async(cand["image_url"])
+        except ValueError:
+            continue
+        valid_link: str | None = None
+        if cand.get("link_url"):
+            try:
+                valid_link = await validate_external_url_async(cand["link_url"])
+            except ValueError:
+                valid_link = None
+        hint = (cand.get("hint") or "").strip()
+        return {
+            "source_tier": cand.get("tier", ""),
+            "image_url": valid_img,
+            "link_url": valid_link,
+            "alt_text": (cand.get("alt_text") or "").strip()[:MAX_ALT_CHARS],
+            "width": int(cand.get("width") or 0),
+            "height": int(cand.get("height") or 0),
+            "position_hint": _infer_position(hint),
+            "position_note": hint,
+        }
+    return None
+
+
+def _needs_login_response(host: str, title: str, target_url: str, login_url: str) -> dict[str, Any]:
+    return {
+        "status": "needs_login",
+        "needs_login": True,
+        "platform_host": host,
+        "campaign_title": title,
+        "login_url": login_url,
+        "banner": None,
+        "guidelines_summary": "",
+        "message": (
+            f"{host} 페이지는 로그인이 필요합니다. open_login_window(url='{target_url}')로 브라우저 창을 열어 "
+            "사용자가 직접 로그인한 뒤 fetch_sponsor_banner를 다시 호출하세요."
+        ),
+    }
+
+
+async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> dict[str, Any]:
+    """단일 체험단 캠페인 URL을 열어 배너와 가이드라인을 추출합니다(읽기 전용, 버튼 클릭·크롤링 없음)."""
+    target_url = await validate_external_url_async(url)
+    route_handler = await install_ssrf_route(page)
+    try:
+        await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+        try:
+            await page.wait_for_load_state("networkidle", timeout=5000)
+        except Exception:
+            pass
+        await page.wait_for_timeout(1200)
+
+        final_url = await validate_external_url_async(page.url)
+        dom = await page.evaluate(_EXTRACT_DOM_JS, _DOM_EXTRACT_CONFIG)
+    finally:
+        try:
+            await page.unroute("**/*", route_handler)
+        except Exception:
+            pass
+
+    body_text = dom.get("bodyText") or ""
+    content_text = dom.get("contentText") or body_text
+    host = (urlparse(final_url).hostname or "").lower()
+    title = (dom.get("title") or "").strip()
+    guidelines = _clean_guidelines(content_text)
+
+    # 1. 명확한 로그인 경로 리다이렉트 판정
+    final_path = urlparse(final_url).path or ""
+    if _LOGIN_PATH_RE.search(final_path):
+        return _needs_login_response(host, title, target_url, final_url)
+
+    # 2. 배너 후보 추출 (Tier 1 → 2 → 3)
+    picked = await _pick_valid_banner(dom, final_url)
+    if picked is None:
+        has_campaign_hints = any(k in content_text for k in ("가이드라인", "제공", "키워드", "미션", "체험"))
+        is_short_login_gate = dom.get("hasPasswordInput") or (
+            len(body_text) < 300 and dom.get("loginLinkVisible") and not has_campaign_hints
+        )
+        if is_short_login_gate:
+            return _needs_login_response(host, title, target_url, final_url)
+        logged_out = bool(dom.get("loginLinkVisible") and not dom.get("logoutLinkVisible"))
+        if logged_out:
+            return {
+                "status": "banner_not_found_maybe_login",
+                "needs_login": True,
+                "platform_host": host,
+                "campaign_title": title,
+                "login_url": target_url,
+                "banner": None,
+                "guidelines_summary": guidelines,
+                "message": (
+                    f"{host} 캠페인 가이드라인은 읽었지만 협찬 배너를 찾지 못했습니다(비로그인 상태). "
+                    "선정자 로그인 후에만 배너가 보이는 사이트일 수 있습니다. open_login_window(url=...)로 로그인 후 다시 시도하거나, "
+                    "배너 이미지 파일이 따로 있으면 write_post의 banner 블록에 path로 직접 넣을 수 있습니다."
+                ),
+            }
+        return {
+            "status": "banner_not_found",
+            "needs_login": False,
+            "platform_host": host,
+            "campaign_title": title,
+            "banner": None,
+            "guidelines_summary": guidelines,
+            "message": (
+                f"{host} 캠페인 가이드라인은 읽었지만 페이지에서 협찬 배너를 찾지 못했습니다. "
+                "배너 이미지 파일이 따로 있으면 write_post의 banner 블록에 path(+ link_url)로 직접 넣을 수 있습니다."
+            ),
+        }
+
+    # 3. 백업 이미지 다운로드 및 캐시 저장
+    cached_image_path: str | None = None
+    backup_error: str | None = None
+    try:
+        saved_img = await _download_banner_image(ctx, picked["image_url"], referer=final_url)
+        cached_image_path = saved_img["path"]
+        if not picked["width"] and saved_img.get("width"):
+            picked["width"] = saved_img["width"]
+            picked["height"] = saved_img["height"]
+    except Exception as e:
+        backup_error = str(e)
+        log.warning("협찬 배너 백업 이미지 저장 실패(%s): %s", picked["image_url"], e)
+
+    banner_meta = {
+        "platform_host": host,
+        "campaign_title": title,
+        "image_url": picked["image_url"],
+        "link_url": picked["link_url"],
+        "alt_text": picked["alt_text"],
+        "width": picked["width"],
+        "height": picked["height"],
+        "position_hint": picked["position_hint"],
+        "position_note": picked["position_note"],
+        "cached_image_path": cached_image_path,
+        "source_tier": picked["source_tier"],
+    }
+    banner_ref = await asyncio.to_thread(save_banner_cache_sync, banner_meta)
+
+    result: dict[str, Any] = {
+        "status": "ok",
+        "needs_login": False,
+        "banner_ref": banner_ref,
+        "platform_host": host,
+        "campaign_title": title,
+        "banner": {
+            "image_url": picked["image_url"],
+            "link_url": picked["link_url"],
+            "alt_text": picked["alt_text"],
+            "width": picked["width"],
+            "height": picked["height"],
+            "cached_image_path": cached_image_path,
+            "position_hint": picked["position_hint"],
+            "position_note": picked["position_note"],
+        },
+        "guidelines_summary": guidelines,
+        "placement_guide": (
+            "write_post 호출 시 sponsored(텍스트 협찬 표기)는 반드시 그대로 채우고, "
+            "position_hint='top'이면 blocks[0](sponsored 직후)에, 'bottom'이면 마무리 상자(quote) 뒤에 "
+            f"Block(type='banner', banner_ref='{banner_ref}')을 배치하세요."
+        ),
+    }
+    if backup_error:
+        result["backup_image_warning"] = f"백업 이미지 저장 실패({backup_error}). 화면 모드 붙여넣기는 그대로 가능합니다."
+    return result

@@ -136,7 +136,8 @@ def layout_preview(blocks: list[dict]) -> dict:
             key, names = b.get("layout") or "?", [Path(x).stem for x in b.get("paths") or []]
         else:
             out.append({"subtitle": f"소제목: {clean_line(b.get('text') or '')[:20]}", "quote": "마무리 상자", "divider": "구분선",
-                        "place": f"지도: {b.get('query') or ''}", "video": "영상", "link": "내 글 링크"}.get(typ, typ or "?"))
+                        "place": f"지도: {b.get('query') or ''}", "video": "영상", "link": "내 글 링크",
+                        "banner": f"협찬 배너({clean_line(b.get('alt_text') or b.get('banner_ref') or '링크')[:20]})"}.get(typ, typ or "?"))
             continue
         c = counts.setdefault(key, {"blocks": 0, "photos": 0})
         c["blocks"] += 1
@@ -270,7 +271,8 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
         w.append("제목에 과장·낚시성 표현이 있습니다. 실제 경험과 구체적 선택 기준·이득으로 자연스럽게 후킹하세요.")
     if SPONSOR_PREFIX.match(t):
         w.append("제목 맨 앞의 '[협찬]'/'[광고]' 표기는 검색 클릭률(CTR)을 떨어뜨리므로 빼고, 협찬 표기는 본문 첫 블록(sponsored)에 둡니다(사용자가 직접 요청한 경우 무시하고 유지).")
-    if sponsor_self_paid_title(t, sponsored):
+    has_banner = any(b.get("type") == "banner" for b in blocks)
+    if sponsor_self_paid_title(t, sponsored, is_sponsored=has_banner):
         w.append("협찬 글 제목에 '내돈내산'을 쓸 수 없습니다(법적 표기 위반).")
 
     total = run = max_run = 0
@@ -410,9 +412,13 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
         w.append(f"마무리 상자 모양 {odd}: 기본은 말풍선, 포스트잇, 프레임입니다. 사용자가 요청한 모양이면 그대로 둡니다.")
     quotes = [i for i, b in enumerate(blocks) if b.get("type") == "quote"]
     after = [b.get("type") for b in blocks[quotes[-1] + 1:]] if quotes else []
-    if not quotes or any(t not in ("text", "link") for t in after):
+    if not quotes or any(t not in ("text", "link", "banner") for t in after):
         w.append("글 끝에 마무리 상자(quote, 말풍선, 포스트잇, 프레임 중 하나)가 없습니다. 추천 상황과 댓글, 공감, 이웃추가 같은 참여 문구를 2~4줄로 넣으세요."
-                 " 마무리 상자 뒤에는 내 글 링크(link)와 그 안내 한 줄만 둡니다.")
+                 " 마무리 상자 뒤에는 내 글 링크(link)와 그 안내 한 줄, 하단 협찬 배너(banner)만 둡니다.")
+    banner_idxs = [i for i, b in enumerate(blocks) if b.get("type") == "banner"]
+    mid_banners = [i for i in banner_idxs if i != 0 and not (quotes and i > quotes[-1])]
+    if mid_banners:
+        w.append("협찬 배너(banner)는 본문 맨 위(blocks[0], 협찬 표기 직후) 또는 마무리 상자(quote) 뒤에 둡니다(현재 본문 중간에 배치됨).")
     links = [i for i, b in enumerate(blocks) if b.get("type") == "link"]
     if len(links) > 2:
         w.append(f"내 글 링크가 {len(links)}개입니다. 다른 주제 글 1~2개가 적당합니다.")

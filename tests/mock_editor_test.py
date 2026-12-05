@@ -351,6 +351,112 @@ async def main() -> int:
         check("하루 한도 차단(미확인 저장 포함)", False)
     except RuntimeError as e:
         check("하루 한도 차단(미확인 저장 포함)", "한도" in str(e))
+
+    # 협찬 배너 블록 검증: 입력 규칙, sponsored 필수, '내돈내산' 차단, upload_and_link / clipboard_paste / 실패 시 이중 배너 차단
+    from unittest.mock import patch
+
+    from naver_blog_writer.core.analysis import sponsor_banner as sb_mod
+
+    for bad_kw, desc in (
+        ({}, "banner_ref·path 모두 누락"),
+        ({"banner_ref": "banner_0123456789abcdef", "path": str(media_dir / "a.jpg")}, "banner_ref·path 동시 지정"),
+        ({"path": str(media_dir / "a.jpg"), "link_url": "javascript:alert(1)"}, "비허용 link_url 스킴"),
+    ):
+        try:
+            Block(type="banner", **bad_kw)
+            check(f"banner 블록 검증({desc})", False, "통과됨")
+        except ValueError:
+            check(f"banner 블록 검증({desc})", True)
+
+    try:
+        await write_post(
+            title="🍣 FOOD.zip | 성수동 이탈리안 파스타 런치 예약 후기",
+            blocks=[Block(type="banner", path=str(media_dir / "a.jpg")), Block(type="text", text="협찬 본문입니다.")],
+            sponsored=None,
+            dry_run=True,
+        )
+        check("banner 블록 있는데 sponsored 누락 시 저장 거부", False, "통과됨")
+    except ValueError as e:
+        check("banner 블록 있는데 sponsored 누락 시 저장 거부", "sponsored" in str(e), str(e)[:60])
+
+    try:
+        await write_post(
+            title="🍣 FOOD.zip | 성수동 내돈내산 파스타 맛집 후기",
+            blocks=[Block(type="banner", path=str(media_dir / "a.jpg")), Block(type="text", text="협찬 본문입니다.")],
+            sponsored="본 포스팅은 업체로부터 제공받아 작성했습니다.",
+            review_seconds=0,
+        )
+        check("banner 블록 있는데 제목 '내돈내산' 저장 거부", False, "통과됨")
+    except ValueError as e:
+        check("banner 블록 있는데 제목 '내돈내산' 저장 거부", "내돈내산" in str(e), str(e)[:60])
+
+    # 실제 mock 에디터에서 upload_and_link, clipboard_paste, 실패 시 자동 폴백 없음(이중 배너 0) 검증
+    orig_forbidden = sb_mod._is_forbidden_ip
+
+    def _allow_loopback_for_mock(ip_str: str) -> bool:
+        return False if ip_str == "127.0.0.1" else orig_forbidden(ip_str)
+
+    with patch.object(sb_mod, "_is_forbidden_ip", side_effect=_allow_loopback_for_mock):
+        async with browser_session(headless=True) as (_ctx, page):
+            frame = await editor.open_editor(page)
+            await editor.set_title(frame, "배너 테스트 제목")
+            await editor.focus_body_start(frame)
+            await editor.write_paragraphs(frame, [["본 포스팅은 체험단 협찬으로 작성되었습니다."]], align="center")
+            await editor.prepare_block_slot(frame)
+            res_up = await editor.insert_banner(
+                frame,
+                mode="upload_and_link",
+                image_path=media_dir / "a.jpg",
+                link_url=f"http://127.0.0.1:{port}/sponsor-up",
+            )
+            await editor.ensure_text_after(frame, "upload_and_link banner")
+            check(
+                "mock 에디터 upload_and_link 배너 삽입(링크 아이콘·URL 저장)",
+                res_up["method"] == "upload_and_link" and res_up["link_attached"] is True,
+                str(res_up),
+            )
+
+            await editor.move_to_end(frame)
+            await editor.prepare_block_slot(frame)
+            res_cp = await editor.insert_banner(
+                frame,
+                mode="clipboard_paste",
+                image_url=f"http://127.0.0.1:{port}/uploaded.svg",
+                link_url=f"http://127.0.0.1:{port}/sponsor-cp",
+                alt_text="포블로그 협찬 배너",
+            )
+            await editor.ensure_text_after(frame, "clipboard_paste banner")
+            snap_bn = await frame.evaluate("window.snapshot()")
+            bn_imgs = [x for x in snap_bn if "img" in x]
+            check(
+                "mock 에디터 clipboard_paste 배너 삽입(외부 src·링크 유지·sponsored 뒤 배치)",
+                res_cp["method"] == "clipboard_paste"
+                and res_cp["external_src_preserved"] is True
+                and len(bn_imgs) == 2
+                and bn_imgs[0]["link"] == f"http://127.0.0.1:{port}/sponsor-up"
+                and bn_imgs[1]["link"] == f"http://127.0.0.1:{port}/sponsor-cp"
+                and f"http://127.0.0.1:{port}/uploaded.svg" in bn_imgs[1]["src"],
+                str(bn_imgs),
+            )
+
+            # 붙여넣기 실패 시 자동 폴백·이중 배너 없이 EditorError 발생
+            await frame.evaluate("window.__pasteIgnore = true")
+            before_cnt = await frame.locator(S.IMAGE_COMPONENT).count()
+            await editor.move_to_end(frame)
+            await editor.prepare_block_slot(frame)
+            try:
+                await editor.insert_banner(
+                    frame,
+                    mode="clipboard_paste",
+                    image_url=f"http://127.0.0.1:{port}/uploaded.svg",
+                    link_url=f"http://127.0.0.1:{port}/sponsor-fail",
+                    timeout_s=2,
+                )
+                check("clipboard_paste 실패 시 자동 폴백 없이 즉시 EditorError", False, "예외 없음")
+            except editor.EditorError:
+                after_cnt = await frame.locator(S.IMAGE_COMPONENT).count()
+                check("clipboard_paste 실패 시 자동 폴백 없이 즉시 EditorError(이중 배너 0)", after_cnt == before_cnt, f"{before_cnt}->{after_cnt}")
+
     return 0 if all(ok for _, ok, _ in results) else 1
 
 

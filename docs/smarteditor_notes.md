@@ -34,8 +34,12 @@
 - 입력을 너무 빠르게 넣으면 에디터가 잠깐 바쁜 순간(굵게 전환 직후 등)에 들어온 줄과 Enter를 통째로 버린다(24줄 중 1~15줄 손실). `write_paragraphs()`가 줄마다 `LINE_PACE_S`(0.12초), 굵게 전환마다 `BOLD_SETTLE_S`(0.15초) 쉰다. 이 간격을 줄이지 않는다.
 - 굵게는 `Cmd/Ctrl+B`로 켜고 끈다. 툴바 굵게 버튼의 `se-is-selected`는 줄을 바꾼 직후 이전 상태로 남아 있으므로 상태 판단에 쓰지 않는다.
 
-## 링크·장소·저장·태그
+## 링크·배너·장소·저장·태그
 - 링크 카드: 툴바 '링크'(`data-name='oglink'`)는 눌러도 입력 창이 뜨지 않는다. 본문의 빈 줄에 주소를 입력하고 Enter를 누르면 에디터가 미리보기 카드(`se-oglink`)를 만들고 카드 아래 빈 문단으로 커서를 옮긴다(`insert_link()`). 주소 줄은 카드 위에 링크로 남는다. 붙여넣기 이벤트를 흉내 내면 무시된다.
+- 협찬 배너(`insert_banner()`, 2026-12-05 실제 SmartEditor ONE에서 확인):
+  - **클립보드 붙여넣기(`clipboard_paste`)**: `blog.naver.com` 오리진에서 `navigator.clipboard.write([new ClipboardItem({'text/html': ..., 'text/plain': ...})])`로 서버가 재조립·이스케이프한 `<a href="..."><img src="..."></a>`를 기록하고 실제 `Meta+v`(비macOS `Control+v`)를 누르면 `.se-component.se-image`가 생성된다. 이 방식은 **원본 외부 `img src`를 네이버 CDN으로 재업로드하지 않고 그대로 핫링크 유지**하며(체험단 자동 검수 트래킹 이미지 호환; 반대로 원본 CDN에서 이미지를 삭제하면 깨질 수 있음), 내부 이미지 링크(`input.se-custom-layer-link-input`)와 `.se-image-link-icon`도 자동 보존되고 블로그 **`대표` 사진 배지를 뺏지 않는다.** 합성 `ClipboardEvent('paste')`는 무시된다.
+  - **이미지 업로드 + 툴바 링크(`upload_and_link`)**: 로컬 파일(`path`) 또는 `HEADLESS=true` 모드에서 사용. `insert_image()`로 올린 뒤 이미지를 클릭하면 나타나는 속성 툴바의 링크 버튼(`button[data-name='image-link']`, 클래스 `se-link-toolbar-button`) → URL 입력칸(`input.se-custom-layer-link-input`) → 적용 버튼(`button.se-custom-layer-link-apply-button`) 순서로 링크를 부착하고 `.se-image-link-icon` 표시로 확인한다. (이미지는 `blogfiles.pstatic.net`에 업로드되므로 외부 트래킹 `img src`는 유지되지 않는다.)
+  - 실행 전 조건에 따라 두 경로 중 하나만 결정적으로 1회 실행하며, 붙여넣기 실패 시 자동 업로드 전환·자동 재시도를 하지 않는다(이중 배너 방지).
 - 장소 팝업: Enter로는 검색되지 않고 '검색' 버튼을 누른다. '추가'는 결과 항목에 마우스를 올려야 보인다. '추가' 적용(`se-is-attached`) 후 '확인'을 누른다. Esc로 닫히지 않는다('팝업 닫기'). 화면 밖의 '글감 검색' 입력칸과 '추가' 버튼이 많으므로 반드시 팝업 안에서만 찾는다.
 - 장소 '검색' 클릭이 가끔 무시된다(결과 영역에 '검색 전' 안내문이 그대로 남음). `_search_place()`는 '검색 전' 상태면 다시 입력하고 다시 검색하며, '검색 전'이 사라졌는데 결과가 없을 때만 0건으로 본다. 0건이면 `insert_place()`가 상호명만(마지막 단어 제외)으로 다시 검색하고 주소로 지점을 고른다.
 - 장소 첫 첨부는 지도 이미지 생성 요청(`staticmap`)이 실패해 '확인'이 먹지 않는 경우가 많다. `insert_place()`가 최대 3번 다시 시도한다. 숨김 창(`HEADLESS=true`)에서는 지도 이미지를 못 만들어 첨부가 실패한다.

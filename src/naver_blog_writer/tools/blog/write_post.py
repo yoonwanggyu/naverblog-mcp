@@ -15,7 +15,7 @@ from mcp.server.fastmcp import Context
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from naver_blog_writer.core.analysis import blog_reader, place_reviews
+from naver_blog_writer.core.analysis import blog_reader, place_reviews, sponsor_banner
 from naver_blog_writer.core.editor import archive, draft_jobs, editor, history
 from naver_blog_writer.core.editor.browser import NotLoggedInError, browser_session
 from naver_blog_writer.core.writing import draft_review, formatting, gemini_writer, writing_packet
@@ -33,7 +33,7 @@ ANNOTATIONS = ToolAnnotations(
     openWorldHint=True,
 )
 
-NON_TEXT = {"subtitle", "quote", "divider", "image", "gallery", "video", "place"}
+NON_TEXT = {"subtitle", "quote", "divider", "image", "gallery", "video", "place", "banner"}
 CLOSING_STYLES = ("quotation_bubble", "quotation_postit", "quotation_corner")
 TEXTLIKE = {"text", "fill"}
 _OWN_POST = re.compile(r"https?://(?:m\.)?blog\.naver\.com/(?:([A-Za-z0-9_-]+)/(\d+)|PostView\.naver\?[^ ]*?blogId=([A-Za-z0-9_-]+)[^ ]*?logNo=(\d+))")
@@ -53,11 +53,12 @@ class CriticalEdit(BaseModel):
 class Block(BaseModel):
     """본문 블록. 위에서부터 순서대로 에디터에 들어갑니다."""
 
-    type: Literal["text", "fill", "subtitle", "quote", "divider", "image", "gallery", "video", "place", "link"] = Field(
+    type: Literal["text", "fill", "subtitle", "quote", "divider", "image", "gallery", "video", "place", "link", "banner"] = Field(
         description="text: 글(한 줄 한 호흡, \\n으로 줄 나눔, 빈 줄로 묶음 구분), fill: 주관 평가 자리(직접 입력 문구 + 추천 문구), "
                     "subtitle: 소제목(인용구), quote: 마무리 상자(말풍선, 포스트잇, 프레임 인용구, 여러 줄), "
                     "divider: 구분선, image: 사진 한 장, gallery: 사진 여러 장을 한 블록에(layout: strip 나란히 2~3장, slide 슬라이드 4장 이상), "
-                    "video: 동영상(폴더의 영상 파일 업로드), place: 장소 지도, link: 내 블로그 다른 글의 링크 카드(사용자가 요청할 때만)"
+                    "video: 동영상(폴더의 영상 파일 업로드), place: 장소 지도, link: 내 블로그 다른 글의 링크 카드(사용자가 요청할 때만), "
+                    "banner: 협찬 체험단 배너(fetch_sponsor_banner의 banner_ref 또는 로컬 이미지 path + 선택 link_url; sponsored 직후 blocks[0] 또는 마무리 상자 뒤)"
     )
     text: str | None = Field(default=None, description="text, subtitle, quote의 내용. 줄 안의 **글자**는 굵게 들어갑니다. quote는 \\n으로 2~4줄")
     topic: str | None = Field(default=None, description="fill: 사용자가 채울 내용(예: '가지튀김 맛', '총평'). 보고용")
@@ -75,6 +76,9 @@ class Block(BaseModel):
     address: str | None = Field(default=None, description="place의 주소. find_place 결과의 place_block.address (같은 이름 지점 구분용)")
     place_id: str | None = Field(default=None, description="place의 네이버 장소 ID. find_place 결과의 place_block.place_id (같은 장소 리뷰 확인용)")
     url: str | None = Field(default=None, description="link의 주소. my_post_links 결과의 url(내 블로그 글만)")
+    banner_ref: str | None = Field(default=None, description="banner: fetch_sponsor_banner가 반환한 banner_ref(권장)")
+    link_url: str | None = Field(default=None, description="banner(path 지정 시 선택): 배너 클릭 시 이동할 외부 http/https URL")
+    alt_text: str | None = Field(default=None, description="banner(선택): 배너 대체 문구")
 
     @model_validator(mode="after")
     def _check(self) -> Block:
@@ -84,6 +88,14 @@ class Block(BaseModel):
             raise ValueError("fill 블록의 추천 문구는 4개까지입니다.")
         if self.type in ("image", "video") and not self.path:
             raise ValueError(f"{self.type} 블록에는 path가 필요합니다.")
+        if self.type == "banner":
+            has_ref = bool(self.banner_ref and self.banner_ref.strip())
+            has_path = bool(self.path and self.path.strip())
+            if has_ref == has_path:
+                raise ValueError("banner 블록에는 banner_ref 또는 path 중 정확히 하나만 지정하세요.")
+            if self.link_url and self.link_url.strip():
+                if not self.link_url.strip().lower().startswith(("http://", "https://")):
+                    raise ValueError("banner 블록의 link_url은 http/https 주소만 허용합니다.")
         if self.type == "gallery":
             if not self.layout:
                 raise ValueError("gallery 블록에는 layout(strip 또는 slide)이 필요합니다. 같은 곳 사진 2~3장은 strip, 4장 이상은 slide입니다.")
@@ -253,6 +265,55 @@ def _media_inputs(blocks: list[Block]) -> tuple[dict[int, Path], dict[int, Path]
     return uploads, videos, galleries
 
 
+async def _resolve_banners(blocks: list[Block]) -> dict[int, dict]:
+    """banner 블록을 결정적 단일 실행 계획(clipboard_paste 또는 upload_and_link)으로 해석·검증합니다."""
+    out: dict[int, dict] = {}
+    for i, b in enumerate(blocks):
+        if b.type != "banner":
+            continue
+        if b.banner_ref:
+            rec = await asyncio.to_thread(sponsor_banner.load_banner_ref_sync, b.banner_ref)
+            image_url = await sponsor_banner.validate_external_url_async(rec.get("image_url") or "")
+            raw_link = (b.link_url or rec.get("link_url") or "").strip()
+            link_url = await sponsor_banner.validate_external_url_async(raw_link) if raw_link else None
+            entry: dict = {
+                "mode": "clipboard_paste",
+                "banner_ref": b.banner_ref,
+                "image_url": image_url,
+                "link_url": link_url,
+                "alt_text": (b.alt_text or rec.get("alt_text") or "").strip(),
+                "image_path": None,
+            }
+            if config.HEADLESS:
+                cached_path = rec.get("cached_image_path")
+                if not cached_path:
+                    raise ValueError(f"HEADLESS 모드에서 banner_ref({b.banner_ref})를 업로드할 백업 이미지가 없습니다.")
+                # 서버 내부 sponsor_banners 캐시 소속 확인 + media.check_allowed(CACHE_DIR 허용) 이중 검증
+                src = await asyncio.to_thread(sponsor_banner.resolve_cached_banner_image_sync, cached_path)
+                await asyncio.to_thread(media.check_allowed, src)
+                if src.suffix.lower() not in media.IMAGE_EXT:
+                    raise ValueError(f"지원하지 않는 배너 이미지 형식입니다: {src}")
+                entry["mode"] = "upload_and_link"
+                entry["image_path"] = await asyncio.to_thread(media.prepare_for_upload, src)
+            out[i] = entry
+        else:
+            src = await asyncio.to_thread(media.check_allowed, b.path or "")
+            if src.suffix.lower() not in media.IMAGE_EXT:
+                raise ValueError(f"banner 블록의 path에는 이미지 파일만 넣습니다: {src}")
+            prepared = await asyncio.to_thread(media.prepare_for_upload, src)
+            raw_link = (b.link_url or "").strip()
+            link_url = await sponsor_banner.validate_external_url_async(raw_link) if raw_link else None
+            out[i] = {
+                "mode": "upload_and_link",
+                "banner_ref": None,
+                "image_url": None,
+                "link_url": link_url,
+                "alt_text": (b.alt_text or "").strip(),
+                "image_path": prepared,
+            }
+    return out
+
+
 async def write_post(
     title: str,
     blocks: list[Block],
@@ -292,8 +353,9 @@ async def write_post(
       가독성 있게 정합니다(스타일 가이드 4-6절). dry_run의 layout_preview로 모바일 화면 순서를 확인하고 고친 뒤 저장합니다.
     - video는 폴더의 영상 파일을 그대로 올립니다(위치 정보 제거). 폴더에 영상이 여러 개면 사용자에게 고르게 한 뒤
       고른 영상만 user_selected=true로 넣습니다. 영상 업로드는 크기에 따라 시간이 걸립니다.
-    - sponsored: 협찬이면 명확한 대가성 표기 문구를 넣습니다(본문 맨 첫 블록으로 통째로 입력). 제목에는 '[협찬]'을 붙이지 않고,
-      '내돈내산'은 쓸 수 없습니다(누락된 협찬 표기·'내돈내산' 제목은 저장 거부).
+    - sponsored: 협찬이면 명확한 대가성 표기 문구를 넣습니다(본문 맨 첫 블록으로 항상 최우선 입력). 제목에는 '[협찬]'을 붙이지 않고,
+      '내돈내산'은 쓸 수 없습니다(누락된 협찬 표기·'내돈내산' 제목은 저장 거부). banner 블록은 sponsored 텍스트 표기를 대체하지 않으며,
+      상단 배너는 blocks[0](sponsored 직후), 하단 배너는 마무리 상자(quote) 뒤에 둡니다.
     - tags: 최소 10개~최대 30개(네이버 한도). 식당명·위치·커플데이트·핵심 메뉴 등 검색 노출에 유리한 태그를 본문 끝에 #태그로 넣습니다.
     - main_keyword, hook_pattern(도입 유형): 최근 글과 겹치는지 비교하는 데 쓰고, 기록에도 남깁니다. 항상 채웁니다.
     - dry_run=true: 브라우저 없이 정리 결과와 경고(lint, 겹침)만 돌려줍니다. 먼저 한 번 호출하세요.
@@ -318,8 +380,10 @@ async def write_post(
     writer, base = _require_writer(packet_id)
     packet_obj = writing_packet.get(packet_id) if packet_id else None
     packet_is_sponsored = bool(packet_obj and packet_obj.is_sponsored)
-    if (packet_is_sponsored or formatting.SPONSOR_PREFIX.match(title)) and not (sponsored and sponsored.strip()):
-        raise ValueError("협찬 글은 본문 첫 블록 협찬 표기(sponsored)가 필수입니다.")
+    has_banner = any(b.type == "banner" for b in blocks)
+    effective_is_sponsored = packet_is_sponsored or has_banner
+    if (effective_is_sponsored or formatting.SPONSOR_PREFIX.match(title)) and not (sponsored and sponsored.strip()):
+        raise ValueError("협찬 글은 본문 첫 블록 협찬 표기(sponsored)가 필수입니다(banner 블록으로 대체할 수 없습니다).")
     place_notes = _require_place_reviews(blocks)
     draft_check = None
     if base is not None:   # Gemini 원고 대비 Claude 수정 범위와 남은 치명 항목
@@ -330,7 +394,7 @@ async def write_post(
         draft_check = {
             "edit_report": draft_review.edit_report(base["title"], base["blocks"], title, dumped_blocks, edits),
             "critical": await asyncio.to_thread(
-                draft_review.critical_issues, title, dumped_blocks, names, sponsored=sponsored, is_sponsored=packet_is_sponsored
+                draft_review.critical_issues, title, dumped_blocks, names, sponsored=sponsored, is_sponsored=effective_is_sponsored
             ),
         }
 
@@ -361,10 +425,12 @@ async def write_post(
     if meta:
         raise ValueError(f"본문에 독자에게 필요 없는 줄이 {len(meta)}개 있습니다(사진·배치 설명이나 작업 과정): {meta[:5]}. "
                          "이 줄들을 지우고 다시 저장하세요. 사진만으로 충분한 자리는 글을 쓰지 않습니다.")
-    if formatting.sponsor_self_paid_title(title, sponsored, is_sponsored=packet_is_sponsored):
+    if formatting.sponsor_self_paid_title(title, sponsored, is_sponsored=effective_is_sponsored):
         raise ValueError("협찬 글 제목에 '내돈내산'을 쓸 수 없습니다(법적 표기 위반). 협찬 표기는 본문 첫 블록(sponsored)에 둡니다.")
     if formatting.tags_over_limit(tags):
         raise ValueError(f"네이버 블로그 태그는 최대 {formatting.TAG_MAX}개까지입니다(현재 {len(tags or [])}개). 10~30개 사이로 맞춰 주세요.")
+    # 만료·잘못된 banner_ref나 비허용 link_url은 백그라운드 접수 전에 즉시 거부합니다.
+    await _resolve_banners(blocks)
     used = history.drafts_today()
     if used >= config.DAILY_DRAFT_LIMIT:
         raise RuntimeError(f"오늘 임시저장 {used}건으로 하루 한도({config.DAILY_DRAFT_LIMIT}건)에 도달했습니다.")
@@ -390,6 +456,7 @@ async def _process(title: str, blocks: list[Block], tags: list[str] | None, main
     if job:
         job.progress(0, total, "미디어 준비")
     uploads, videos, galleries = await asyncio.to_thread(_media_inputs, blocks)
+    banners = await _resolve_banners(blocks)
     # 그룹사진은 첫 사진의 자리로 순서를 봅니다(묶음 안은 파일 번호순).
     media_in_order = [(uploads.get(i) or videos.get(i) or galleries[i][0]) for i in sorted(set(uploads) | set(videos) | set(galleries))]
     order_warnings = await asyncio.to_thread(_photo_order_warnings, media_in_order) + _group_order_warnings(galleries)
@@ -434,7 +501,10 @@ async def _process(title: str, blocks: list[Block], tags: list[str] | None, main
              **({"files": [str(f) for f in galleries[i]], "layout": b.layout} if b.type == "gallery" else {}),
              **({"file": str(videos[i]), "video_title": (b.video_title or title)[:40]} if b.type == "video" else {}),
              **({"query": b.query, "address": b.address} if b.type == "place" else {}),
-             **({"url": b.url} if b.type == "link" else {})}
+             **({"url": b.url} if b.type == "link" else {}),
+             **({"banner_ref": banners[i]["banner_ref"], "mode": banners[i]["mode"], "link_url": banners[i]["link_url"],
+                 "alt_text": banners[i]["alt_text"],
+                 **({"file": str(banners[i]["image_path"])} if banners[i]["image_path"] else {})} if b.type == "banner" else {})}
             for i, b in enumerate(blocks)
         ],
         "tags": tags or [],
@@ -539,9 +609,24 @@ async def _process(title: str, blocks: list[Block], tags: list[str] | None, main
                     else:
                         notes.append(f"링크 '{b.url}': 미리보기 카드가 만들어지지 않아 주소 줄(누를 수 있는 링크)만 남았습니다.")
                         b = Block(type="text", text=b.url or "")
+                elif b.type == "banner":
+                    bn = banners[idx]
+                    bn_res = await editor.insert_banner(
+                        frame,
+                        mode=bn["mode"],
+                        image_url=bn["image_url"],
+                        link_url=bn["link_url"],
+                        alt_text=bn["alt_text"],
+                        image_path=bn["image_path"],
+                    )
+                    counts["image"] += 1
+                    if bn_res["method"] == "clipboard_paste":
+                        notes.append("협찬 배너를 붙여넣기 방식으로 입력해 클립보드에 배너 HTML이 남아 있을 수 있습니다.")
+                    elif bn["banner_ref"]:
+                        notes.append("협찬 배너를 업로드+링크 방식으로 입력했습니다(HEADLESS 모드). 외부 트래킹 이미지 URL 검수가 필요한 경우 발행 전 확인해 주세요.")
                 if b.type in NON_TEXT:
                     await editor.ensure_text_after(frame, f"{idx + 1}번 블록({b.type})")
-                prev = "text" if b.type in TEXTLIKE else "subtitle" if b.type == "quote" else "image" if b.type == "gallery" else b.type
+                prev = "text" if b.type in TEXTLIKE else "subtitle" if b.type == "quote" else "image" if b.type in ("gallery", "banner") else b.type
                 layout.append(prev)
                 await editor.dismiss_popups(frame)
             if tags:

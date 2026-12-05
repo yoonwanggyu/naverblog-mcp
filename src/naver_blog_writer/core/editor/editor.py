@@ -17,7 +17,8 @@ import sys
 import time
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlparse
 
 from playwright.async_api import Frame, Locator, Page
 from playwright.async_api import TimeoutError as PWTimeout
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 
 # 줄 끝으로 커서 이동. macOS 크롬에서 End 키는 화면 스크롤만 하므로 Cmd+→를 씁니다.
 LINE_END_KEY = "Meta+ArrowRight" if sys.platform == "darwin" else "End"
+PASTE_KEY = "Meta+v" if sys.platform == "darwin" else "Control+v"
 BLOCKLIST_SEL = ", ".join(S.PUBLISH_BLOCKLIST)
 
 
@@ -636,6 +638,144 @@ async def insert_image(frame: Frame, path: Path, caption: str | None = None, tim
         await safe_click(cap)
         await type_text(page, caption)
     return image
+
+
+async def _attach_image_link(frame: Frame, image: Locator, link_url: str) -> None:
+    """선택된 사진 컴포넌트에 이미지 링크(URL)를 부착하고 링크 아이콘 표시까지 확인합니다."""
+    await safe_click(image.locator("img").first)
+    await asyncio.sleep(0.35)
+    link_btn = await first_visible(frame, S.IMAGE_LINK_BUTTON, timeout_ms=4000)
+    if not link_btn:
+        raise EditorError("이미지 속성 툴바의 '링크' 버튼(image-link)을 찾지 못했습니다.")
+    await safe_click(link_btn)
+    url_input = await first_visible(frame, S.IMAGE_LINK_INPUT, timeout_ms=3000)
+    if not url_input:
+        raise EditorError("이미지 링크 URL 입력칸을 찾지 못했습니다.")
+    await safe_click(url_input)
+    await url_input.fill(link_url)
+    await asyncio.sleep(0.2)
+    apply_btn = await first_visible(frame, S.IMAGE_LINK_APPLY, timeout_ms=3000)
+    if not apply_btn:
+        raise EditorError("이미지 링크 적용 버튼을 찾지 못했습니다.")
+    await safe_click(apply_btn)
+    icon_sel = ", ".join(S.IMAGE_LINK_ICON)
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline:
+        if await image.locator(icon_sel).count() > 0:
+            return
+        await asyncio.sleep(0.25)
+    raise EditorError("배너 이미지에 링크 아이콘(.se-image-link-icon)이 적용되지 않았습니다.")
+
+
+async def insert_banner(
+    frame: Frame,
+    *,
+    mode: Literal["clipboard_paste", "upload_and_link"],
+    image_url: str | None = None,
+    link_url: str | None = None,
+    alt_text: str | None = None,
+    image_path: Path | None = None,
+    timeout_s: float = 30,
+) -> dict[str, Any]:
+    """협찬 배너(이미지 + 선택적 클릭 링크)를 결정적 단일 경로로 1회 입력합니다(자동 폴백·재시도 없음).
+
+    - clipboard_paste: 검증·이스케이프된 <a><img></a> HTML을 클립보드에 기록하고 실제 붙여넣기(Meta/Ctrl+V)로 입력.
+      원본 외부 img src와 링크를 유지하며 대표 사진 배지를 뺏지 않습니다(2026-12-05 실제 SmartEditor ONE에서 확인).
+    - upload_and_link: 로컬 이미지(또는 백업 이미지)를 insert_image로 올린 뒤 이미지 툴바 링크 버튼으로 link_url을 부착.
+    """
+    if mode == "upload_and_link":
+        if image_path is None:
+            raise EditorError("upload_and_link 모드에는 로컬 이미지 파일(image_path)이 필요합니다.")
+        comp = await insert_image(frame, image_path, caption=None, timeout_s=timeout_s)
+        if link_url:
+            await _attach_image_link(frame, comp, link_url)
+        return {"method": "upload_and_link", "external_src_preserved": False, "link_attached": bool(link_url)}
+
+    if mode != "clipboard_paste":
+        raise EditorError(f"알 수 없는 배너 입력 모드입니다: {mode}")
+    if not image_url:
+        raise EditorError("clipboard_paste 모드에는 image_url이 필요합니다.")
+
+    from naver_blog_writer.core.analysis.sponsor_banner import build_banner_html
+
+    banner_html = build_banner_html(image_url, link_url=link_url, alt_text=alt_text or "")
+    page = frame.page
+    parsed = urlparse(page.url)
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        try:
+            await page.context.grant_permissions(
+                ["clipboard-read", "clipboard-write"],
+                origin=f"{parsed.scheme}://{parsed.netloc}",
+            )
+        except Exception:
+            pass
+    try:
+        await page.bring_to_front()
+    except Exception:
+        pass
+
+    plain = (alt_text or "협찬 배너").strip() or "협찬 배너"
+    try:
+        await page.evaluate(
+            """async ({html, plain}) => {
+                const item = new ClipboardItem({
+                    'text/html': new Blob([html], { type: 'text/html' }),
+                    'text/plain': new Blob([plain], { type: 'text/plain' }),
+                });
+                await navigator.clipboard.write([item]);
+            }""",
+            {"html": banner_html, "plain": plain},
+        )
+    except Exception as e:
+        raise EditorError(
+            f"협찬 배너 HTML을 클립보드에 기록하지 못했습니다({e}). 자동 재시도하지 않습니다. "
+            "백업 이미지(cached_image_path)를 path로 지정해 업로드할지 사용자에게 확인하세요."
+        ) from None
+
+    before = await frame.locator(S.IMAGE_COMPONENT).count()
+    await asyncio.sleep(0.15)
+    await page.keyboard.press(PASTE_KEY)
+    try:
+        comp = await _wait_count_increase(frame, S.IMAGE_COMPONENT, before, min(timeout_s, 10.0), "협찬 배너")
+    except EditorError:
+        raise EditorError(
+            "협찬 배너 붙여넣기(Meta/Ctrl+V)가 에디터에 반영되지 않았습니다. 자동 재시도하지 않습니다. "
+            "백업 이미지(cached_image_path)를 path로 지정해 업로드할지 사용자에게 확인하세요."
+        ) from None
+
+    # 외부 이미지 로드 완료(naturalWidth > 0) 확인
+    deadline = time.monotonic() + min(timeout_s, 12.0)
+    loaded_src = ""
+    while time.monotonic() < deadline:
+        info = await comp.evaluate(
+            """el => {
+                const img = el.querySelector('img');
+                return img ? {complete: !!img.complete, w: img.naturalWidth || 0, src: img.src || ''} : null;
+            }"""
+        )
+        if info and info["complete"] and info["w"] > 0:
+            loaded_src = info["src"]
+            break
+        await asyncio.sleep(0.3)
+    if not loaded_src:
+        raise EditorError(
+            "협찬 배너 외부 이미지가 에디터에서 로드되지 않았습니다(naturalWidth=0). 자동 재시도하지 않습니다. "
+            "백업 이미지(cached_image_path)를 path로 지정해 업로드할지 사용자에게 확인하세요."
+        )
+
+    if link_url:
+        icon_sel = ", ".join(S.IMAGE_LINK_ICON)
+        if await comp.locator(icon_sel).count() == 0:
+            await _attach_image_link(frame, comp, link_url)
+
+    external_preserved = bool(loaded_src) and not loaded_src.startswith(
+        ("https://blogfiles.pstatic.net/", "https://postfiles.pstatic.net/")
+    )
+    return {
+        "method": "clipboard_paste",
+        "external_src_preserved": external_preserved,
+        "link_attached": bool(link_url),
+    }
 
 
 # 대상 사진 폭에서 놓아 볼 자리. 오른쪽 표시(se-drop-indicator-right)는 가장자리 쪽 어디서나 뜨지만, 2장 줄의 마지막 사진은

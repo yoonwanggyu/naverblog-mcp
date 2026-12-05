@@ -40,7 +40,7 @@ INSTRUCTIONS = f"""네이버 블로그 초안 작성 도구입니다. 결과물�
 4) 장소 글이면 find_place(query=장소명, folder=폴더 경로)로 위치를 찾고, place_block을 place 블록으로 씁니다. confident=false면 사용자에게 확인합니다.
 5) 장소가 정해지면 장소마다 반드시 place_reviews(place_id=find_place의 place_id)로 같은 장소의 최신 블로그 리뷰 10편을 분석합니다.
    읽지 않은 장소가 있으면 write_post가 저장을 거부합니다. place 블록에는 place_block을 그대로(place_id 포함) 씁니다.
-   협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고합니다. 협찬 글 제목에는 '[협찬]'을 붙이지 않고(사용자 직접 요청 시 예외), 본문 첫 블록(sponsored)에 명확한 협찬 표기를 반드시 둡니다('내돈내산' 금지).
+   협찬 글일 때만 place_reviews 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고합니다. 사용자가 체험단 캠페인 URL을 함께 준 경우에는 fetch_sponsor_banner(url=캠페인 URL, guide_ref=writing_ref)로 배너(banner_ref)와 캠페인 가이드라인을 수집합니다(READ_OTHER_BLOGS=false여도 동작, needs_login이면 open_login_window(url=...)로 사용자가 직접 로그인한 뒤 재호출). 협찬 글 제목에는 '[협찬]'을 붙이지 않고(사용자 직접 요청 시 예외), 본문 첫 블록(sponsored)에 명확한 협찬 표기를 반드시 둡니다('내돈내산' 금지). 배너(banner 블록)는 sponsored 텍스트 표기를 대체하지 않으며, 상단 배너는 blocks[0](sponsored 직후), 하단 배너는 마무리 상자(quote) 뒤에 배치합니다.
 6) {COPY_RULES}
    웹 리서치 기준 확인(사람 글쓰기 · 네이버 AI 브리핑 인용):
      a) load_research(query="사람 글쓰기", guide_ref=writing_ref)로 최신 'AI 글 특징 제외·사람 글쓰기 특징' 노트를 불러옵니다. 없거나 stale=true(30일 초과, notes.STALE_DAYS 기준)면 웹 검색으로 최신 AI 티 배제·사람 문체 특징을 조사해 save_research("사람 글쓰기", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결합니다.

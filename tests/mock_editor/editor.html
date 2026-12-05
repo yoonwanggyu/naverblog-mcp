@@ -43,6 +43,13 @@
   <input type="file" id="video-file" accept="video/*" style="display:none">
   <input type="file" id="hidden-file" accept="image/*" multiple style="display:none">
 </div>
+<div class="se-property-toolbar" id="imgToolbar" style="display:none;padding:4px;border:1px solid #999;background:#fafafa">
+  <button class="se-link-toolbar-button" data-name="image-link" onclick="toggleImageLinkLayer()">링크</button>
+  <span id="imgLinkLayer" style="display:none">
+    <input type="url" class="se-custom-layer-link-input" id="imgLinkInput" placeholder="URL을 입력하세요.">
+    <button class="se-custom-layer-link-apply-button" onclick="applyImageLink()">링크 입력</button>
+  </span>
+</div>
 <div class="se-components-wrap" id="wrap">
   <div class="se-component se-documentTitle"><p class="se-text-paragraph" contenteditable="true"></p></div>
   <div class="se-component se-text"><p class="se-text-paragraph" contenteditable="true"></p></div>
@@ -294,9 +301,11 @@ function addImage(f) {
 // 합쳐진 줄은 옮긴 사진 블록의 id를 이어받음. 모두 실제 에디터에서 확인한 동작(2026-11-26)
 let selected = null, drag = null;
 document.addEventListener('mousedown', e => {
+  if (e.target.closest && e.target.closest('#imgToolbar')) return;
   const comp = e.target.closest && e.target.closest('.se-component');
-  if (!comp || !comp.classList.contains('se-image')) { selected = null; return; }
+  if (!comp || !comp.classList.contains('se-image')) { selected = null; document.getElementById('imgToolbar').style.display = 'none'; return; }
   if (e.target.tagName !== 'IMG') return;            // 설명칸 등 사진 밖을 누르면 끌기 아님
+  document.getElementById('imgToolbar').style.display = 'block';
   if (comp === selected) return;                      // 선택된 사진은 끌기가 시작되지 않음
   drag = {src: comp, x: e.clientX, y: e.clientY, moved: false, target: null, ok: false};
   e.preventDefault();
@@ -323,7 +332,7 @@ document.addEventListener('mouseup', () => {
   const d = drag; drag = null;
   document.querySelectorAll('.se-drop-indicator-right').forEach(m => m.remove());
   d.src.classList.remove('se-component-drag-source');
-  if (!d.moved) { selected = d.src; return; }
+  if (!d.moved) { selected = d.src; document.getElementById('imgToolbar').style.display = 'block'; return; }
   if (!d.target || !d.ok) return;
   const moving = d.src.querySelector('img');
   if (d.target.classList.contains('se-image')) {
@@ -366,6 +375,45 @@ function submitVideo() {
   document.getElementById('videoLayer').style.display = 'none';
 }
 
+// 이미지 링크 툴바 및 배너 HTML 붙여넣기 재현 (2026-12-05 실제 SmartEditor ONE 동작 반영)
+function toggleImageLinkLayer() {
+  const l = document.getElementById('imgLinkLayer');
+  const open = l.style.display !== 'inline-block';
+  l.style.display = open ? 'inline-block' : 'none';
+  if (open && selected) document.getElementById('imgLinkInput').value = selected.dataset.linkUrl || '';
+}
+function applyImageLink() {
+  if (!selected) return;
+  const val = document.getElementById('imgLinkInput').value.trim();
+  if (!val) return;
+  selected.dataset.linkUrl = val;
+  if (!selected.querySelector('.se-image-link-icon')) {
+    const ic = document.createElement('span');
+    ic.className = 'se-image-link-icon';
+    ic.innerHTML = '<span class="se-blind">링크</span>';
+    selected.querySelector('.se-section').appendChild(ic);
+  }
+  document.getElementById('imgLinkLayer').style.display = 'none';
+}
+document.addEventListener('paste', e => {
+  if (window.__pasteIgnore) return;
+  const html = e.clipboardData && e.clipboardData.getData('text/html');
+  if (!html || !/<img\b/i.test(html)) return;
+  e.preventDefault();
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const imgEl = doc.querySelector('img');
+  if (!imgEl) return;
+  const src = imgEl.getAttribute('src') || '';
+  const aEl = imgEl.closest('a[href]');
+  const href = aEl ? (aEl.getAttribute('href') || '') : '';
+  const linkIcon = href ? '<span class="se-image-link-icon"><span class="se-blind">링크</span></span>' : '';
+  const comp = block('se-image', '<img class="se-image-resource" src="' + src.replace(/"/g, '&quot;') + '">' + linkIcon
+                     + '<div class="se-caption"><p class="se-text-paragraph" contenteditable="true"></p></div>');
+  imageArrow(comp);
+  comp.dataset.file = 'pasted-banner';
+  if (href) comp.dataset.linkUrl = href;
+});
+
 // 저장: 정상이면 잠시 뒤 알림과 저장 글 수 증가. __noSave면 아무 반응 없음(저장 실패 재현)
 function doSave() {
   if (window.__noSave) return;
@@ -381,7 +429,7 @@ function snapshot() {
     c.classList.contains('se-oglink') ? {cls: 'se-oglink', text: c.innerText.trim()}
     : c.classList.contains('se-video') ? {cls: 'se-video', video: c.dataset.file, text: c.innerText.trim()}
     : (c.classList.contains('se-imageGroup') || c.classList.contains('se-imageStrip')) ? {cls: c.className.replace('se-component ', ''), imgs: c.dataset.files.split('|')}
-    : c.classList.contains('se-image') ? {img: c.dataset.file, src: c.querySelector('img').getAttribute('src'), caption: c.querySelector('.se-caption').innerText.trim()}
+    : c.classList.contains('se-image') ? {img: c.dataset.file, src: c.querySelector('img').getAttribute('src'), link: c.dataset.linkUrl || '', caption: c.querySelector('.se-caption').innerText.trim()}
     : c.classList.contains('se-quotation') ? {cls: c.className.replace('se-component ', ''), text: [...c.querySelectorAll('.se-quote p')].map(p => p.innerText).join('\n')}
     : {cls: c.className.replace('se-component ', ''), text: c.innerText.trim(),
        paras: [...c.querySelectorAll('.se-text-paragraph')].map(p => ({align: (p.className.match(/align-(\w+)/) || [, 'left'])[1], html: p.innerHTML}))});

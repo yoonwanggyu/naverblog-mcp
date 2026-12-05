@@ -20,7 +20,7 @@
 ```text
 [사용자 (Claude Desktop)]
    ├─ 블로그 요청 ──▶ get_style_guide → list_folders → scan_media → view_images → find_place
-   │                  → place_reviews → (협찬 시 sponsor_reviews) → load_research(사람 글쓰기·AI 브리핑)
+   │                  → place_reviews → (협찬 시 sponsor_reviews · fetch_sponsor_banner) → load_research(사람 글쓰기·AI 브리핑)
    │                  → [Gemini 토의 2R] → prepare_writing_packet → [Gemini 1·2차 집필 + 서버 점검]
    │                  → write_post(dry_run → 임시저장 접수) → draft_status(saved 확인)
    └─ 유튜브 동기화 ──▶ /sync-youtube → fetch_youtube_updates (소량 direct / 대량 Map-Reduce)
@@ -55,10 +55,10 @@ naverblog-mcp/
 │   ├── server.py · config.py · login_cli.py
 │   ├── common/                                   # [공통 기반] 5개 (+ README.md)
 │   ├── youtube/                                  # [유튜브 전용] 2개 (+ README.md)
-│   ├── core/                                     # [블로그 핵심 로직] 하위 3개 패키지 (editor 6·analysis 6·writing 8, 각 README.md)
-│   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 31개 (+ README.md)
+│   ├── core/                                     # [블로그 핵심 로직] 하위 3개 패키지 (editor 6·analysis 7·writing 8, 각 README.md)
+│   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 32개 (+ README.md)
 │   └── prompts/                                  # [슬래시 프롬프트] /write·/research·/sync-youtube (+ README.md)
-└── tests/                                        # 로컬 회귀 테스트 9종 + tests/mock_editor/
+└── tests/                                        # 로컬 회귀 테스트 10종 + tests/mock_editor/
 ```
 
 ---
@@ -69,7 +69,7 @@ naverblog-mcp/
    - **`common/`**: 여러 기능에서 공통으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`).
    - **`youtube/`**: 유튜브 채널 수집·Map-Reduce 압축·가이드 렌더링 전용 로직 (`guide`, `sync_job`; `style/youtube_guide.md` 최대 20개 · `style/youtube_issues.md` 최대 12개).
    - **`core/editor/`**: 네이버 브라우저 세션·발행 이중 차단·SmartEditor ONE 조작·비동기 임시저장·이력·겹침 검사 (`browser`, `editor`, `selectors`, `draft_jobs`, `history`, `archive`).
-   - **`core/analysis/`**: 내 블로그·장소·같은 장소/협찬 리뷰·최근 30일 경향 분석 (`blog_reader`, `post_analysis`, `place`, `place_reviews`, `sponsor_reviews`, `trends`).
+   - **`core/analysis/`**: 내 블로그·장소·같은 장소/협찬 리뷰·협찬 캠페인 배너·최근 30일 경향 분석 (`blog_reader`, `post_analysis`, `place`, `place_reviews`, `sponsor_reviews`, `sponsor_banner`, `trends`).
    - **`core/writing/`**: 스타일 조립·포맷/린트·작성 지침·자료 묶음·Claude↔Gemini 토의·집필·점검 (`style`, `formatting`, `writing_rules`, `writing_sources`, `writing_packet`, `editorial_council`, `gemini_writer`, `draft_review`).
    - **`tools/<분류>/<도구명>.py`**: Claude가 호출하는 MCP 도구 (`blog/`, `writing/`, `youtube/`, `system/`). **파일 1개 = 도구 1개, 파일명 = 함수명 = 도구명**, `ANNOTATIONS = ToolAnnotations(...)` 정의 후 `tools/__init__.py`의 `TOOLS`에 등록.
      - 도구 작성 기준: 한국어 docstring(언제 쓰는지·주의점 2~5줄), 입력 검증 실패는 `ValueError` 예외 / 브라우저 작업 실패는 `FAILED ...` 문자열 반환, 이미지 반환은 `mcp.server.fastmcp.Image` 한 번에 최대 10장·긴 변 1024px 기본, 오래 걸리는 도구는 `ctx.report_progress`, 사용자를 기다리는 도구(로그인)는 호출을 붙잡지 않고 창만 연 뒤 상태 도구로 확인.
@@ -92,7 +92,7 @@ naverblog-mcp/
   - 검증은 저장 직전 텍스트 전문 대조 1회만 수행(스크린샷 검증·자동 재시도 금지; 실패 스크린샷은 디스크 저장, `RETURN_ERROR_SCREENSHOT=true`일 때만 반환).
   - 저장 완료 신호(알림·저장 글 수·응답)를 확인한 뒤에만 성공 보고(미확인 저장도 하루 한도·중복 방지에 셈). 실계정 테스트는 하루 1~2건 임시저장까지만.
   - 사진 수를 서버나 작성자가 임의로 제한·축소하지 않는다(흐림·중복·개인정보 사진만 제외 후 보고).
-  - 외부 공개 콘텐츠 읽기는 5가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭(`READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, `READ_YOUTUBE=false`면 ⑤ 생략).
+  - 외부 콘텐츠 읽기는 6가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략).
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용, 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
 - **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 **`docs/smarteditor_notes.md`**를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
 - **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다.
@@ -101,20 +101,21 @@ naverblog-mcp/
 ---
 
 ## 6. 실행 및 검증 명령어
-코드를 바꾼 뒤에는 반드시 `ruff`와 아래 **9개 회귀 테스트를 모두 통과**시킨 뒤 보고합니다. (최상위 `scripts/` 폴더는 `agents/peer_review/scripts/`로 통합됨.)
+코드를 바꾼 뒤에는 반드시 `ruff`와 아래 **10개 회귀 테스트를 모두 통과**시킨 뒤 보고합니다. (최상위 `scripts/` 폴더는 `agents/peer_review/scripts/`로 통합됨.)
 
 ```bash
 uv sync                                                    # .venv 생성 (uv.lock 기준)
 uvx ruff check src tests agents                            # 전체 린트 검사
-uv run python tests/formatting_test.py                     # 본문 정리·제목·협찬·AI 티·draft_review (78항목)
+uv run python tests/formatting_test.py                     # 본문 정리·제목·협찬·배너 위치·AI 티·draft_review
 uv run python tests/archive_test.py                        # 겹침 경고·치명 분류·수정 범위 (18항목)
 uv run python tests/folders_test.py                        # 폴더 찾기·촬영시각 정렬·카메라 컷 (35항목)
 uv run python tests/youtube_guide_test.py                  # 유튜브 수집·Map-Reduce·style/ 경로 격리 (47항목)
-uv run python tests/gemini_writer_test.py                  # 마케팅/유튜브 토의·Gemini 1·2차 집필·31개 도구 순서
+uv run python tests/gemini_writer_test.py                  # 마케팅/유튜브 토의·Gemini 1·2차 집필·32개 도구 순서
 uv run python tests/peer_review_test.py                    # 상호 코드 리뷰 CLI 1~2R·Fallback (10항목)
-BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py    # 장소·내 글·리뷰·협찬·경향 분석 (46항목)
-BROWSER_CHANNEL=chrome uv run python tests/mock_editor_test.py   # 가짜 에디터·발행 차단·협찬 가드 (65항목)
-BROWSER_CHANNEL=chrome uv run python tests/draft_job_test.py     # stdio MCP 접수·조회·재시작 복구
+BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py     # 장소·내 글·리뷰·협찬·경향 분석 (46항목)
+BROWSER_CHANNEL=chrome uv run python tests/sponsor_banner_test.py # 협찬 배너 수집·SSRF/리다이렉트 차단·캐시·패킷 연동
+BROWSER_CHANNEL=chrome uv run python tests/mock_editor_test.py    # 가짜 에디터·발행 차단·협찬/배너 가드
+BROWSER_CHANNEL=chrome uv run python tests/draft_job_test.py      # stdio MCP 접수·조회·재시작 복구
 ```
 
 - 서버 직접 실행: `uv run naver-blog-writer` / 터미널 로그인: `uv run naver-blog-login`
