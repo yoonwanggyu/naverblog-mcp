@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import http.server
 import io
+import json
 import os
 import sys
 import tempfile
@@ -129,6 +130,27 @@ class MockCampaignHandler(http.server.BaseHTTPRequestHandler):
             </main>
             </body></html>"""
             self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/gangnam-loggedin":
+            filler = "안내문구 " * 90  # 450자 이상 큰 래퍼 오탐 방지 검증용
+            html_body = f"""<!doctype html><html><head><title>강남맛집 체험단</title></head><body>
+            <header><a href="/logout">로그아웃</a><a href="/mypage">마이페이지</a></header>
+            <main>
+              <div class="huge-page-wrap">
+                <p>{filler} 스폰서배너 안내가 있는 큰 래퍼</p>
+                <a href="{host}/wrong-big"><img src="{host}/banner.png" width="200" height="60"></a>
+                <button type="button">복사</button>
+              </div>
+              <table>
+                <tr><th>키워드</th><td><a href="{host}/wrong-kw"><img src="{host}/banner.png" width="200" height="60"></a><button type="button">복사</button></td></tr>
+                <tr><th>스폰서배너</th><td><a href="{host}/gn-sponsor-link"><img src="{host}/banner.png" alt="#협찬" width="200" height="60"></a><button type="button">복사</button></td></tr>
+              </table>
+            </main>
+            </body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/forbidden":
+            self._send(403, b"<!doctype html><html><head><title>403 Forbidden</title></head><body>403 Forbidden</body></html>")
             return
         self._send(404, b"not found")
 
@@ -259,6 +281,26 @@ async def main() -> int:
                 str(r_ta.get("banner"))[:120],
             )
 
+            # 4-4b. 강남맛집 로그인 상태 PHP 테이블('스폰서배너' + 단순 '복사' 버튼 + '#협찬' alt; 400자 초과 래퍼·키워드 복사 무시)
+            r_gn_in = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/gangnam-loggedin")
+            check(
+                "PHP 테이블 스폰서배너 + 단순 '복사' 버튼 추출(큰 래퍼·키워드 복사 무시)",
+                r_gn_in["status"] == "ok"
+                and r_gn_in["banner"]["link_url"] == f"{BASE}/gn-sponsor-link"
+                and r_gn_in["banner"]["alt_text"] == "#협찬",
+                str(r_gn_in.get("banner"))[:120],
+            )
+
+            # 4-4c. HTTP 403 응답 시 status='blocked' + STOP_AND_ASK_USER 반환
+            r_403 = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/forbidden")
+            check(
+                "HTTP 403 차단 판정(blocked + STOP_AND_ASK_USER)",
+                r_403["status"] == "blocked"
+                and r_403.get("action_required") == "STOP_AND_ASK_USER"
+                and r_403.get("needs_login") is False,
+                str(r_403)[:100],
+            )
+
             # 4-5. 이미지 다운로드 SSRF 리다이렉트 차단 (max_redirects=0 수동 검증)
             try:
                 await sb._download_banner_image(ctx, f"{BASE}/redirect-ssrf", referer=f"{BASE}/4blog")
@@ -329,7 +371,7 @@ async def main() -> int:
                     sponsored="본 포스팅은 포블로그를 통해 제공받아 작성했습니다.",
                     dry_run=True,
                 )
-                plan_hl = __import__("json").loads(dr_hl[1])
+                plan_hl = json.loads(dr_hl[1])
                 b0_hl = plan_hl["blocks"][0]
                 check(
                     "HEADLESS=True + banner_ref → write_post가 upload_and_link + 캐시 이미지 경로 확정",
@@ -345,7 +387,7 @@ async def main() -> int:
                     sponsored="본 포스팅은 포블로그를 통해 제공받아 작성했습니다.",
                     dry_run=True,
                 )
-                plan_vis = __import__("json").loads(dr_vis[1])
+                plan_vis = json.loads(dr_vis[1])
                 b0_vis = plan_vis["blocks"][0]
                 check(
                     "HEADLESS=False + banner_ref → write_post가 clipboard_paste 확정",
@@ -353,12 +395,157 @@ async def main() -> int:
                     str(b0_vis),
                 )
 
+            # 5-3. 비로그인(강남맛집형) → fetch_sponsor_banner가 자동 로그인 창 오픈 + guidelines_summary 제거 + evidence 미적재 + STOP 반환
+            from naver_blog_writer.core.editor import browser as browser_mod
+            from naver_blog_writer.tools.system.open_login_window import open_login_window
+
+            fresh_ref = writing_sources.remember("guide", {"guide": "가이드", "topic": "맛집", "read_other_blogs": False})
+            opened_calls: list[tuple[list[str], int]] = []
+
+            def fake_start_site_login(urls: list[str], timeout_sec: int) -> dict:
+                opened_calls.append((list(urls), timeout_sec))
+                return {"status": "opened", "url": urls[0], "urls": list(urls), "message": "opened"}
+
+            with patch.object(browser_mod, "start_background_site_login", side_effect=fake_start_site_login):
+                res_gn_stop = await tool_mod.fetch_sponsor_banner(f"{BASE}/gangnam", guide_ref=fresh_ref)
+                check(
+                    "비로그인 강남맛집형: 로그인 창 자동 오픈·STOP·guidelines 미노출·evidence 미적재",
+                    isinstance(res_gn_stop, dict)
+                    and res_gn_stop["status"] == "needs_login"
+                    and res_gn_stop["login_window_opened"] is True
+                    and res_gn_stop["action_required"] == "STOP_AND_WAIT_FOR_USER_LOGIN"
+                    and "guidelines_summary" not in res_gn_stop
+                    and len(opened_calls) == 1
+                    and len(writing_sources.collection(fresh_ref).evidence) == 0,
+                    str(res_gn_stop)[:120],
+                )
+                # HTTP 403 blocked도 evidence 미적재
+                res_403_tool = await tool_mod.fetch_sponsor_banner(f"{BASE}/forbidden", guide_ref=fresh_ref)
+                check(
+                    "HTTP 403 blocked 시 evidence 미적재",
+                    isinstance(res_403_tool, dict)
+                    and res_403_tool["status"] == "blocked"
+                    and len(writing_sources.collection(fresh_ref).evidence) == 0,
+                    str(res_403_tool)[:100],
+                )
+                # skip_login=True 시 로그인 창 미오픈 + 공개 가이드라인 반환 및 evidence 적재
+                res_skip = await tool_mod.fetch_sponsor_banner(f"{BASE}/gangnam", guide_ref=fresh_ref, skip_login=True)
+                check(
+                    "skip_login=True: 로그인 창 미오픈·공개 가이드라인 반환 및 evidence 적재",
+                    isinstance(res_skip, dict)
+                    and len(opened_calls) == 1
+                    and "관철동술집" in res_skip.get("guidelines_summary", "")
+                    and len(writing_sources.collection(fresh_ref).evidence) == 1,
+                    str(res_skip)[:100],
+                )
+
+                # open_login_window(preset="sponsor_sites") 6개 일괄 오픈 + 타임아웃 보정 + 상호배타 검증
+                opened_calls.clear()
+                preset_res = await open_login_window(timeout_sec=120, preset="sponsor_sites")
+                check(
+                    "open_login_window(preset='sponsor_sites') 6개 로그인 탭·최소 600초 보정",
+                    preset_res["status"] == "opened"
+                    and len(opened_calls) == 1
+                    and len(opened_calls[0][0]) == 6
+                    and opened_calls[0][1] == 600
+                    and len(preset_res.get("sites", [])) == 6,
+                    str(opened_calls),
+                )
+                try:
+                    await open_login_window(url=f"{BASE}/gangnam", preset="sponsor_sites")
+                    check("open_login_window url+preset 동시 지정 거부", False)
+                except ValueError:
+                    check("open_login_window url+preset 동시 지정 거부", True)
+
+            # 5-4. STOP 이후 재개 경로: 대기 중인 _site_login_task가 있을 때 fetch_sponsor_banner 재호출 → 정상 종료 후 수집 성공
+            stop_ev = asyncio.Event()
+
+            async def fake_waiting_login():
+                await stop_ev.wait()
+                return {"status": "closed_for_fetch"}
+
+            waiting_task = asyncio.create_task(fake_waiting_login())
+            browser_mod._site_login_task = waiting_task
+            browser_mod._site_login_stop = stop_ev
+            try:
+                res_resume = await tool_mod.fetch_sponsor_banner(f"{BASE}/4blog")
+                check(
+                    "외부 로그인 창 대기 중 → fetch_sponsor_banner 재호출 시 창 정리 후 수집 성공",
+                    waiting_task.done() and stop_ev.is_set() and isinstance(res_resume, dict) and res_resume.get("status") == "ok",
+                    f"done={waiting_task.done()}, status={res_resume.get('status') if isinstance(res_resume, dict) else res_resume}",
+                )
+            finally:
+                browser_mod._site_login_task = None
+                browser_mod._site_login_stop = None
+
+            # 5-4b. 직전 로그인 창 종료 중 예외가 발생해도 로그만 남기고 이번 배너 수집 계속 진행
+            stop_ev_err = asyncio.Event()
+
+            async def failing_close_login():
+                await stop_ev_err.wait()
+                raise RuntimeError("mock playwright context close error")
+
+            err_task = asyncio.create_task(failing_close_login())
+            browser_mod._site_login_task = err_task
+            browser_mod._site_login_stop = stop_ev_err
+            try:
+                res_after_err = await tool_mod.fetch_sponsor_banner(f"{BASE}/4blog")
+                check(
+                    "직전 로그인 창 종료 예외 발생해도 배너 수집 정상 진행",
+                    err_task.done() and isinstance(res_after_err, dict) and res_after_err.get("status") == "ok",
+                    str(res_after_err)[:80],
+                )
+            finally:
+                browser_mod._site_login_task = None
+                browser_mod._site_login_stop = None
+
+            # 5-5. close_site_login_if_waiting 타임아웃 시 ProfileBusyError 및 fetch_sponsor_banner FAILED 문자열 반환 검증
+            async def hanging_login():
+                await asyncio.sleep(5)
+
+            hang_task = asyncio.create_task(hanging_login())
+            browser_mod._site_login_task = hang_task
+            browser_mod._site_login_stop = asyncio.Event()
+            try:
+                try:
+                    await browser_mod.close_site_login_if_waiting(wait_sec=0.05)
+                    check("close_site_login_if_waiting 타임아웃 시 ProfileBusyError", False, "예외 없음")
+                except browser_mod.ProfileBusyError as e:
+                    check("close_site_login_if_waiting 타임아웃 시 ProfileBusyError", "로그인 창" in str(e), str(e)[:70])
+                with patch.object(browser_mod, "close_site_login_if_waiting", side_effect=browser_mod.ProfileBusyError("창 닫기 시간 초과")):
+                    res_busy = await tool_mod.fetch_sponsor_banner(f"{BASE}/4blog")
+                    check(
+                        "close_site_login_if_waiting 타임아웃 시 fetch_sponsor_banner는 FAILED 문자열 반환",
+                        isinstance(res_busy, str) and res_busy.startswith("FAILED "),
+                        str(res_busy),
+                    )
+            finally:
+                hang_task.cancel()
+                try:
+                    await hang_task
+                except asyncio.CancelledError:
+                    pass
+                browser_mod._site_login_task = None
+                browser_mod._site_login_stop = None
+
+    # 5-6. 주요 6개 도메인 known_login_url 정규화(www 포함/제외·대소문자) 검증
+    check(
+        "known_login_url 6개 주요 도메인 매칭",
+        sb.known_login_url("WWW.SEOULOUBA.CO.KR") == "https://www.seoulouba.co.kr/bbs/login.php"
+        and sb.known_login_url("xn--939au0g4vj8sq.net") == "https://xn--939au0g4vj8sq.net/bbs/login.php"
+        and sb.known_login_url("reviewnote.co.kr") == "https://www.reviewnote.co.kr/sns/login"
+        and sb.known_login_url("www.popomon.com") == "https://popomon.com/next/login"
+        and sb.known_login_url("dinnerqueen.net") == "https://dinnerqueen.net/login/form_new"
+        and sb.known_login_url("reviewplace.co.kr") == "https://www.reviewplace.co.kr/bbs/login.php"
+        and sb.known_login_url("unknown-site.example") is None,
+    )
+
     # 6. 캐시 TTL 만료 정리 검증
     exp_ref = sb.save_banner_cache_sync({"image_url": "https://example.com/a.png"})
     exp_file = sb.banner_cache_dir() / f"{exp_ref}.json"
     rec = sb.load_banner_ref_sync(exp_ref)
     rec["expires_at"] = time.time() - 10
-    sb._atomic_write_bytes(exp_file, (__import__("json").dumps(rec)).encode("utf-8"))
+    sb._atomic_write_bytes(exp_file, json.dumps(rec).encode("utf-8"))
     try:
         sb.load_banner_ref_sync(exp_ref)
         check("만료된 banner_ref 자동 거부 및 삭제", False)

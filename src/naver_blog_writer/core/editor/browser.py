@@ -249,17 +249,22 @@ _site_login_task: asyncio.Task | None = None
 _site_login_stop: asyncio.Event | None = None
 
 
-async def _interactive_site_login(url: str, timeout_sec: int, stop_event: asyncio.Event) -> dict:
-    async with browser_session(headless=False) as (_ctx, page):
-        await page.goto(url, wait_until="domcontentloaded", timeout=25000)
-        log.info("외부 사이트 로그인 창을 열었습니다(%s). 최대 %s초 대기합니다.", url, timeout_sec)
+async def _interactive_site_login(urls: list[str], timeout_sec: int, stop_event: asyncio.Event) -> dict:
+    async with browser_session(headless=False) as (ctx, page):
+        for idx, u in enumerate(urls):
+            tab = page if idx == 0 else await ctx.new_page()
+            try:
+                await tab.goto(u, wait_until="domcontentloaded", timeout=25000)
+            except Exception as e:
+                log.warning("외부 사이트 로그인 탭 열기 실패(%s): %s", u, e)
+        log.info("외부 사이트 로그인 창을 열었습니다(%d개 탭). 최대 %s초 대기합니다.", len(urls), timeout_sec)
         waited = 0.0
         while waited < timeout_sec:
             if stop_event.is_set():
                 await asyncio.sleep(0.5)  # 쿠키 디스크 기록 여유
                 return {"status": "closed_for_fetch", "message": "로그인 창을 닫고 수집을 진행합니다."}
             try:
-                if page.is_closed():
+                if not ctx.pages or all(p.is_closed() for p in ctx.pages):
                     return {"status": "closed_by_user", "message": "사용자가 로그인 창을 닫았습니다."}
             except Exception:
                 return {"status": "closed_by_user", "message": "사용자가 로그인 창을 닫았습니다."}
@@ -270,33 +275,52 @@ async def _interactive_site_login(url: str, timeout_sec: int, stop_event: asynci
         return {"status": "timeout", "message": f"{timeout_sec}초가 지나 로그인 창을 닫았습니다."}
 
 
-def start_background_site_login(url: str, timeout_sec: int) -> dict:
+def _log_site_login_done(task: asyncio.Task) -> None:
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.warning("외부 사이트 로그인 백그라운드 작업 예외: %s", exc)
+
+
+def start_background_site_login(urls: list[str], timeout_sec: int) -> dict:
     global _site_login_task, _site_login_stop
+    clean_urls = [u.strip() for u in urls if u and u.strip()]
+    if not clean_urls:
+        raise ValueError("로그인 창으로 열 URL이 비어 있습니다.")
     if _site_login_task and not _site_login_task.done():
-        return {"status": "waiting", "message": "외부 사이트 로그인 창이 이미 열려 있습니다. 로그인을 마친 뒤 창을 닫거나 '로그인 완료'라고 말씀해 주세요."}
+        return {
+            "status": "waiting",
+            "urls": clean_urls,
+            "message": "외부 사이트 로그인 창이 이미 열려 있습니다. 로그인을 마친 뒤 창을 닫거나 '로그인 완료'라고 말씀해 주세요.",
+        }
+    if _login_task and not _login_task.done():
+        raise ProfileBusyError("네이버 로그인 창이 열려 있습니다. 네이버 로그인을 마치거나 창을 닫은 뒤 다시 시도하세요.")
     if _lock.locked():
         raise ProfileBusyError("다른 블로그 작업이 진행 중입니다. 끝난 뒤 다시 시도하세요.")
     stop_event = asyncio.Event()
     _site_login_stop = stop_event
-
-    async def run() -> None:
-        try:
-            await _interactive_site_login(url, timeout_sec, stop_event)
-        except Exception as e:  # pragma: no cover
-            log.warning("외부 사이트 로그인 창 실행 실패(%s): %s", url, e)
-
-    _site_login_task = asyncio.get_running_loop().create_task(run())
+    _site_login_task = asyncio.get_running_loop().create_task(_interactive_site_login(clean_urls, timeout_sec, stop_event))
+    _site_login_task.add_done_callback(_log_site_login_done)
+    if len(clean_urls) == 1:
+        msg = (
+            f"화면에 외부 사이트 로그인 창({clean_urls[0]})을 열었습니다. 비밀번호는 저장하지 않으며 로그인 쿠키만 영구 프로필에 남습니다. "
+            "로그인('자동로그인/로그인 상태 유지' 체크 권장)을 마친 뒤 창을 닫거나 '로그인 완료'라고 말씀해 주시면 배너 수집을 재개합니다."
+        )
+    else:
+        msg = (
+            f"화면에 체험단 사이트 로그인 창({len(clean_urls)}개 탭)을 열었습니다. 비밀번호는 저장하지 않으며 로그인 쿠키만 영구 프로필에 남습니다. "
+            "각 탭에서 한 번씩 로그인('자동로그인/로그인 상태 유지' 체크 권장)을 마친 뒤 브라우저 창을 닫거나 '로그인 완료'라고 말씀해 주세요."
+        )
     return {
         "status": "opened",
-        "url": url,
-        "message": (
-            f"화면에 외부 사이트 로그인 창({url})을 열었습니다. 비밀번호는 저장하지 않으며 로그인 쿠키만 영구 프로필에 남습니다. "
-            "로그인을 마친 뒤 브라우저 창을 닫거나 '로그인 완료'라고 말씀해 주시면 배너 수집을 다시 진행합니다."
-        ),
+        "url": clean_urls[0],
+        "urls": clean_urls,
+        "message": msg,
     }
 
 
-async def close_site_login_if_waiting(wait_sec: float = 5.0) -> bool:
+async def close_site_login_if_waiting(wait_sec: float = 8.0) -> bool:
     """대기 중인 외부 사이트 로그인 창이 있으면 정상 종료시켜 쿠키를 디스크에 기록하고 프로필 잠금을 풉니다."""
     task = _site_login_task
     stop = _site_login_stop
@@ -306,6 +330,12 @@ async def close_site_login_if_waiting(wait_sec: float = 5.0) -> bool:
         stop.set()
     try:
         await asyncio.wait_for(asyncio.shield(task), timeout=wait_sec)
-    except Exception:
+    except asyncio.TimeoutError:
         log.warning("외부 사이트 로그인 창 종료 대기 시간 초과(%.1fs)", wait_sec)
+        raise ProfileBusyError(
+            f"열려 있는 외부 사이트 로그인 창을 {wait_sec:.0f}초 안에 닫지 못했습니다. "
+            "화면에 열린 Chrome 로그인 창을 직접 닫은 뒤 다시 시도하세요."
+        ) from None
+    except Exception as e:
+        log.warning("외부 사이트 로그인 창 종료 중 예외(무시하고 수집 진행): %s", e)
     return True

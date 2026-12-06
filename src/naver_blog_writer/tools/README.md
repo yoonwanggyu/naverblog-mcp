@@ -20,7 +20,7 @@ Claude Desktop이 호출하는 MCP 도구들이 기능별로 나뉘어 있는 �
 - `manage_youtube_channels.py`, `fetch_youtube_updates.py`, `youtube_sync_status.py`, `discuss_youtube_strategy.py`, `save_youtube_guide_updates.py`
 
 ### `system/` — 설치 점검 · 로그인 · 에디터 진단 (4개)
-- `check_setup.py`, `login_status.py`, `open_login_window.py`, `inspect_editor.py`
+- `check_setup.py`, `login_status.py`, `open_login_window.py`(네이버 기본·단일 `url`·6개 체험단 일괄 `preset="sponsor_sites"`), `inspect_editor.py`
 
 ## 새 도구 추가 규칙
 1. 역할에 맞는 하위 폴더(`blog/`, `writing/`, `youtube/`, `system/`)에 `<도구명>.py` 작성 + `ANNOTATIONS = ToolAnnotations(...)` 정의.

@@ -92,7 +92,7 @@ naverblog-mcp/
   - 검증은 저장 직전 텍스트 전문 대조 1회만 수행(스크린샷 검증·자동 재시도 금지; 실패 스크린샷은 디스크 저장, `RETURN_ERROR_SCREENSHOT=true`일 때만 반환).
   - 저장 완료 신호(알림·저장 글 수·응답)를 확인한 뒤에만 성공 보고(미확인 저장도 하루 한도·중복 방지에 셈). 실계정 테스트는 하루 1~2건 임시저장까지만.
   - 사진 수를 서버나 작성자가 임의로 제한·축소하지 않는다(흐림·중복·개인정보 사진만 제외 후 보고).
-  - 외부 콘텐츠 읽기는 6가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략).
+  - 외부 콘텐츠 읽기는 6가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 사용자가 직접 로그인할 수 있도록 해당 사이트 로그인 창이나 `preset="sponsor_sites"` 6개 사이트 로그인 창을 여는 것은 크롤링에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략).
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용, 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
 - **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 **`docs/smarteditor_notes.md`**를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
 - **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다.

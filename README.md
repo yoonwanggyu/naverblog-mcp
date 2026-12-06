@@ -70,7 +70,7 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 | 장소 | `find_place` | 네이버 지도에서 지점을 찾아 장소 ID, 주소, 지도 블록을 반환합니다. |
 | 장소 | `place_reviews` | 같은 장소 리뷰에서 글 형식, 정보 줄, 감상, 자주 다루는 주제를 분석합니다. |
 | 참고 | `sponsor_reviews` | 협찬 글 작성 시 협찬 사이트 언급 공개 블로그의 구성·표기 패턴을 분석합니다. |
-| 참고 | `fetch_sponsor_banner` | 사용자가 직접 제공한 협찬 체험단 캠페인 URL에서 배너(이미지·링크)와 가이드라인을 수집합니다. |
+| 참고 | `fetch_sponsor_banner` | 사용자가 직접 제공한 협찬 체험단 캠페인 URL에서 배너(이미지·링크)와 가이드라인을 수집합니다(비로그인 시 로그인 창 자동 오픈·중단). |
 | 참고 | `load_research` | 저장해 둔 리서치 노트를 읽습니다. |
 | 참고 | `save_research` | 출처가 있는 리서치 결과를 로컬 노트로 저장합니다. |
 | 유튜브 | `manage_youtube_channels` | 유튜브 참고 채널(`@블퇴기` 기본)을 채팅 링크로 조회·추가·삭제합니다. |
@@ -89,7 +89,7 @@ Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로
 | 저장 | `write_post` | `dry_run`으로 원고를 점검하거나 에디터 임시저장을 접수합니다. |
 | 저장 | `draft_status` | `job_id`로 저장 진행 단계와 완료 신호를 확인합니다. |
 | 운영 | `check_setup` | 사진 폴더·가이드·브라우저·로그인 등 설치 상태를 점검합니다. |
-| 운영 | `open_login_window` | 사용자가 네이버 또는 협찬 체험단 사이트에 로그인할 Chrome 창을 엽니다. |
+| 운영 | `open_login_window` | 네이버 또는 협찬 체험단 사이트(`url` 단일 / `preset="sponsor_sites"` 6곳 일괄)에 로그인할 Chrome 창을 엽니다. |
 | 운영 | `login_status` | 브라우저 프로필에 유효한 네이버 로그인이 있는지 확인합니다. |
 | 운영 | `inspect_editor` | 입력이나 저장 없이 SmartEditor 화면 요소를 진단합니다. |
 

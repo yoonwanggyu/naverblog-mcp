@@ -50,6 +50,32 @@ _LOGIN_PATH_RE = re.compile(r"/(?:sns/)?(?:login|signin|sign-in|auth|member/logi
 _BOTTOM_HINT_RE = re.compile(r"(?:본문\s*)?(?:맨\s*아래|최하단|하단|끝\s*부분|제일\s*아래|글\s*끝)", re.I)
 _TOP_HINT_RE = re.compile(r"(?:본문\s*)?(?:맨\s*위|최상단|상단|첫\s*줄|제일\s*위|글\s*시작)", re.I)
 
+# 주요 체험단 사이트 로그인 URL (일괄 로그인 프리셋 및 비로그인 시 로그인 페이지 바로 열기용; 지원 플랫폼 제한 없음)
+SPONSOR_SITE_LOGIN_URLS: tuple[tuple[str, str], ...] = (
+    ("서울오빠", "https://www.seoulouba.co.kr/bbs/login.php"),
+    ("강남맛집", "https://xn--939au0g4vj8sq.net/bbs/login.php"),
+    ("리뷰노트", "https://www.reviewnote.co.kr/sns/login"),
+    ("포포몬", "https://popomon.com/next/login"),
+    ("디너의여왕", "https://dinnerqueen.net/login/form_new"),
+    ("리뷰플레이스", "https://www.reviewplace.co.kr/bbs/login.php"),
+)
+_KNOWN_LOGIN_BY_HOST: dict[str, str] = {
+    (urlparse(u).hostname or "").lower().removeprefix("www."): u
+    for _name, u in SPONSOR_SITE_LOGIN_URLS
+}
+
+
+def known_login_url(host: str) -> str | None:
+    """주요 체험단 도메인의 공식 로그인 페이지 URL을 반환합니다(없으면 None)."""
+    norm = (host or "").strip().lower().removeprefix("www.")
+    if norm in _KNOWN_LOGIN_BY_HOST:
+        return _KNOWN_LOGIN_BY_HOST[norm]
+    for domain, login_u in _KNOWN_LOGIN_BY_HOST.items():
+        if norm.endswith("." + domain):
+            return login_u
+    return None
+
+
 # DOM 추출 규칙 상수 (브라우저 평가 스크립트에 JSON으로 주입)
 _DOM_EXTRACT_CONFIG: dict[str, Any] = {
     "tier1Selectors": [
@@ -62,11 +88,15 @@ _DOM_EXTRACT_CONFIG: dict[str, Any] = {
         "[class*='disclosure-banner' i]",
         "[class*='disclosure_banner' i]",
     ],
-    "copyButtonRe": r"(?:배너|스폰서|공정위|협찬|제공).*(?:복사|copy)|배너\s*복사",
-    "sponsorSectionRe": r"(?:공정위|협찬\s*배너|스폰서\s*배너|경제적\s*이해관계|체험단\s*배너|본문.*붙여넣기|disclosure|sponsor.?banner)",
+    "copyButtonRe": r"(?:배너|스폰서|공정위|협찬|제공|대가성|통계코드).*(?:복사|copy)|배너\s*복사",
+    "plainCopyButtonRe": r"^(?:복사|복사하기|copy)$",
+    "sponsorSectionRe": r"(?:공정위|협찬\s*배너|스폰서\s*배너|경제적\s*이해관계|체험단\s*배너|대가성\s*라벨|통계코드|본문.*붙여넣기|disclosure|sponsor.?banner)",
     "excludeTextRe": r"(?:위젯|widget|레퍼럴|추천\s*링크|사이드바|블로그\s*스킨)",
+    "excludeCopyContextRe": r"(?:키워드|해시태그|주소|매장\s*정보|위젯|widget|레퍼럴|추천\s*링크)",
     "excludeIdClassRe": r"(?:widget|referral|head_banner|main_banner|top_banner|promo|ad_banner|slick-slider|swiper)",
     "excludeAncestorSelector": "header, nav, footer, .slick-slider, .swiper, .modal:not(.show)",
+    "containerSelector": "tr, li, dl, fieldset, section, article, div",
+    "plainCopyMaxContextLen": 400,
     "minWidth": MIN_BANNER_WIDTH,
     "minHeight": MIN_BANNER_HEIGHT,
 }
@@ -363,9 +393,13 @@ def resolve_cached_banner_image_sync(cached_path: str) -> Path:
 _EXTRACT_DOM_JS = """
 (cfg) => {
   const copyRe = new RegExp(cfg.copyButtonRe, 'i');
+  const plainCopyRe = new RegExp(cfg.plainCopyButtonRe, 'i');
   const sponsorRe = new RegExp(cfg.sponsorSectionRe, 'i');
   const excludeTextRe = new RegExp(cfg.excludeTextRe, 'i');
+  const excludeCopyCtxRe = new RegExp(cfg.excludeCopyContextRe, 'i');
   const excludeIdClassRe = new RegExp(cfg.excludeIdClassRe, 'i');
+  const containerSel = cfg.containerSelector || 'tr, li, dl, fieldset, section, article, div';
+  const plainMaxLen = cfg.plainCopyMaxContextLen || 400;
 
   const isVisible = (el) => {
     if (!el || el.nodeType !== 1) return false;
@@ -439,13 +473,19 @@ _EXTRACT_DOM_JS = """
       }
     }
   }
-  for (const btn of document.querySelectorAll('button, a[role="button"], input[type="button"]')) {
+  for (const btn of document.querySelectorAll('button, input[type="button"], a')) {
     if (!isVisible(btn) || isExcluded(btn)) continue;
     const btxt = (btn.innerText || btn.value || '').trim();
-    if (!copyRe.test(btxt) || excludeTextRe.test(btxt)) continue;
+    if (!btxt || excludeTextRe.test(btxt)) continue;
+    const isExplicitCopy = copyRe.test(btxt);
+    const isPlainCopy = !isExplicitCopy && plainCopyRe.test(btxt);
+    if (!isExplicitCopy && !isPlainCopy) continue;
     const ds = btn.dataset || {};
-    const wrap = btn.closest('section, article, div') || btn.parentElement;
+    const wrap = btn.closest(containerSel) || btn.parentElement;
     const wtxt = wrap ? (wrap.innerText || '').trim() : btxt;
+    if (isPlainCopy) {
+      if (!wrap || wtxt.length > plainMaxLen || !sponsorRe.test(wtxt) || excludeCopyCtxRe.test(wtxt)) continue;
+    }
     if (ds.bannerSrc || ds.src || ds.imageUrl) {
       tier1.push({
         tier: 'tier1_button_dataset',
@@ -480,7 +520,7 @@ _EXTRACT_DOM_JS = """
     });
   }
 
-  // Tier 3: 협찬/공정위 문구가 포함된 일반 섹션 DOM의 배너 이미지
+  // Tier 3: 협찬/공정위 문구가 포함된 일반 섹션·테이블 행 DOM의 배너 이미지
   const tier3 = [];
   for (const img of document.querySelectorAll('img')) {
     if (!isVisible(img) || isExcluded(img)) continue;
@@ -489,11 +529,11 @@ _EXTRACT_DOM_JS = """
     const h = img.naturalHeight || Math.round(rect.height);
     if (w < cfg.minWidth || h < cfg.minHeight) continue;
     const alt = (img.alt || '').trim();
-    const box = img.closest('section, article, div') || img.parentElement;
+    const box = img.closest(containerSel) || img.parentElement;
     const btxt = box ? (box.innerText || '').trim().slice(0, 400) : '';
     const src = img.currentSrc || img.src || '';
     if (excludeTextRe.test(btxt) && !sponsorRe.test(btxt)) continue;
-    if (sponsorRe.test(alt) || sponsorRe.test(btxt) || /sponsor|disclosure|fairtrade|공정위/i.test(src)) {
+    if (sponsorRe.test(alt) || /^#?협찬/i.test(alt) || sponsorRe.test(btxt) || /sponsor|disclosure|fairtrade|공정위/i.test(src)) {
       const rec = imgRecord(img, btxt, 'tier3_section');
       if (rec) tier3.push(rec);
     }
@@ -634,14 +674,15 @@ def _needs_login_response(host: str, title: str, target_url: str, login_url: str
     return {
         "status": "needs_login",
         "needs_login": True,
+        "action_required": "STOP_AND_WAIT_FOR_USER_LOGIN",
         "platform_host": host,
         "campaign_title": title,
         "login_url": login_url,
         "banner": None,
         "guidelines_summary": "",
         "message": (
-            f"{host} 페이지는 로그인이 필요합니다. open_login_window(url='{target_url}')로 브라우저 창을 열어 "
-            "사용자가 직접 로그인한 뒤 fetch_sponsor_banner를 다시 호출하세요."
+            f"{host} 페이지는 로그인이 필요합니다. 로그인 창({login_url})에서 사용자가 직접 로그인을 마친 뒤 "
+            "'로그인 완료'라고 답하면 fetch_sponsor_banner를 다시 호출하세요(로그인 전에는 글 작성을 진행하지 않습니다)."
         ),
     }
 
@@ -650,8 +691,10 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
     """단일 체험단 캠페인 URL을 열어 배너와 가이드라인을 추출합니다(읽기 전용, 버튼 클릭·크롤링 없음)."""
     target_url = await validate_external_url_async(url)
     route_handler = await install_ssrf_route(page)
+    http_status: int | None = None
     try:
-        await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+        resp = await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+        http_status = resp.status if resp is not None else None
         try:
             await page.wait_for_load_state("networkidle", timeout=5000)
         except Exception:
@@ -672,10 +715,31 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
     title = (dom.get("title") or "").strip()
     guidelines = _clean_guidelines(content_text)
 
+    # 0. HTTP 403 등 접근 차단 판정 (자동 재시도 없음)
+    if http_status == 403 or "403 forbidden" in title.lower():
+        headless_hint = " 현재 HEADLESS=true 설정이므로 HEADLESS=false로 화면 Chrome을 켜야 접근되는 사이트일 수 있습니다." if config.HEADLESS else ""
+        return {
+            "status": "blocked",
+            "needs_login": False,
+            "action_required": "STOP_AND_ASK_USER",
+            "http_status": http_status,
+            "platform_host": host,
+            "campaign_title": title,
+            "banner": None,
+            "guidelines_summary": "",
+            "message": (
+                f"{host} 페이지가 접근을 차단했습니다(HTTP 403). 자동 재시도하지 않습니다.{headless_hint} "
+                "사용자에게 상황을 알리고, 배너 이미지 파일(path)과 링크를 직접 받아 진행할지 확인하세요."
+            ),
+        }
+
     # 1. 명확한 로그인 경로 리다이렉트 판정
     final_path = urlparse(final_url).path or ""
     if _LOGIN_PATH_RE.search(final_path):
         return _needs_login_response(host, title, target_url, final_url)
+
+    # 로그인 창을 열 때 쓸 2단계 단순 URL(주요 6개 사이트 로그인 URL 우선, 그 외는 캠페인 URL)
+    resolved_login_url = known_login_url(host) or target_url
 
     # 2. 배너 후보 추출 (Tier 1 → 2 → 3)
     picked = await _pick_valid_banner(dom, final_url)
@@ -685,21 +749,22 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
             len(body_text) < 300 and dom.get("loginLinkVisible") and not has_campaign_hints
         )
         if is_short_login_gate:
-            return _needs_login_response(host, title, target_url, final_url)
+            return _needs_login_response(host, title, target_url, resolved_login_url)
         logged_out = bool(dom.get("loginLinkVisible") and not dom.get("logoutLinkVisible"))
         if logged_out:
             return {
                 "status": "banner_not_found_maybe_login",
                 "needs_login": True,
+                "action_required": "STOP_AND_WAIT_FOR_USER_LOGIN",
                 "platform_host": host,
                 "campaign_title": title,
-                "login_url": target_url,
+                "login_url": resolved_login_url,
                 "banner": None,
                 "guidelines_summary": guidelines,
                 "message": (
-                    f"{host} 캠페인 가이드라인은 읽었지만 협찬 배너를 찾지 못했습니다(비로그인 상태). "
-                    "선정자 로그인 후에만 배너가 보이는 사이트일 수 있습니다. open_login_window(url=...)로 로그인 후 다시 시도하거나, "
-                    "배너 이미지 파일이 따로 있으면 write_post의 banner 블록에 path로 직접 넣을 수 있습니다."
+                    f"{host} 페이지가 비로그인 상태라 협찬 배너를 찾지 못했습니다. "
+                    f"로그인 창({resolved_login_url})에서 사용자가 먼저 로그인한 뒤 '로그인 완료'라고 답하면 "
+                    "fetch_sponsor_banner를 다시 호출하세요."
                 ),
             }
         return {
@@ -710,8 +775,9 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
             "banner": None,
             "guidelines_summary": guidelines,
             "message": (
-                f"{host} 캠페인 가이드라인은 읽었지만 페이지에서 협찬 배너를 찾지 못했습니다. "
-                "배너 이미지 파일이 따로 있으면 write_post의 banner 블록에 path(+ link_url)로 직접 넣을 수 있습니다."
+                f"{host} 캠페인 가이드라인은 읽었지만 이 페이지에서 협찬 배너를 찾지 못했습니다. "
+                "배너가 캠페인 모집 페이지가 아닌 '마이페이지 > 선정된 캠페인 > 리뷰 등록/가이드' 페이지에 있다면 "
+                "그 페이지 주소를 알려 주시거나, 배너 이미지 파일이 따로 있으면 write_post의 banner 블록에 path(+ link_url)로 직접 넣을 수 있습니다."
             ),
         }
 

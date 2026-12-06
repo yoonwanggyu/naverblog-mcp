@@ -3,7 +3,7 @@
 네이버 블로그 Chrome 세션, 발행 이중 차단 가드, SmartEditor ONE DOM 조작, 비동기 임시저장 작업과 겹침 기록을 담당하는 폴더입니다.
 
 ## 파일 목록
-- `browser.py`: Playwright 영구 Chrome 세션(`browser_session`), 발행 버튼 페이지 수준 가드(`publish_guard_js`), 네이버·외부 체험단 사이트 수동 로그인 창
+- `browser.py`: Playwright 영구 Chrome 세션(`browser_session`), 발행 버튼 페이지 수준 가드(`publish_guard_js`), 네이버·외부 체험단 사이트(단일/다중 탭 일괄) 수동 로그인 창
 - `editor.py`: SmartEditor ONE 블록 입력(텍스트·사진·나란히·슬라이드·영상·지도·링크·인용구·협찬 배너), `safe_click()`, 텍스트 검증, 임시저장
 - `selectors.py`: SmartEditor ONE CSS 셀렉터 및 버튼 문구 단일 원본
 - `draft_jobs.py`: 80초 타임아웃 방지를 위한 비동기 임시저장 접수·진행 상태·재시작 복구

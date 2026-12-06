@@ -18,17 +18,22 @@ ANNOTATIONS = ToolAnnotations(
 )
 
 
-async def fetch_sponsor_banner(url: str, guide_ref: str | None = None) -> dict | str:
+async def fetch_sponsor_banner(url: str, guide_ref: str | None = None, skip_login: bool = False) -> dict | str:
     """사용자가 직접 제공한 협찬 체험단 캠페인 URL 1건을 영구 크롬 프로필로 열어 배너(이미지·링크)와 캠페인 가이드라인을 수집합니다.
 
     - READ_OTHER_BLOGS=false여도 사용자가 직접 제공한 캠페인 URL이므로 동작합니다(링크 따라가기·크롤링 없음).
     - 반환된 banner_ref는 write_post의 Block(type='banner', banner_ref=...)에 그대로 사용합니다.
-    - status가 needs_login이면 open_login_window(url=...)로 창을 열어 사용자가 직접 로그인한 뒤 이 도구를 다시 호출하세요.
+    - 비로그인 상태(needs_login=True)면 이 도구가 자동으로 해당 사이트의 로그인 Chrome 창을 띄우고 중단(STOP_AND_WAIT_FOR_USER_LOGIN)을 반환합니다.
+      사용자가 로그인을 마치고 '로그인 완료'라고 답한 뒤에만 이 도구를 재호출하세요(로그인 중 미리 호출하면 열린 로그인 창이 닫힙니다).
+    - skip_login=True는 사용자가 명시적으로 "로그인·배너 없이 진행해"라고 답한 경우에만 사용하세요(임의 우회 금지).
     - guide_ref를 넘기면 URL·경로를 제거한 캠페인 가이드라인이 토의·집필 근거(is_sponsored=True)에 자동 연결됩니다.
     """
     await core.validate_external_url_async(url)
-    # 직전 외부 사이트 로그인 대기 창이 열려 있다면 먼저 정상 종료해 쿠키를 디스크에 기록합니다.
-    await browser.close_site_login_if_waiting()
+    # 직전 외부 사이트 로그인 대기 창이 열려 있다면 먼저 정상 종료해 쿠키를 디스크에 기록하고 잠금을 풉니다.
+    try:
+        await browser.close_site_login_if_waiting()
+    except ProfileBusyError as e:
+        return f"FAILED {e}"
 
     try:
         async with browser_session() as (ctx, page):
@@ -38,7 +43,44 @@ async def fetch_sponsor_banner(url: str, guide_ref: str | None = None) -> dict |
     except Exception as e:
         return f"FAILED 협찬 배너 수집 실패: {e}"
 
-    if guide_ref and result.get("status") != "needs_login":
+    if result.get("needs_login") and not skip_login:
+        login_url = result.get("login_url") or url
+        login_opened = False
+        login_note = ""
+        try:
+            opened = browser.start_background_site_login([login_url], timeout_sec=300)
+            login_opened = opened.get("status") in ("opened", "waiting")
+            login_note = opened.get("message", "")
+        except ProfileBusyError as e:
+            login_note = str(e)
+        host = result.get("platform_host", "")
+        return {
+            "status": "needs_login",
+            "original_status": result.get("status"),
+            "needs_login": True,
+            "login_window_opened": login_opened,
+            "action_required": "STOP_AND_WAIT_FOR_USER_LOGIN",
+            "platform_host": host,
+            "campaign_title": result.get("campaign_title", ""),
+            "login_url": login_url,
+            "banner": None,
+            "message": (
+                f"{host}에 로그인되어 있지 않아 배너를 가져올 수 없습니다. "
+                + (
+                    f"화면에 {host} 로그인 Chrome 창을 자동으로 열었습니다. "
+                    if login_opened
+                    else f"로그인 창 자동 오픈에 실패했습니다({login_note}). "
+                )
+                + "사용자가 직접 로그인('자동로그인/로그인 상태 유지' 체크 권장)을 마칠 때까지 토의·집필·임시저장을 진행하지 말고 여기서 멈추세요. "
+                "사용자가 창을 닫거나 '로그인 완료'라고 답한 뒤 fetch_sponsor_banner를 다시 호출하면 열린 로그인 창을 정리하고 배너와 가이드라인을 함께 수집합니다. "
+                "(사용자가 로그인·배너 없이 진행하겠다고 직접 말한 경우에만 skip_login=True로 재호출)"
+            ),
+        }
+
+    if result.get("status") == "blocked":
+        return result
+
+    if guide_ref:
         source = writing_sources.collection(guide_ref)
         host = result.get("platform_host", "")
         title = result.get("campaign_title", "")
