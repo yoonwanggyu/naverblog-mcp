@@ -770,7 +770,7 @@ async def start_youtube_round1(proposal: YoutubeStrategyProposal) -> dict:
 
 async def start_youtube_reduce_round1(sync_job_id: str) -> dict:
     """Map-Reduce 완료 잡(sync_job_id)의 전체 요약집을 기반으로 1회 통합 수익화 토의 Round 1을 시작합니다."""
-    from ...youtube import sync_job as youtube_sync_job  # noqa: PLC0415
+    from naver_blog_writer.youtube import sync_job as youtube_sync_job  # noqa: PLC0415
 
     _require_youtube_council()
     job_res = youtube_sync_job.get_completed(sync_job_id)

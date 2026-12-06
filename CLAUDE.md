@@ -37,34 +37,34 @@ naverblog-mcp/
 ├── CLAUDE.md                                     # 프로젝트 전체 지도·규칙 (단일 원본)
 ├── AGENTS.md                                     # Antigravity/Gemini 루트 진입 포인터 (CLAUDE.md 참조)
 ├── README.md                                     # 사용자용 설치·연결·사용 설명서
-├── agents/
+├── agents/                                       # 에이전트 협업 규약·스크립트 (+ 각 폴더 README.md)
 │   ├── peer_review/
 │   │   ├── code_peer_review.md                   # 코드 작업 시 Claude ↔ Gemini 상호 코드 리뷰 규약
 │   │   └── scripts/peer_review.py                # 상호 코드 리뷰 실행 CLI
 │   └── writing_discussion/
 │       └── write_method_discussion.md            # 블로그 글쓰기 전 마케팅 토의 규약
-├── docs/
-│   ├── images/                                   # README 아키텍처·흐름도 PNG
+├── docs/                                         # 운영 노트·다이어그램 (+ README.md)
+│   ├── images/                                   # README 아키텍처·흐름도 PNG (+ README.md)
 │   └── smarteditor_notes.md                      # SmartEditor ONE DOM 함정·운영 노트
-├── style/
+├── style/                                        # 글쓰기 스타일 가이드·유튜브 전략 (+ README.md)
 │   ├── default.md                                # 최소 기본 글쓰기 가이드
 │   ├── style_guide.md                            # 11절 개인 고정 규칙 틀 (STYLE_GUIDE_PATH)
 │   ├── youtube_guide.md                          # 부록 C 유튜브 글 작성 요령 (자동 갱신, .gitignore 제외)
 │   └── youtube_issues.md                         # 유튜브 최근 이슈·알고리즘 (열람 전용, .gitignore 제외)
-├── src/naver_blog_writer/                        # 핵심 MCP 서버 코드 (아래 4절 분리 규칙 참조)
+├── src/naver_blog_writer/                        # 핵심 MCP 서버 코드 (+ 각 폴더 README.md, 아래 4절 참조)
 │   ├── server.py · config.py · login_cli.py
 │   ├── common/                                   # [공통 기반] 5개 (+ README.md)
 │   ├── youtube/                                  # [유튜브 전용] 2개 (+ README.md)
 │   ├── core/                                     # [블로그 핵심 로직] 하위 3개 패키지 (editor 6·analysis 7·writing 8, 각 README.md)
-│   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 32개 (+ README.md)
+│   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 32개 (+ 각 폴더 README.md)
 │   └── prompts/                                  # [슬래시 프롬프트] /write·/research·/sync-youtube (+ README.md)
-└── tests/                                        # 로컬 회귀 테스트 10종 + tests/mock_editor/
+└── tests/                                        # 로컬 회귀 테스트 10종 + tests/mock_editor/ (+ 각 폴더 README.md)
 ```
 
 ---
 
 ## 4. `src/` 코드 분리 및 작성 규칙 (새 코드 작업 시 필수)
-0. **폴더 `README.md` 필독 및 동기화**: `src/naver_blog_writer/` 하위 폴더(`common/`, `youtube/`, `core/{editor,analysis,writing}/`, `tools/`, `prompts/`)의 코드를 수정하거나 새 파일을 추가하기 전에 **반드시 그 폴더의 `README.md`를 먼저 읽고 세부 규칙을 따르며**, 파일 추가·이동·삭제 시 해당 `README.md`도 함께 갱신한다.
+0. **폴더 `README.md` 필독 및 동기화**: 프로젝트 내 모든 주요 폴더(`src/naver_blog_writer/`, `common/`, `youtube/`, `core/`, `core/{editor,analysis,writing}/`, `tools/`, `tools/{blog,writing,youtube,system}/`, `prompts/`, `agents/`, `docs/`, `style/`, `tests/`)에는 각 폴더의 역할·파일 목록·규칙을 담은 `README.md`를 유지한다. 코드를 수정하거나 새 파일을 추가하기 전에 **반드시 해당 폴더의 `README.md`를 먼저 읽고 세부 규칙을 따르며**, 파일 추가·이동·삭제 시 해당 폴더 및 상위 폴더의 `README.md`도 함께 갱신한다.
 1. **어디에 파일을 둘 것인가**:
    - **`common/`**: 여러 기능에서 공통으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`).
    - **`youtube/`**: 유튜브 채널 수집·Map-Reduce 압축·가이드 렌더링 전용 로직 (`guide`, `sync_job`; `style/youtube_guide.md` 최대 20개 · `style/youtube_issues.md` 최대 12개).
@@ -79,7 +79,7 @@ naverblog-mcp/
    - `common/`은 `core/`, `youtube/`, `tools/`, `prompts/`, `mcp`를 **절대 import하지 않는다.**
    - `common/`, `youtube/`, `core/`는 `mcp`를 **절대 import하지 않는다.**
    - `core/editor/`, `core/analysis/`, `core/writing/`의 `__init__.py`는 순환 import 방지를 위해 **빈 파일(re-export 없음)**로 유지한다.
-   - `core/` 하위 패키지 간 참조 및 `tools/`에서 `core.writing`/`youtube` 참조 시 혼동 방지를 위해 절대 import(`from naver_blog_writer.core.<분류> import ...`, `from naver_blog_writer.youtube import ...`)를 사용한다. `core/writing/editorial_council.py`와 `youtube/` 간 연동은 최소 인터페이스·지연 import로만 허용한다.
+   - `core/` 하위 패키지 간 참조 및 `core/`·`tools/`·`youtube/` 간 교차 참조는 혼동 방지를 위해 절대 import(`from naver_blog_writer.core.<분류> import ...`, `from naver_blog_writer.youtube import ...`)를 사용한다. 위 계층 규칙의 **최소 허용 예외**로 `core/writing/`과 `youtube/` 간 연동은 `style.py → youtube.guide`, `youtube/{guide,sync_job}.py → core.writing.formatting`, `editorial_council.py ↔ youtube/` 지연 import만 허용한다.
 3. **지침 동기화**: 판단 우선순위나 도구 호출 순서를 바꾸면 `style/default.md` 0절, `core/writing/writing_rules.py`, `server.py` `INSTRUCTIONS`, `prompts/write.py`(또는 `prompts/sync_youtube.py`)를 함께 수정한다.
 
 ---

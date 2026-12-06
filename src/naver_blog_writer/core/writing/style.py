@@ -13,9 +13,9 @@ from __future__ import annotations
 import re
 
 from naver_blog_writer.core.analysis import trends
+from naver_blog_writer.youtube import guide as youtube_guide
 
 from ... import config
-from ...youtube import guide as youtube_guide
 
 MY_STYLE_HEADER = """
 

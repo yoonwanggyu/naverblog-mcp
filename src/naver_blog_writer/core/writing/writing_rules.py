@@ -42,7 +42,7 @@ COPY_RULES = """블로그 문안 작성 기준
 - 사진·영상은 촬영 순서(대표 사진 1장 예외)입니다. 끝은 quote 마무리 상자(말풍선·포스트잇·프레임)에 추천 상황과 참여 문구를 2~4줄 씁니다.
   사용자가 요청한 경우에만 마무리 상자 뒤에 부드러운 안내 한 줄과 내 다른 글 링크 1~2개를 둡니다."""
 
-GEMINI_HANDOFF = """작성자에 관계없이 글감 수집 때 scan_media, view_images, extract_video_frames, sponsor_reviews, load_research, my_post_links에는 이번 가이드의 writing_ref를 guide_ref로 보냅니다.
+GEMINI_HANDOFF = """작성자에 관계없이 글감 수집 때 scan_media, view_images, extract_video_frames, sponsor_reviews, fetch_sponsor_banner, load_research, my_post_links에는 이번 가이드의 writing_ref를 guide_ref로 보냅니다.
    협찬 글이면 협찬 사이트·플랫폼을 언급한 공개 블로그를 sponsor_reviews(platform=..., topic=..., guide_ref=...)로 분석해 구성과 표기 패턴을 참고합니다. 협찬 글 제목에는 '[협찬]'을 붙이지 않고(사용자 직접 요청 시 예외), 본문 첫 블록(sponsored)에 협찬 표기를 반드시 둡니다('내돈내산' 금지).
    gemini 모드이고 마케팅 토의(EDITORIAL_DISCUSSION=true)가 켜져 있으면, prepare_writing_packet 직전에 먼저 discuss_post_plan(proposal)으로
    Claude의 초기 전략안과 텍스트 근거(사진 이미지는 전달하지 않음)를 보내 Gemini와 글 구성·말투·용어·키워드 차별화를 토의합니다.
