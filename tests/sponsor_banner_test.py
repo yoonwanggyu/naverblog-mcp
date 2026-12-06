@@ -152,6 +152,59 @@ class MockCampaignHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/forbidden":
             self._send(403, b"<!doctype html><html><head><title>403 Forbidden</title></head><body>403 Forbidden</body></html>")
             return
+        if self.path.startswith("/oauth-login"):
+            keep_open = "keep_open=1" in self.path
+            popup_url = "/plugin/social/popup?provider=naver" + ("&keep_open=1" if keep_open else "")
+            html_body = (
+                "<!doctype html><html><head><title>소셜 로그인</title></head><body>"
+                f"<button id='naver_oauth_btn' onclick=\"window.open('{popup_url}', 'oauth_pop', 'width=500,height=600')\">네이버 로그인</button>"
+                "</body></html>"
+            )
+            self._send(200, html_body.encode("utf-8"), headers={"Set-Cookie": "PHPSESSID=guest_sess; Path=/; HttpOnly"})
+            return
+        if self.path.startswith("/plugin/social/popup"):
+            keep_open = "keep_open=1" in self.path
+            close_js = "" if keep_open else "setTimeout(() => window.close(), 150);"
+            html_body = (
+                "<!doctype html><html><head><title>OAuth Callback</title></head><body>OAuth OK"
+                f"<script>if (window.opener) {{ window.opener.location = '/oauth-campaign'; }} {close_js}</script>"
+                "</body></html>"
+            )
+            self._send(
+                200,
+                html_body.encode("utf-8"),
+                headers={"Set-Cookie": "PHPSESSID=oauth_ok_sess; Path=/; HttpOnly; SameSite=Lax"},
+            )
+            return
+        if self.path.startswith("/oauth-campaign"):
+            cookie_hdr = self.headers.get("Cookie", "")
+            is_ok = "PHPSESSID=oauth_ok_sess" in cookie_hdr
+            is_rotated = "PHPSESSID=rotated_sess" in cookie_hdr
+            if is_ok or is_rotated:
+                title = "ROTATED_SESSION_OK" if is_rotated else "OAUTH_SESSION_OK"
+                extra_headers = (
+                    {"Set-Cookie": "PHPSESSID=rotated_sess; Path=/; HttpOnly; SameSite=Lax"}
+                    if ("rotate=1" in self.path and is_ok)
+                    else None
+                )
+                html_body = f"""<!doctype html><html><head><title>{title}</title></head><body>
+                <header><a href="/logout">로그아웃</a><a href="/mypage">마이페이지</a></header>
+                <main>
+                  <h1>강남맛집 OAuth 캠페인</h1>
+                  <p>제공 내역: 디너 코스 2인</p>
+                  <table>
+                    <tr><th>스폰서배너</th><td><a href="{host}/oauth-banner-link"><img src="{host}/banner.png" alt="#협찬" width="200" height="60"></a><button type="button">복사</button></td></tr>
+                  </table>
+                </main>
+                </body></html>"""
+                self._send(200, html_body.encode("utf-8"), headers=extra_headers)
+                return
+            html_body = """<!doctype html><html><head><title>강남맛집 비로그인</title></head><body>
+            <header><a href="/oauth-login">로그인</a></header>
+            <main><h1>강남맛집 OAuth 캠페인</h1><p>제공 내역: 디너 코스 2인</p></main>
+            </body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
         self._send(404, b"not found")
 
 
@@ -539,6 +592,173 @@ async def main() -> int:
         and sb.known_login_url("reviewplace.co.kr") == "https://www.reviewplace.co.kr/bbs/login.php"
         and sb.known_login_url("unknown-site.example") is None,
     )
+
+    # 5-7. 소셜(OAuth) 세션 쿠키 영구화 순수 함수 단위 검증
+    from naver_blog_writer.core.editor import browser as browser_mod
+
+    extracted_hosts = browser_mod._extract_target_hosts([
+        "https://www.reviewnote.co.kr/sns/login",
+        "https://xn--939au0g4vj8sq.net/bbs/login.php",
+        "https://nid.naver.com/oauth2.0/authorize",
+        "https://kauth.kakao.com/oauth/authorize",
+        "https://accounts.google.com/o/oauth2/v2/auth",
+        "about:blank",
+        "chrome://settings",
+        "",
+    ])
+    check(
+        "_extract_target_hosts: 체험단 호스트만 추출(네이버·소셜·about:blank 제외)",
+        extracted_hosts == {"www.reviewnote.co.kr", "xn--939au0g4vj8sq.net"},
+        str(extracted_hosts),
+    )
+    check(
+        "_cookie_matches_hosts: 정확·상위 도메인 허용, 타 도메인·네이버 차단, IP 정확 일치",
+        browser_mod._cookie_matches_hosts("www.reviewnote.co.kr", extracted_hosts)
+        and browser_mod._cookie_matches_hosts(".reviewnote.co.kr", extracted_hosts)
+        and browser_mod._cookie_matches_hosts(".xn--939au0g4vj8sq.net", extracted_hosts)
+        and not browser_mod._cookie_matches_hosts("evil-reviewnote.co.kr", extracted_hosts)
+        and not browser_mod._cookie_matches_hosts(".naver.com", {"blog.naver.com", "www.reviewnote.co.kr"})
+        and not browser_mod._cookie_matches_hosts("nid.naver.com", {"nid.naver.com"})
+        and browser_mod._cookie_matches_hosts("127.0.0.1", {"127.0.0.1"})
+        and not browser_mod._cookie_matches_hosts("127.0.0.2", {"127.0.0.1"}),
+    )
+    exp_ts = int(time.time()) + 86400
+    c_host_ok = browser_mod._build_persistent_cookie(
+        {"name": "__Host-next-auth.csrf-token", "value": "v", "domain": "www.reviewnote.co.kr", "path": "/", "expires": -1, "secure": True, "httpOnly": True, "sameSite": "Lax"},
+        exp_ts,
+    )
+    c_host_bad = browser_mod._build_persistent_cookie(
+        {"name": "__Host-bad", "value": "v", "domain": ".reviewnote.co.kr", "path": "/", "expires": -1, "secure": True, "httpOnly": True, "sameSite": "Lax"},
+        exp_ts,
+    )
+    c_sec_bad = browser_mod._build_persistent_cookie(
+        {"name": "__Secure-bad", "value": "v", "domain": "www.reviewnote.co.kr", "path": "/", "expires": -1, "secure": False, "httpOnly": True, "sameSite": "Lax"},
+        exp_ts,
+    )
+    c_persist_skip = browser_mod._build_persistent_cookie(
+        {"name": "PHPSESSID", "value": "v", "domain": ".xn--939au0g4vj8sq.net", "path": "/", "expires": exp_ts, "secure": True, "httpOnly": False, "sameSite": "None"},
+        exp_ts,
+    )
+    c_subpath = browser_mod._build_persistent_cookie(
+        {"name": "PHPSESSID", "value": "v", "domain": "example.com", "path": "/bbs", "expires": -1, "secure": True, "httpOnly": True, "sameSite": "Lax"},
+        exp_ts,
+    )
+    check(
+        "_build_persistent_cookie: __Host- url 변환·조건 미충족 거부·영구 쿠키 제외·경로 유지",
+        c_host_ok is not None
+        and c_host_ok.get("url") == "https://www.reviewnote.co.kr/"
+        and "domain" not in c_host_ok
+        and c_host_bad is None
+        and c_sec_bad is None
+        and c_persist_skip is None
+        and c_subpath is not None
+        and c_subpath.get("domain") == "example.com"
+        and c_subpath.get("path") == "/bbs",
+        str((c_host_ok, c_host_bad, c_sec_bad, c_persist_skip, c_subpath))[:140],
+    )
+
+    # 5-8. 실브라우저 OAuth 세션 쿠키 영구화 통합 검증 (격리 프로필 3종: closed_for_fetch / closed_by_user+팝업잔류 / 세션회전+네이버격리)
+    orig_browser_session = browser_mod.browser_session
+
+    @asynccontextmanager
+    async def _headless_real_session(headless: bool | None = None):
+        async with orig_browser_session(headless=True) as pair:
+            yield pair
+
+    with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_test_loopback), \
+            patch.object(browser_mod, "browser_session", side_effect=_headless_real_session):
+        # 5-8a. 팝업 OAuth → close_site_login_if_waiting(closed_for_fetch) → 새 browser_session에서 로그인 유지 + 배너 수집
+        prof_a = tmp / "oauth_prof_a"
+        with patch.object(config, "PROFILE_DIR", prof_a):
+            stop_a = asyncio.Event()
+            seen_ctx: list = []
+
+            @asynccontextmanager
+            async def _capture_ctx_session(headless: bool | None = None):
+                async with orig_browser_session(headless=True) as (c, p):
+                    seen_ctx.append((c, p))
+                    yield c, p
+
+            with patch.object(browser_mod, "browser_session", side_effect=_capture_ctx_session):
+                task_a = asyncio.create_task(browser_mod._interactive_site_login([f"{BASE}/oauth-login"], 30, stop_a))
+                for _ in range(50):
+                    if seen_ctx and "/oauth-login" in (seen_ctx[0][1].url or ""):
+                        break
+                    await asyncio.sleep(0.1)
+                ctx_a, page_a = seen_ctx[0]
+                # 네이버 세션 쿠키도 함께 심어 격리 여부 검증
+                await ctx_a.add_cookies([{"name": "NID_TMP", "value": "x", "domain": ".naver.com", "path": "/", "secure": True}])
+                await page_a.click("#naver_oauth_btn")
+                for _ in range(40):
+                    if "/oauth-campaign" in (page_a.url or ""):
+                        break
+                    await asyncio.sleep(0.1)
+                browser_mod._site_login_task = task_a
+                browser_mod._site_login_stop = stop_a
+                try:
+                    res_oauth = await tool_mod.fetch_sponsor_banner(f"{BASE}/oauth-campaign?rotate=1")
+                finally:
+                    browser_mod._site_login_task = None
+                    browser_mod._site_login_stop = None
+            check(
+                "OAuth 팝업 로그인(closed_for_fetch) → 새 세션 재시작 후 로그인 유지 및 배너 수집",
+                isinstance(res_oauth, dict)
+                and res_oauth.get("status") == "ok"
+                and (res_oauth.get("banner") or {}).get("link_url") == f"{BASE}/oauth-banner-link",
+                str(res_oauth)[:120],
+            )
+            # 5-8b. 방금 호출(?rotate=1)에서 회전된 세션 쿠키(rotated_sess)도 다음 세션까지 유지 + 네이버 세션 쿠키 미승격
+            res_rot = await tool_mod.fetch_sponsor_banner(f"{BASE}/oauth-campaign")
+            async with orig_browser_session(headless=True) as (chk_ctx, _):
+                naver_cookies = [c for c in await chk_ctx.cookies() if "naver.com" in c.get("domain", "")]
+            check(
+                "fetch_sponsor_banner 중 회전된 세션 쿠키 유지 및 네이버 세션 쿠키 미승격 격리",
+                isinstance(res_rot, dict)
+                and res_rot.get("status") == "ok"
+                and res_rot.get("campaign_title") == "ROTATED_SESSION_OK"
+                and not any(c.get("name") == "NID_TMP" for c in naver_cookies),
+                f"title={res_rot.get('campaign_title') if isinstance(res_rot, dict) else res_rot}, naver={len(naver_cookies)}",
+            )
+
+        # 5-8c. 팝업이 /plugin/social/popup에 남은 채 사용자가 모든 탭을 닫음(closed_by_user) → 새 세션 로그인 유지 확인
+        prof_b = tmp / "oauth_prof_b"
+        with patch.object(config, "PROFILE_DIR", prof_b):
+            stop_b = asyncio.Event()
+            seen_ctx_b: list = []
+
+            @asynccontextmanager
+            async def _capture_ctx_session_b(headless: bool | None = None):
+                async with orig_browser_session(headless=True) as (c, p):
+                    seen_ctx_b.append((c, p))
+                    yield c, p
+
+            with patch.object(browser_mod, "browser_session", side_effect=_capture_ctx_session_b):
+                task_b = asyncio.create_task(
+                    browser_mod._interactive_site_login([f"{BASE}/oauth-login?keep_open=1"], 30, stop_b)
+                )
+                for _ in range(50):
+                    if seen_ctx_b and "/oauth-login" in (seen_ctx_b[0][1].url or ""):
+                        break
+                    await asyncio.sleep(0.1)
+                ctx_b, page_b = seen_ctx_b[0]
+                await page_b.click("#naver_oauth_btn")
+                for _ in range(40):
+                    if "/oauth-campaign" in (page_b.url or "") and len(ctx_b.pages) >= 2:
+                        break
+                    await asyncio.sleep(0.1)
+                # 팝업이 /plugin/social/popup에 남아 있는 상태에서 모든 탭을 닫아 closed_by_user 시뮬레이션
+                for p_open in list(ctx_b.pages):
+                    await p_open.close()
+                res_b_login = await task_b
+            res_b_fetch = await tool_mod.fetch_sponsor_banner(f"{BASE}/oauth-campaign")
+            check(
+                "OAuth 팝업 잔류 상태 수동 창 닫기(closed_by_user) → 새 세션 로그인 유지 및 배너 수집",
+                res_b_login.get("status") == "closed_by_user"
+                and isinstance(res_b_fetch, dict)
+                and res_b_fetch.get("status") == "ok"
+                and res_b_fetch.get("campaign_title") == "OAUTH_SESSION_OK",
+                f"login={res_b_login.get('status')}, fetch={res_b_fetch.get('status') if isinstance(res_b_fetch, dict) else res_b_fetch}",
+            )
 
     # 6. 캐시 TTL 만료 정리 검증
     exp_ref = sb.save_banner_cache_sync({"image_url": "https://example.com/a.png"})

@@ -9,12 +9,15 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import subprocess
 import sys
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
@@ -244,35 +247,221 @@ def background_login_state() -> dict | None:
 # ---------------------------------------------------------------- 외부 사이트(체험단) 백그라운드 로그인
 # 네이버 로그인 상태(_login_task/_login_result)와 분리해 관리합니다.
 # 종료 조건은 2가지뿐입니다: ① 사용자가 창을 직접 닫음 ② 다음 fetch_sponsor_banner 호출 시 close_site_login_if_waiting() 호출.
+# 소셜(네이버·카카오 등) OAuth 로그인은 '자동로그인' 체크박스 없이 세션 전용 쿠키(expires=-1)만 발급하는 경우가 많아
+# ctx.close() 때 사라지지 않도록 대상 체험단 도메인 한정으로 만료 시각(14일)을 부여해 영구 프로필에 유지합니다.
+
+SITE_SESSION_COOKIE_TTL_SEC = 14 * 86400
+_NEVER_PROMOTE_DOMAINS = frozenset({
+    "naver.com",
+    "kakao.com",
+    "daum.net",
+    "google.com",
+    "apple.com",
+    "instagram.com",
+    "facebook.com",
+    "meta.com",
+})
+_OAUTH_HOST_SUFFIXES = (
+    "nid.naver.com",
+    "kauth.kakao.com",
+    "accounts.google.com",
+    "appleid.apple.com",
+    "api.instagram.com",
+)
+_VALID_SAME_SITE = frozenset({"Strict", "Lax", "None"})
 
 _site_login_task: asyncio.Task | None = None
 _site_login_stop: asyncio.Event | None = None
 
 
+def _host_matches_suffix(host: str, suffixes: Sequence[str] | frozenset[str]) -> bool:
+    norm = (host or "").strip().lower().lstrip(".").rstrip(".")
+    if not norm:
+        return False
+    return any(norm == s or norm.endswith("." + s) for s in suffixes)
+
+
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def _extract_target_hosts(target_urls: Sequence[str]) -> set[str]:
+    """http/https URL 목록에서 쿠키 영구화 대상 호스트 집합을 추출합니다(네이버·소셜 제공자 제외)."""
+    hosts: set[str] = set()
+    for raw in target_urls:
+        u = (raw or "").strip()
+        if not u:
+            continue
+        parsed = urlparse(u)
+        if parsed.scheme.lower() not in ("http", "https"):
+            continue
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        if not host or _host_matches_suffix(host, _NEVER_PROMOTE_DOMAINS):
+            continue
+        hosts.add(host)
+    return hosts
+
+
+def _cookie_matches_hosts(cookie_domain: str, target_hosts: set[str]) -> bool:
+    """RFC 6265 상위 도메인 규칙으로 쿠키 도메인이 대상 호스트에 속하는지 확인합니다."""
+    cd = (cookie_domain or "").strip().lower().lstrip(".").rstrip(".")
+    if not cd or _host_matches_suffix(cd, _NEVER_PROMOTE_DOMAINS):
+        return False
+    for host in target_hosts:
+        if _is_ip_literal(host):
+            if cd == host:
+                return True
+        elif cd == host or (host.endswith("." + cd) and "." in cd):
+            return True
+    return False
+
+
+def _build_persistent_cookie(cookie: dict, expires_ts: int) -> dict | None:
+    """세션 전용 쿠키(expires <= 0)를 ctx.add_cookies()용 영구 쿠키 dict로 변환합니다.
+
+    - 이미 만료 시각이 있는 영구 쿠키(expires > 0)는 건드리지 않고 None을 반환합니다.
+    - `__Host-` 접두사 쿠키는 RFC 6265bis 조건(secure=True, path="/", host-only)을
+      모두 충족할 때만 `url` 형식으로 변환하며, 조건 미충족 시 None으로 건너뜁니다.
+    - `__Secure-` 접두사 쿠키는 secure=True가 아니면 None으로 건너뜁니다.
+    """
+    try:
+        if float(cookie.get("expires", -1)) > 0:
+            return None
+    except (TypeError, ValueError):
+        pass
+    name = (cookie.get("name") or "").strip()
+    domain = (cookie.get("domain") or "").strip()
+    if not name or not domain:
+        return None
+    raw_path = (cookie.get("path") or "/").strip() or "/"
+    path = raw_path if raw_path.startswith("/") else "/" + raw_path
+    secure = bool(cookie.get("secure", False))
+    http_only = bool(cookie.get("httpOnly", False))
+    same_site = cookie.get("sameSite")
+    is_host_only = not domain.startswith(".")
+
+    payload: dict = {
+        "name": name,
+        "value": cookie.get("value", ""),
+        "expires": expires_ts,
+        "httpOnly": http_only,
+        "secure": secure,
+    }
+    if same_site in _VALID_SAME_SITE and not (same_site == "None" and not secure):
+        payload["sameSite"] = same_site
+
+    if name.startswith("__Host-"):
+        if not secure or path != "/" or not is_host_only:
+            return None
+        payload["url"] = f"https://{domain}/"
+        return payload
+    if name.startswith("__Secure-") and not secure:
+        return None
+    payload["domain"] = domain
+    payload["path"] = path
+    return payload
+
+
+def _is_oauth_in_progress(ctx: BrowserContext) -> bool:
+    """열린 탭 중 OAuth 제공자 인증 화면이나 소셜 팝업 콜백이 진행 중이면 True."""
+    try:
+        pages = list(ctx.pages)
+    except Exception:
+        return False
+    for p in pages:
+        try:
+            if p.is_closed():
+                continue
+            parsed = urlparse(p.url or "")
+        except Exception:
+            continue
+        host = (parsed.hostname or "").strip().lower()
+        path = (parsed.path or "").lower()
+        if _host_matches_suffix(host, _OAUTH_HOST_SUFFIXES) or "/plugin/social/popup" in path:
+            return True
+    return False
+
+
+async def promote_session_cookies(
+    ctx: BrowserContext,
+    target_urls: Sequence[str],
+    ttl_sec: int = SITE_SESSION_COOKIE_TTL_SEC,
+) -> int:
+    """대상 외부 사이트의 세션 전용 쿠키(expires <= 0)에 만료 시각을 부여해 재시작 후에도 유지합니다.
+
+    네이버·카카오·구글 등 인증 제공자 도메인의 쿠키는 절대 변경하지 않으며 쿠키 값은 로깅하지 않습니다.
+    """
+    target_hosts = _extract_target_hosts(target_urls)
+    if not target_hosts:
+        return 0
+    all_cookies = await ctx.cookies()
+    expires_ts = int(time.time()) + ttl_sec
+    to_add: list[dict] = []
+    for c in all_cookies:
+        if not _cookie_matches_hosts(c.get("domain", ""), target_hosts):
+            continue
+        built = _build_persistent_cookie(c, expires_ts)
+        if built is not None:
+            to_add.append(built)
+    if not to_add:
+        return 0
+    promoted = 0
+    try:
+        await ctx.add_cookies(to_add)
+        promoted = len(to_add)
+    except Exception:
+        for item in to_add:
+            try:
+                await ctx.add_cookies([item])
+                promoted += 1
+            except Exception as e:
+                log.debug("세션 쿠키 개별 영구화 건너뜀(%s): %s", item.get("name", ""), type(e).__name__)
+    if promoted:
+        log.info("외부 사이트 세션 쿠키 영구화: %d건 (%s)", promoted, ", ".join(sorted(target_hosts)))
+    return promoted
+
+
 async def _interactive_site_login(urls: list[str], timeout_sec: int, stop_event: asyncio.Event) -> dict:
     async with browser_session(headless=False) as (ctx, page):
+        scope_urls: list[str] = list(urls)
         for idx, u in enumerate(urls):
             tab = page if idx == 0 else await ctx.new_page()
             try:
                 await tab.goto(u, wait_until="domcontentloaded", timeout=25000)
+                if tab.url and tab.url not in scope_urls:
+                    scope_urls.append(tab.url)
             except Exception as e:
                 log.warning("외부 사이트 로그인 탭 열기 실패(%s): %s", u, e)
         log.info("외부 사이트 로그인 창을 열었습니다(%d개 탭). 최대 %s초 대기합니다.", len(urls), timeout_sec)
         waited = 0.0
-        while waited < timeout_sec:
-            if stop_event.is_set():
-                await asyncio.sleep(0.5)  # 쿠키 디스크 기록 여유
-                return {"status": "closed_for_fetch", "message": "로그인 창을 닫고 수집을 진행합니다."}
-            try:
-                if not ctx.pages or all(p.is_closed() for p in ctx.pages):
+        try:
+            while waited < timeout_sec:
+                if stop_event.is_set():
+                    return {"status": "closed_for_fetch", "message": "로그인 창을 닫고 수집을 진행합니다."}
+                try:
+                    if not ctx.pages or all(p.is_closed() for p in ctx.pages):
+                        return {"status": "closed_by_user", "message": "사용자가 로그인 창을 닫았습니다."}
+                except Exception:
                     return {"status": "closed_by_user", "message": "사용자가 로그인 창을 닫았습니다."}
-            except Exception:
-                return {"status": "closed_by_user", "message": "사용자가 로그인 창을 닫았습니다."}
+                if not _is_oauth_in_progress(ctx):
+                    try:
+                        await promote_session_cookies(ctx, scope_urls)
+                    except Exception as e:
+                        log.debug("대기 중 세션 쿠키 영구화 일시 생략: %s", type(e).__name__)
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    waited += 1.0
+            return {"status": "timeout", "message": f"{timeout_sec}초가 지나 로그인 창을 닫았습니다."}
+        finally:
             try:
-                await asyncio.wait_for(stop_event.wait(), timeout=1.0)
-            except asyncio.TimeoutError:
-                waited += 1.0
-        return {"status": "timeout", "message": f"{timeout_sec}초가 지나 로그인 창을 닫았습니다."}
+                await promote_session_cookies(ctx, scope_urls)
+            except Exception as e:
+                log.debug("외부 사이트 로그인 종료 시 세션 쿠키 영구화 생략: %s", type(e).__name__)
 
 
 def _log_site_login_done(task: asyncio.Task) -> None:
@@ -305,12 +494,14 @@ def start_background_site_login(urls: list[str], timeout_sec: int) -> dict:
     if len(clean_urls) == 1:
         msg = (
             f"화면에 외부 사이트 로그인 창({clean_urls[0]})을 열었습니다. 비밀번호는 저장하지 않으며 로그인 쿠키만 영구 프로필에 남습니다. "
-            "로그인('자동로그인/로그인 상태 유지' 체크 권장)을 마친 뒤 창을 닫거나 '로그인 완료'라고 말씀해 주시면 배너 수집을 재개합니다."
+            "직접 로그인('자동로그인' 체크 권장) 또는 네이버·카카오 등 간편로그인을 마치고 사이트 화면으로 돌아온 것을 확인한 뒤 "
+            "창을 닫거나 '로그인 완료'라고 말씀해 주시면 배너 수집을 재개합니다."
         )
     else:
         msg = (
             f"화면에 체험단 사이트 로그인 창({len(clean_urls)}개 탭)을 열었습니다. 비밀번호는 저장하지 않으며 로그인 쿠키만 영구 프로필에 남습니다. "
-            "각 탭에서 한 번씩 로그인('자동로그인/로그인 상태 유지' 체크 권장)을 마친 뒤 브라우저 창을 닫거나 '로그인 완료'라고 말씀해 주세요."
+            "각 탭에서 한 번씩 로그인(직접 로그인 또는 네이버·카카오 등 간편로그인)을 마치고 사이트 화면으로 돌아온 것을 확인한 뒤 "
+            "브라우저 창을 닫거나 '로그인 완료'라고 말씀해 주세요."
         )
     return {
         "status": "opened",

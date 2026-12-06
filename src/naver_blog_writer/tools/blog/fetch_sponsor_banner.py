@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+
 from mcp.types import ToolAnnotations
 
 from naver_blog_writer.core.analysis import sponsor_banner as core
 from naver_blog_writer.core.editor import browser
 from naver_blog_writer.core.editor.browser import ProfileBusyError, browser_session
 from naver_blog_writer.core.writing import writing_sources
+
+log = logging.getLogger(__name__)
 
 ANNOTATIONS = ToolAnnotations(
     title="협찬 배너·가이드 수집",
@@ -38,6 +42,12 @@ async def fetch_sponsor_banner(url: str, guide_ref: str | None = None, skip_logi
     try:
         async with browser_session() as (ctx, page):
             result = await core.fetch_campaign_banner(ctx, page, url)
+            if not result.get("needs_login") and result.get("status") != "blocked":
+                try:
+                    # 캠페인 단축 URL 리다이렉트 호스트와 세션 회전 쿠키까지 함께 유지(네이버·소셜 도메인은 내부에서 제외)
+                    await browser.promote_session_cookies(ctx, [url, page.url])
+                except Exception as e:
+                    log.warning("협찬 사이트 세션 쿠키 영구화 중 예외(무시하고 수집 결과 반환): %s", e)
     except (ProfileBusyError, ValueError):
         raise
     except Exception as e:
@@ -71,7 +81,8 @@ async def fetch_sponsor_banner(url: str, guide_ref: str | None = None, skip_logi
                     if login_opened
                     else f"로그인 창 자동 오픈에 실패했습니다({login_note}). "
                 )
-                + "사용자가 직접 로그인('자동로그인/로그인 상태 유지' 체크 권장)을 마칠 때까지 토의·집필·임시저장을 진행하지 말고 여기서 멈추세요. "
+                + "사용자가 직접 로그인('자동로그인/로그인 상태 유지' 체크 권장) 또는 네이버·카카오 등 간편로그인을 마치고 "
+                "사이트 화면으로 돌아올 때까지 토의·집필·임시저장을 진행하지 말고 여기서 멈추세요. "
                 "사용자가 창을 닫거나 '로그인 완료'라고 답한 뒤 fetch_sponsor_banner를 다시 호출하면 열린 로그인 창을 정리하고 배너와 가이드라인을 함께 수집합니다. "
                 "(사용자가 로그인·배너 없이 진행하겠다고 직접 말한 경우에만 skip_login=True로 재호출)"
             ),
