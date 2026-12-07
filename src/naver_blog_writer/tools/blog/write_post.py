@@ -65,7 +65,7 @@ class Block(BaseModel):
     suggestions: list[str] | None = Field(default=None, description="fill: 추천 문구 3개. 직접 입력 자리 아래에 머리말 없이 한 줄씩 들어가고 사용자가 골라 고쳐 씁니다")
     style: QuoteStyle | None = Field(default=None, description="subtitle의 인용구 모양(비우면 SUBTITLE_STYLE). "
                                                                "quote는 quotation_bubble(말풍선, 기본), quotation_postit(포스트잇), quotation_corner(프레임) 중 하나")
-    path: str | None = Field(default=None, description="image의 사진, video의 영상 절대경로 (scan_media 결과의 path)")
+    path: str | None = Field(default=None, description="image의 사진, video의 영상 절대경로 (scan_media 결과의 path). banner에서는 사용자가 배너 이미지 파일을 직접 제공한 로컬 업로드 백업용으로만 사용")
     video_title: str | None = Field(default=None, description="video의 제목(최대 40자). 비우면 글 제목을 씁니다")
     user_selected: bool = Field(default=False, description="video: 폴더에 영상이 여러 개일 때 사용자가 이 영상을 고른 뒤에만 true")
     caption: str | None = Field(default=None, description="image의 사진 설명 (선택). 전체 사진의 절반 정도에만")
@@ -76,7 +76,7 @@ class Block(BaseModel):
     address: str | None = Field(default=None, description="place의 주소. find_place 결과의 place_block.address (같은 이름 지점 구분용)")
     place_id: str | None = Field(default=None, description="place의 네이버 장소 ID. find_place 결과의 place_block.place_id (같은 장소 리뷰 확인용)")
     url: str | None = Field(default=None, description="link의 주소. my_post_links 결과의 url(내 블로그 글만)")
-    banner_ref: str | None = Field(default=None, description="banner: fetch_sponsor_banner가 반환한 banner_ref(권장)")
+    banner_ref: str | None = Field(default=None, description="banner: fetch_sponsor_banner가 반환한 banner_ref(권장). HEADLESS=false(기본)에서는 로컬 파일 업로드가 아니라 클립보드 HTML 붙여넣기(clipboard_paste)로 원본 외부 추적 img src와 링크를 그대로 유지해 삽입하며 대표사진 배지를 뺏지 않음")
     link_url: str | None = Field(default=None, description="banner(path 지정 시 선택): 배너 클릭 시 이동할 외부 http/https URL")
     alt_text: str | None = Field(default=None, description="banner(선택): 배너 대체 문구")
 
@@ -356,6 +356,7 @@ async def write_post(
     - sponsored: 협찬이면 명확한 대가성 표기 문구를 넣습니다(본문 맨 첫 블록으로 항상 최우선 입력). 제목에는 '[협찬]'을 붙이지 않고,
       '내돈내산'은 쓸 수 없습니다(누락된 협찬 표기·'내돈내산' 제목은 저장 거부). banner 블록은 sponsored 텍스트 표기를 대체하지 않으며,
       상단 배너는 blocks[0](sponsored 직후), 하단 배너는 마무리 상자(quote) 뒤에 둡니다.
+      banner_ref를 넘기면 HEADLESS=false(기본)에서 로컬 파일 업로드가 아니라 클립보드 붙여넣기(clipboard_paste)로 원본 외부 추적 img src와 링크를 그대로 유지합니다(path는 사용자가 이미지 파일을 직접 준 백업 업로드용).
     - tags: 최소 10개~최대 30개(네이버 한도). 식당명·위치·커플데이트·핵심 메뉴 등 검색 노출에 유리한 태그를 본문 끝에 #태그로 넣습니다.
     - main_keyword, hook_pattern(도입 유형): 최근 글과 겹치는지 비교하는 데 쓰고, 기록에도 남깁니다. 항상 채웁니다.
     - dry_run=true: 브라우저 없이 정리 결과와 경고(lint, 겹침)만 돌려줍니다. 먼저 한 번 호출하세요.

@@ -72,9 +72,10 @@ Reviewer는 매 라운드에서 다음 항목을 최우선으로 점검한다.
    - `asyncio` 이벤트 루프를 막는 동기 I/O가 없는가(`asyncio.to_thread` 필요 여부)?
    - 타임아웃, 외부 프로세스 종료/좀비화, 부분 실패, 깨진 JSON, 빈 입력, 대량 입력(예: 사진 100장 이상)에서 안전하게 실패하는가?
    - 한글 파일명 NFC/NFD 정규화, 경로 검증(`media.check_allowed`), 원자적 파일 교체(`os.replace`)가 누락되지 않았는가?
-4. **프로젝트 규칙 및 일관성 (`CLAUDE.md`)**
+4. **프로젝트 규칙 및 일관성 (`CLAUDE.md` · `tests/TESTING_POLICY.md`)**
    - 발행 버튼 차단 가드, 하루 임시저장 한도, `print()` 금지(stdio 오염 방지), `selectors.py` 분리, `server.py`·`prompts/write.py`·`writing_rules.py` 동기화 규칙을 지켰는가?
-   - 새 동작과 회귀 방지 케이스가 `tests/`에 반영되었는가?
+   - 새 동작과 회귀 방지 케이스가 V-모델 계층(`tests/unit/`, `integration/`, `system/`, `fixtures/`)에 반영되었는가?
+   - **Mock-실환경 괴리 점검**: 새 테스트가 구현 코드의 가정을 그대로 베낀 가짜 Mock만 검증하고 있지 않은가? MCP 도구 설명 변경 시 LLM 오판 가능성(`mcp_contract_test`)과 실환경 미검증 경계가 `tests/reports/latest_report.md` 및 `history.md`에 정직하게 기록되었는가?
 
 ---
 

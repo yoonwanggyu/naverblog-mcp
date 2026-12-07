@@ -58,13 +58,13 @@ naverblog-mcp/
 │   ├── core/                                     # [블로그 핵심 로직] 하위 3개 패키지 (editor 6·analysis 7·writing 8, 각 README.md)
 │   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 32개 (+ 각 폴더 README.md)
 │   └── prompts/                                  # [슬래시 프롬프트] /write·/research·/sync-youtube (+ README.md)
-└── tests/                                        # 로컬 회귀 테스트 10종 + tests/mock_editor/ (+ 각 폴더 README.md)
+└── tests/                                        # V-모델 4계층 무결성 테스트 (unit/·integration/·system/·acceptance/·fixtures/·mock_editor/·reports/ + TESTING_POLICY.md + run_integrity.py)
 ```
 
 ---
 
 ## 4. `src/` 코드 분리 및 작성 규칙 (새 코드 작업 시 필수)
-0. **폴더 `README.md` 필독 및 동기화**: 프로젝트 내 모든 주요 폴더(`src/naver_blog_writer/`, `common/`, `youtube/`, `core/`, `core/{editor,analysis,writing}/`, `tools/`, `tools/{blog,writing,youtube,system}/`, `prompts/`, `agents/`, `docs/`, `style/`, `tests/`)에는 각 폴더의 역할·파일 목록·규칙을 담은 `README.md`를 유지한다. 코드를 수정하거나 새 파일을 추가하기 전에 **반드시 해당 폴더의 `README.md`를 먼저 읽고 세부 규칙을 따르며**, 파일 추가·이동·삭제 시 해당 폴더 및 상위 폴더의 `README.md`도 함께 갱신한다.
+0. **폴더 `README.md` 필독 및 동기화**: 프로젝트 내 모든 주요 폴더(`src/naver_blog_writer/`, `common/`, `youtube/`, `core/`, `core/{editor,analysis,writing}/`, `tools/`, `tools/{blog,writing,youtube,system}/`, `prompts/`, `agents/`, `docs/`, `style/`, `tests/`, `tests/{unit,integration,system,acceptance,fixtures,mock_editor,reports}/`)에는 각 폴더의 역할·파일 목록·규칙을 담은 `README.md`를 유지한다. 코드를 수정하거나 새 파일을 추가하기 전에 **반드시 해당 폴더의 `README.md`를 먼저 읽고 세부 규칙을 따르며**, 파일 추가·이동·삭제 시 해당 폴더 및 상위 폴더의 `README.md`도 함께 갱신한다.
 1. **어디에 파일을 둘 것인가**:
    - **`common/`**: 여러 기능에서 공통으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`).
    - **`youtube/`**: 유튜브 채널 수집·Map-Reduce 압축·가이드 렌더링 전용 로직 (`guide`, `sync_job`; `style/youtube_guide.md` 최대 20개 · `style/youtube_issues.md` 최대 12개).
@@ -96,28 +96,25 @@ naverblog-mcp/
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용, 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
 - **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 **`docs/smarteditor_notes.md`**를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
 - **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다.
+- **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트 통과만으로 완료 보고하지 않는다. 모든 코드 변경은 **`tests/TESTING_POLICY.md`**의 5단계 프로토콜에 따라 `tests/run_integrity.py`(정적 `ruff` → L1 단위 → L2 통합 → L3 시스템 계약·실패 DOM 픽스처)를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 체크리스트를 **`tests/reports/latest_report.md`**와 **`tests/reports/history.md`**에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
 - **기술 스택**: Python 3.10+, `uv` (`uv.lock` 유지, 새 패키지는 `uv add`), MCP Python SDK **1.x FastMCP** (`mcp[cli]>=1.25,<2`), Playwright async API, Pillow + pillow-heif, imageio-ffmpeg, yt-dlp.
 
 ---
 
-## 6. 실행 및 검증 명령어
-코드를 바꾼 뒤에는 반드시 `ruff`와 아래 **10개 회귀 테스트를 모두 통과**시킨 뒤 보고합니다. (최상위 `scripts/` 폴더는 `agents/peer_review/scripts/`로 통합됨.)
+## 6. 실행 및 검증 명령어 (V-모델 4계층 무결성 테스트)
+코드를 바꾼 뒤에는 반드시 **`tests/TESTING_POLICY.md`** 절차에 따라 통합 실행기(`run_integrity.py`)로 `ruff` + L1(단위 4종) + L2(통합 6종) + L3(시스템 계약·실패 DOM 픽스처 2종)을 모두 통과시키고, **`tests/reports/latest_report.md`**와 **`tests/reports/history.md`**를 갱신한 뒤 보고합니다.
 
 ```bash
-uv sync                                                    # .venv 생성 (uv.lock 기준)
-uvx ruff check src tests agents                            # 전체 린트 검사
-uv run python tests/formatting_test.py                     # 본문 정리·제목·협찬·배너 위치·AI 티·draft_review
-uv run python tests/archive_test.py                        # 겹침 경고·치명 분류·수정 범위 (18항목)
-uv run python tests/folders_test.py                        # 폴더 찾기·촬영시각 정렬·카메라 컷 (35항목)
-uv run python tests/youtube_guide_test.py                  # 유튜브 수집·Map-Reduce·style/ 경로 격리 (47항목)
-uv run python tests/gemini_writer_test.py                  # 마케팅/유튜브 토의·Gemini 1·2차 집필·32개 도구 순서
-uv run python tests/peer_review_test.py                    # 상호 코드 리뷰 CLI 1~2R·Fallback (10항목)
-BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py     # 장소·내 글·리뷰·협찬·경향 분석 (46항목)
-BROWSER_CHANNEL=chrome uv run python tests/sponsor_banner_test.py # 협찬 배너 수집·SSRF/리다이렉트 차단·캐시·패킷 연동
-BROWSER_CHANNEL=chrome uv run python tests/mock_editor_test.py    # 가짜 에디터·발행 차단·협찬/배너 가드
-BROWSER_CHANNEL=chrome uv run python tests/draft_job_test.py      # stdio MCP 접수·조회·재시작 복구
+uv sync                                                                # .venv 생성 (uv.lock 기준)
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report  # 전체 무결성 테스트 (ruff + L1~L3) + 리포트 표 갱신
+
+# 계층별 개별 실행
+uv run python tests/run_integrity.py --layer unit                      # L1 단위 (formatting·archive·folders·peer_review)
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer integration # L2 통합 (youtube·gemini·place_blog·sponsor_banner·mock_editor·draft_job)
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer system      # L3 시스템 (mcp_contract·fixture_replay)
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer system --live # L3 실환경 읽기 전용 스모크 포함
 ```
 
 - 서버 직접 실행: `uv run naver-blog-writer` / 터미널 로그인: `uv run naver-blog-login`
 - 환경 변수 우선순위: Claude Desktop `env` > 레포 `.env`(gitignore) > 코드 기본값. 테스트는 `NBW_NO_DOTENV=1` + `YOUTUBE_GUIDE_DIR=<tmp>`로 격리한다.
-- 세부 문서: 설치·사용법 [`README.md`](./README.md) · 에디터 DOM 함정 [`docs/smarteditor_notes.md`](./docs/smarteditor_notes.md) · 코드 리뷰 [`agents/peer_review/code_peer_review.md`](./agents/peer_review/code_peer_review.md) · 마케팅 토의 [`agents/writing_discussion/write_method_discussion.md`](./agents/writing_discussion/write_method_discussion.md)
+- 세부 문서: 설치·사용법 [`README.md`](./README.md) · 테스트·무결성 규약 [`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md) · 최신 검증 리포트 [`tests/reports/latest_report.md`](./tests/reports/latest_report.md) · 누적 이력 [`tests/reports/history.md`](./tests/reports/history.md) · 에디터 DOM 함정 [`docs/smarteditor_notes.md`](./docs/smarteditor_notes.md) · 코드 리뷰 [`agents/peer_review/code_peer_review.md`](./agents/peer_review/code_peer_review.md) · 마케팅 토의 [`agents/writing_discussion/write_method_discussion.md`](./agents/writing_discussion/write_method_discussion.md)

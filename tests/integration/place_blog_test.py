@@ -1,7 +1,7 @@
 """장소 데이터 해석, 내 블로그 최근 글 읽기('내 스타일'), 같은 장소 리뷰 분석, 주제별 최신 경향을 로컬 가짜 페이지로 검증합니다.
 네이버에 접속하지 않습니다.
 
-    BROWSER_CHANNEL=chrome uv run python tests/place_blog_test.py
+    BROWSER_CHANNEL=chrome uv run python tests/integration/place_blog_test.py
 """
 
 import asyncio

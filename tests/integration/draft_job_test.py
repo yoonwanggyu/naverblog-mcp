@@ -1,6 +1,6 @@
 """실제 stdio MCP 연결로 느린 임시저장 접수·조회·중복·재시작을 검증합니다. 네이버 접속 없음.
 
-    NBW_TEST_SAVE_DELAY_S=81 BROWSER_CHANNEL=chrome uv run python tests/draft_job_test.py
+    NBW_TEST_SAVE_DELAY_S=81 BROWSER_CHANNEL=chrome uv run python tests/integration/draft_job_test.py
 """
 
 import asyncio
@@ -120,7 +120,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--server"]:
         serve()
     else:
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(HERE.parent / "mock_editor"))
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(HERE.parents[1] / "mock_editor"))
         with tempfile.TemporaryDirectory(prefix="nbw_job_") as tmp, http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as site:
             threading.Thread(target=site.serve_forever, daemon=True).start()
             try:

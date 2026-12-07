@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>[서울 종로] 테스트 매장 체험단 | 강남맛집</title>
+</head>
+<body>
+  <header>
+    <a href="/logout">로그아웃</a>
+    <a href="/mypage">마이페이지</a>
+  </header>
+
+  <!-- 숨겨진 위젯 모달: 절대 배너로 오탐되면 안 됨 -->
+  <div id="widget" class="modal fade" style="display:none">
+    <textarea id="widget-code">&lt;a href="{{BASE}}/wrong-widget"&gt;&lt;img src="{{BASE}}/wrong-widget.png"&gt;&lt;/a&gt;</textarea>
+    <img src="{{BASE}}/wrong-widget.png" alt="위젯 배너" width="200" height="60">
+  </div>
+
+  <main>
+    <h1>[서울 종로] 테스트 매장 체험단</h1>
+    <ul class="camp-tabs">
+      <li class="active"><a href="#tab-campaign-info">캠페인정보</a></li>
+      <li><a href="#tab-campaign-guide">캠페인가이드</a></li>
+    </ul>
+
+    <!-- 기본 활성 탭: 모집 개요만 보임 -->
+    <section id="tab-campaign-info" class="tab-pane active">
+      <p>제공 내역: 3만원 체험권 (2인 기준)</p>
+      <p>필수 키워드: 종로맛집, 을지로술집</p>
+      <p>가이드라인: 사진 15장 이상, 1000자 이상 작성</p>
+    </section>
+
+    <!-- 비활성 '캠페인가이드' 탭(display:none): 실제 운영에서 스폰서배너가 여기 들어 있음 -->
+    <section id="tab-campaign-guide" class="tab-pane" style="display:none">
+      <h2>캠페인가이드</h2>
+      <p>본문 최상단에 아래 스폰서배너를 복사해 붙여넣어 주세요.</p>
+      <table class="guide-table">
+        <tr>
+          <th>키워드</th>
+          <td>종로맛집, 을지로술집 <button type="button">복사</button></td>
+        </tr>
+        <tr>
+          <th>스폰서배너</th>
+          <td>
+            <div class="sponsor-copy-box">
+              <img src="{{BASE}}/_sp/wgs.php?ctf=demo123" alt="#협찬" width="200" height="60">
+              <button type="button" class="btn-copy">복사</button>
+            </div>
+          </td>
+        </tr>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

@@ -27,6 +27,7 @@ async def fetch_sponsor_banner(url: str, guide_ref: str | None = None, skip_logi
 
     - READ_OTHER_BLOGS=false여도 사용자가 직접 제공한 캠페인 URL이므로 동작합니다(링크 따라가기·크롤링 없음).
     - 반환된 banner_ref는 write_post의 Block(type='banner', banner_ref=...)에 그대로 사용합니다.
+      HEADLESS=false(기본)에서는 로컬 파일 업로드가 아니라 클립보드 붙여넣기(clipboard_paste)로 원본 외부 추적 img src(예: _sp/wgs.php?...)와 링크를 그대로 유지해 삽입하므로 다른 브라우저로 우회하지 마세요.
     - 비로그인 상태(needs_login=True)면 이 도구가 자동으로 해당 사이트의 로그인 Chrome 창을 띄우고 중단(STOP_AND_WAIT_FOR_USER_LOGIN)을 반환합니다.
       사용자가 로그인을 마치고 '로그인 완료'라고 답한 뒤에만 이 도구를 재호출하세요(로그인 중 미리 호출하면 열린 로그인 창이 닫힙니다).
     - skip_login=True는 사용자가 명시적으로 "로그인·배너 없이 진행해"라고 답한 경우에만 사용하세요(임의 우회 금지).

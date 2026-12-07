@@ -1,6 +1,6 @@
 # `tests/mock_editor/` — 가짜 네이버 SmartEditor ONE 픽스처
 
-`mock_editor_test.py`와 `draft_job_test.py`가 실제 네이버 계정에 접속하지 않고 SmartEditor ONE DOM 조작·발행 차단·배너 링크 부착을 검증할 수 있도록 만든 로컬 HTML 픽스처입니다.
+`tests/integration/mock_editor_test.py`와 `tests/integration/draft_job_test.py`가 실제 네이버 계정에 접속하지 않고 SmartEditor ONE DOM 조작·발행 차단·배너 링크 부착을 검증할 수 있도록 만든 로컬 HTML 픽스처입니다.
 
 ## 파일 목록
 - `index.html`: 네이버 블로그 글쓰기 진입점(`#mainFrame` iframe 래퍼) 모의 페이지

@@ -539,6 +539,55 @@ _EXTRACT_DOM_JS = """
     }
   }
 
+  // Fallback: 비활성 탭 패널(예: '캠페인가이드' display:none) 안의 스폰서배너 (모달·위젯·헤더/푸터는 엄격 차단)
+  const tabFallback = [];
+  const isHiddenNonModal = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    if (isVisible(el) || isExcluded(el)) return false;
+    if (el.closest('.modal:not(.show), [role="dialog"]:not(.show)')) return false;
+    return true;
+  };
+  for (const btn of document.querySelectorAll('button, input[type="button"], a')) {
+    if (!isHiddenNonModal(btn)) continue;
+    const btxt = (btn.textContent || btn.value || '').trim();
+    if (!btxt || excludeTextRe.test(btxt)) continue;
+    const isExplicitCopy = copyRe.test(btxt);
+    const isPlainCopy = !isExplicitCopy && plainCopyRe.test(btxt);
+    if (!isExplicitCopy && !isPlainCopy) continue;
+    const wrap = btn.closest(containerSel) || btn.parentElement;
+    if (!wrap || isExcluded(wrap) || wrap.closest('.modal:not(.show), [role="dialog"]:not(.show)')) continue;
+    const wtxt = (wrap.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (isPlainCopy) {
+      if (wtxt.length > plainMaxLen || !sponsorRe.test(wtxt) || excludeCopyCtxRe.test(wtxt)) continue;
+    } else if (excludeTextRe.test(wtxt) && !sponsorRe.test(wtxt)) {
+      continue;
+    }
+    for (const img of wrap.querySelectorAll('img')) {
+      if (isExcluded(img)) continue;
+      const rec = imgRecord(img, wtxt, 'tab_fallback_button_wrap');
+      if (rec) tabFallback.push(rec);
+    }
+  }
+  for (const img of document.querySelectorAll('img')) {
+    if (!isHiddenNonModal(img)) continue;
+    const w = img.naturalWidth || parseInt(img.getAttribute('width') || '0', 10) || 0;
+    const h = img.naturalHeight || parseInt(img.getAttribute('height') || '0', 10) || 0;
+    if ((w > 0 && w < cfg.minWidth) || (h > 0 && h < cfg.minHeight)) continue;
+    const alt = (img.alt || '').trim();
+    const box = img.closest(containerSel) || img.parentElement;
+    const btxt = box ? (box.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 400) : '';
+    const src = img.currentSrc || img.src || '';
+    if (excludeTextRe.test(btxt) && !sponsorRe.test(btxt)) continue;
+    if (
+      /^#?협찬/i.test(alt)
+      || sponsorRe.test(alt)
+      || (sponsorRe.test(btxt) && /_sp\\/|sponsor|disclosure|fairtrade|공정위/i.test(src))
+    ) {
+      const rec = imgRecord(img, btxt, 'tab_fallback_section');
+      if (rec) tabFallback.push(rec);
+    }
+  }
+
   // 로그인 신호 및 캠페인 본문 텍스트 (header/nav/footer 제외로 로그인 닉네임·메뉴 노이즈 차단)
   const bodyText = (document.body ? document.body.innerText : '') || '';
   let contentText = bodyText;
@@ -573,6 +622,7 @@ _EXTRACT_DOM_JS = """
     tier1,
     tier2Snippets,
     tier3,
+    tabFallback,
   };
 }
 """
@@ -635,6 +685,18 @@ async def _pick_valid_banner(dom: dict[str, Any], base_url: str) -> dict[str, An
 
     # Tier 3: 협찬/공정위 섹션 DOM
     for item in dom.get("tier3") or []:
+        raw_img = (item.get("image_url") or "").strip()
+        if not raw_img:
+            continue
+        raw_link = (item.get("link_url") or "").strip()
+        candidates.append({
+            **item,
+            "image_url": urljoin(base_url, raw_img),
+            "link_url": urljoin(base_url, raw_link) if raw_link else "",
+        })
+
+    # Fallback: 비활성 탭 패널(모달·위젯 제외) — 보이는 배너 후보가 없을 때만 뒤순위 검토
+    for item in dom.get("tabFallback") or []:
         raw_img = (item.get("image_url") or "").strip()
         if not raw_img:
             continue
@@ -829,7 +891,9 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
         "placement_guide": (
             "write_post 호출 시 sponsored(텍스트 협찬 표기)는 반드시 그대로 채우고, "
             "position_hint='top'이면 blocks[0](sponsored 직후)에, 'bottom'이면 마무리 상자(quote) 뒤에 "
-            f"Block(type='banner', banner_ref='{banner_ref}')을 배치하세요."
+            f"Block(type='banner', banner_ref='{banner_ref}')을 배치하세요. "
+            "HEADLESS=false(기본)에서는 로컬 파일 업로드가 아니라 클립보드 HTML 붙여넣기(clipboard_paste)로 "
+            "원본 외부 추적 img src와 링크를 그대로 유지해 삽입합니다."
         ),
     }
     if backup_error:

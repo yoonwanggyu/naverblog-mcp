@@ -152,7 +152,7 @@
 | **설정** | `src/naver_blog_writer/config.py` | `EDITORIAL_DISCUSSION` (기본 `true`), `DISCUSSION_TIMEOUT_S` (기본 `180`초) 추가 |
 | **MCP 도구 (신규 2개)** | `tools/discuss_post_plan.py`<br>`tools/discussion_status.py` | Round 1 시작 / Round 2 조율 요청 접수 도구 + 비동기 결과 조회 도구 (`tools/__init__.py` 등록) |
 | **기존 도구·지침** | `tools/prepare_writing_packet.py`, `server.py`, `prompts/write.py` | `discussion_id`·`discussion_status` 연동 및 작업 순서 동기화 |
-| **회귀 테스트** | `tests/gemini_writer_test.py` | 가짜 `agy`로 ① 1라운드 합의 종료, ② 2라운드 동적 핑퐁, ③ 3라운드 거부, ④ 토의 건너뛰기·참조 불일치 차단, ⑤ 토의 실패 Fallback, ⑥ 이미지 0장·`discussion_summary` 본문 미유입·비공개 캐시 미접근 검증 |
+| **회귀 테스트** | `tests/integration/gemini_writer_test.py` | 가짜 `agy`로 ① 1라운드 합의 종료, ② 2라운드 동적 핑퐁, ③ 3라운드 거부, ④ 토의 건너뛰기·참조 불일치 차단, ⑤ 토의 실패 Fallback, ⑥ 이미지 0장·`discussion_summary` 본문 미유입·비공개 캐시 미접근 검증 |
 
 ---
 

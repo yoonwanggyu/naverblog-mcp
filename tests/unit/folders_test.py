@@ -1,7 +1,7 @@
 """폴더 찾기 검증: 여러 날짜 형식, 장소명 오타, EXIF 날짜, 하위 폴더, '이게 맞습니까?' 확인,
 두 사람이 올린 사진의 촬영 시각 정렬. 브라우저와 네트워크가 필요 없습니다.
 
-    uv run python tests/folders_test.py
+    uv run python tests/unit/folders_test.py
 """
 
 import asyncio

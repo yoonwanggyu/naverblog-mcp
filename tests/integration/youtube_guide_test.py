@@ -1,7 +1,7 @@
 """유튜브 채널 관리, `/videos` 탭 1년 백필→3개월 증분 전환·잘림 감지·라운드 로빈, VTT 파싱,
 중복 교체·오래된 순 삭제, 부록 C 조립을 로컬 픽스처로 검증합니다. 외부 네트워크에 접속하지 않습니다.
 
-    uv run python tests/youtube_guide_test.py
+    uv run python tests/integration/youtube_guide_test.py
 """
 
 from __future__ import annotations

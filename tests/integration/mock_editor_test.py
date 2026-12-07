@@ -1,6 +1,6 @@
 """가짜 SmartEditor 페이지로 브라우저 조작 로직을 검증합니다. 네이버에 접속하지 않습니다.
 
-    BROWSER_CHANNEL=chrome uv run python tests/mock_editor_test.py
+    BROWSER_CHANNEL=chrome uv run python tests/integration/mock_editor_test.py
 
 BROWSER_CHANNEL을 지정하지 않으면 Playwright Chromium을 씁니다(uv run playwright install chromium 필요).
 검증 항목: 최근 글 확인 강제, 블록 순서, 한 줄 한 호흡 정리, 직접 입력 자리와 추천 문구, 가운데 정렬, 굵게,
@@ -45,7 +45,7 @@ os.environ["NBW_NO_DOTENV"] = "1"  # 테스트는 레포의 .env를 읽지 않�
 os.environ.update(MEDIA_ROOTS=str(media_dir), NAVER_BLOG_ID="testblog", NBW_HOME=str(tmp / "home"), YOUTUBE_GUIDE_DIR=str(tmp / "home"),
                   HEADLESS=os.environ.get("HEADLESS", "true"), DAILY_DRAFT_LIMIT="3")
 
-handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(HERE / "mock_editor"))
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(HERE.parent / "mock_editor"))
 handler.log_message = lambda *a: None
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "WARNING"), format="%(asctime)s %(name)s %(message)s")
 httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)

@@ -1,0 +1,133 @@
+"""L3 시스템 무결성 테스트: 실환경 실패 DOM 픽스처 재현 회귀 테스트.
+
+실제 Claude Desktop 운영 중 발생한 실패 사례를 익명화 HTML 픽스처(tests/fixtures/)로
+고정해 두고, 동일한 DOM 구조에서 배너 추출·원본 추적 URL 유지·위젯 오탐 방지를 검증합니다.
+
+    BROWSER_CHANNEL=chrome uv run python tests/system/fixture_replay_test.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import http.server
+import io
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures"
+
+tmp = Path(tempfile.mkdtemp(prefix="nbw_fixture_replay_"))
+os.environ["NBW_NO_DOTENV"] = "1"
+os.environ.update(
+    NBW_HOME=str(tmp / "home"),
+    YOUTUBE_GUIDE_DIR=str(tmp / "home"),
+    MEDIA_ROOTS=str(tmp / "media"),
+    NAVER_BLOG_ID="testblog",
+    HEADLESS="true",
+)
+(tmp / "media").mkdir(parents=True, exist_ok=True)
+
+_buf = io.BytesIO()
+Image.new("RGB", (200, 60), (250, 140, 50)).save(_buf, format="PNG")
+BANNER_PNG = _buf.getvalue()
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    results.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else ""))
+
+
+class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args) -> None:
+        return
+
+    def _send(self, status: int, body: bytes, ctype: str = "text/html; charset=utf-8") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        base = f"http://127.0.0.1:{self.server.server_port}"
+        if self.path.startswith("/_sp/wgs.php") or self.path == "/wrong-widget.png":
+            self._send(200, BANNER_PNG, "image/png")
+            return
+        if self.path == "/gangnam-tab-campaign":
+            raw = (FIXTURES_DIR / "gangnam_tab_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        self._send(404, b"not found")
+
+
+httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixtureServerHandler)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+BASE = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+async def main() -> int:
+    from naver_blog_writer import config
+    from naver_blog_writer.core.analysis import sponsor_banner as sb
+    from naver_blog_writer.core.editor.browser import browser_session
+    from naver_blog_writer.tools.blog import write_post
+
+    orig_forbidden = sb._is_forbidden_ip
+
+    def allow_only_loopback(ip_str: str) -> bool:
+        return False if ip_str == "127.0.0.1" else orig_forbidden(ip_str)
+
+    with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_loopback):
+        async with browser_session(headless=True) as (ctx, page):
+            res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/gangnam-tab-campaign")
+
+    banner = res.get("banner") or {}
+    expected_tracking_url = f"{BASE}/_sp/wgs.php?ctf=demo123"
+    check(
+        "실패 재현 픽스처 1: 비활성 '캠페인가이드' 탭 안 스폰서배너 추출 성공(숨김 모달 #widget 오탐 없음)",
+        res.get("status") == "ok"
+        and banner.get("image_url") == expected_tracking_url
+        and banner.get("link_url") is None
+        and banner.get("alt_text") == "#협찬"
+        and "wrong-widget" not in str(banner),
+        f"status={res.get('status')}, banner={banner}",
+    )
+
+    if res.get("banner_ref"):
+        # 링크 없는 추적 이미지 HTML 조립 시 원본 tracking URL이 그대로 유지되어야 함
+        html_str = sb.build_banner_html(banner["image_url"], link_url=banner.get("link_url"), alt_text=banner.get("alt_text", ""))
+        check(
+            "실패 재현 픽스처 2: 링크 없는 추적 배너 HTML이 원본 _sp/wgs.php URL을 유지",
+            expected_tracking_url in html_str and "<a " not in html_str and html_str.startswith("<img "),
+            html_str,
+        )
+        # HEADLESS=false(실사용 기본)에서 write_post가 로컬 업로드가 아니라 clipboard_paste를 선택해야 함
+        with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_loopback), patch.object(config, "HEADLESS", False):
+            blk = write_post.Block(type="banner", banner_ref=res["banner_ref"])
+            resolved = (await write_post._resolve_banners([blk]))[0]
+        check(
+            "실패 재현 픽스처 3: 실사용(HEADLESS=false) 시 write_post가 clipboard_paste(원본 URL 유지) 선택",
+            resolved.get("mode") == "clipboard_paste"
+            and resolved.get("image_url") == expected_tracking_url
+            and resolved.get("link_url") is None,
+            str(resolved)[:140],
+        )
+    else:
+        check("실패 재현 픽스처 2: 링크 없는 추적 배너 HTML이 원본 _sp/wgs.php URL을 유지", False, "banner_ref 미생성(선행 추출 실패)")
+        check("실패 재현 픽스처 3: 실사용(HEADLESS=false) 시 write_post가 clipboard_paste(원본 URL 유지) 선택", False, "banner_ref 미생성(선행 추출 실패)")
+
+    failed = [n for n, ok, _ in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} 통과")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

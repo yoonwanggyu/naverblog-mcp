@@ -1,6 +1,6 @@
 """명시적으로만 실행: 가상 메뉴판 1장을 실제 Gemini에 보내 OCR → 문안 → dry_run을 확인합니다.
 
-    uv run python tests/gemini_image_live_test.py --live
+    uv run python tests/acceptance/gemini_image_live_test.py --live
 """
 
 import asyncio

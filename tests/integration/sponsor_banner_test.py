@@ -2,7 +2,7 @@
 
 로컬 mock HTTP 서버로 외부 네트워크 없이 실행됩니다.
 
-    BROWSER_CHANNEL=chrome uv run python tests/sponsor_banner_test.py
+    BROWSER_CHANNEL=chrome uv run python tests/integration/sponsor_banner_test.py
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """본문 정리(한 줄 한 호흡)와 말투 점검(lint) 테스트. 브라우저와 네이버 접속이 없습니다.
 
-    uv run python tests/formatting_test.py
+    uv run python tests/unit/formatting_test.py
 """
 
 import os
@@ -134,7 +134,7 @@ from pathlib import Path  # noqa: E402
 
 from naver_blog_writer.core.writing.style import personal_rules  # noqa: E402
 
-tpl = (Path(__file__).parent.parent / "style" / "style_guide.md").read_text(encoding="utf-8")
+tpl = (Path(__file__).resolve().parents[2] / "style" / "style_guide.md").read_text(encoding="utf-8")
 check("빈 틀(style_guide.md)은 11절로 붙지 않음", personal_rules(tpl) == "")
 check("규칙을 적으면 주석은 빼고 규칙만 붙음", personal_rules(tpl + "\n- 남자친구는 '오빠'라고 부름\n") == "## 규칙\n\n- 남자친구는 '오빠'라고 부름")
 

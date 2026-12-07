@@ -1,0 +1,159 @@
+"""L3 시스템 무결성 테스트: MCP 도구 계약·지침·구조·보안 불변식 자동 검증.
+
+단위/Mock 테스트가 통과해도 LLM(Claude Desktop)이 도구 설명을 오해하거나
+문서·지침·폴더 구조가 어긋나면 실환경에서 실패합니다. 이 테스트는 그 계약을 검증합니다.
+
+    uv run python tests/system/mcp_contract_test.py
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SRC = REPO_ROOT / "src" / "naver_blog_writer"
+os.environ["NBW_NO_DOTENV"] = "1"
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    results.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else ""))
+
+
+def main() -> int:
+    from naver_blog_writer import prompts as prompts_pkg
+    from naver_blog_writer import server
+    from naver_blog_writer import tools as tools_pkg
+    from naver_blog_writer.core.editor import browser, selectors
+    from naver_blog_writer.prompts import write as write_prompt
+    from naver_blog_writer.tools.blog import fetch_sponsor_banner, write_post
+
+    # 1. MCP 배너 계약 무결성: LLM이 banner_ref를 '로컬 파일 업로드'로 오해하지 않도록 명시되어야 함
+    banner_ref_desc = (write_post.Block.model_fields["banner_ref"].description or "")
+    write_post_doc = write_post.write_post.__doc__ or ""
+    fetch_banner_doc = fetch_sponsor_banner.fetch_sponsor_banner.__doc__ or ""
+    instructions = server.INSTRUCTIONS
+    prompt_text = write_prompt.write()
+
+    check(
+        "계약 1: write_post Block.banner_ref 설명에 클립보드 붙여넣기·외부 추적 URL 유지 명시",
+        ("클립보드" in banner_ref_desc or "clipboard_paste" in banner_ref_desc)
+        and ("추적" in banner_ref_desc or "원본" in banner_ref_desc)
+        and ("파일" in banner_ref_desc or "업로드" in banner_ref_desc),
+        banner_ref_desc[:120],
+    )
+    check(
+        "계약 2: write_post docstring에 banner_ref(외부 URL 유지 붙여넣기) vs path(로컬 업로드) 구분 명시",
+        ("banner_ref" in write_post_doc)
+        and ("클립보드" in write_post_doc or "clipboard_paste" in write_post_doc)
+        and ("추적" in write_post_doc or "원본" in write_post_doc),
+        "write_post.__doc__ 점검",
+    )
+    check(
+        "계약 3: fetch_sponsor_banner docstring에 외부 추적 URL 유지 붙여넣기 동작 명시",
+        ("클립보드" in fetch_banner_doc or "clipboard_paste" in fetch_banner_doc)
+        and ("추적" in fetch_banner_doc or "원본" in fetch_banner_doc),
+        "fetch_sponsor_banner.__doc__ 점검",
+    )
+    check(
+        "계약 4: server.INSTRUCTIONS에 banner_ref 외부 URL 유지 및 타 브라우저 우회 금지 명시",
+        ("다른 브라우저" in instructions)
+        and ("클립보드" in instructions or "원본" in instructions)
+        and ("추적" in instructions or "img src" in instructions),
+        "server.INSTRUCTIONS 점검",
+    )
+    check(
+        "계약 5: /write 프롬프트에 banner_ref 외부 추적 URL 유지 명시",
+        ("banner_ref" in prompt_text)
+        and ("클립보드" in prompt_text or "추적" in prompt_text or "원본" in prompt_text),
+        "prompts/write.py 점검",
+    )
+
+    # 2. 전체 32개 MCP 도구 & 3개 프롬프트 등록·규약 일치
+    tool_files = sorted(p for p in (SRC / "tools").rglob("*.py") if p.name != "__init__.py")
+    reg_names = [m.__name__.split(".")[-1] for m in tools_pkg.TOOLS]
+    check(
+        "계약 6: 32개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
+        len(tool_files) == 32
+        and len(reg_names) == 32
+        and set(reg_names) == {p.stem for p in tool_files}
+        and all(hasattr(m, "ANNOTATIONS") and callable(getattr(m, m.__name__.split(".")[-1], None)) for m in tools_pkg.TOOLS),
+        f"files={len(tool_files)}, reg={len(reg_names)}",
+    )
+    check(
+        "계약 7: 슬래시 프롬프트 3종 등록 일치",
+        len(prompts_pkg.PROMPTS) == 3,
+        str([m.__name__ for m in prompts_pkg.PROMPTS]),
+    )
+
+    # 3. 보안·절대 규칙 불변식 검증
+    check(
+        "불변식 1: 발행 버튼 이중 차단 셀렉터·가드 스크립트 유지",
+        len(selectors.PUBLISH_BLOCKLIST) >= 3
+        and "publish_btn" in " ".join(selectors.PUBLISH_BLOCKLIST)
+        and "seOnePublishBtn" in " ".join(selectors.PUBLISH_BLOCKLIST)
+        and "__nbwGuard" in browser.publish_guard_js(),
+    )
+    check(
+        "불변식 2: 소셜 세션 쿠키 영구화에서 네이버·소셜 제공자 도메인 차단 유지",
+        {"naver.com", "kakao.com", "google.com", "apple.com"}.issubset(browser._NEVER_PROMOTE_DOMAINS),
+    )
+
+    # print() 금지 및 계층 분리 AST 검증
+    print_violations: list[str] = []
+    layer_violations: list[str] = []
+    for py in sorted(SRC.rglob("*.py")):
+        rel = py.relative_to(SRC)
+        top_pkg = rel.parts[0] if len(rel.parts) > 1 else ""
+        tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print":
+                if str(rel) != "login_cli.py":
+                    print_violations.append(f"{rel}:{node.lineno}")
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if top_pkg in ("common", "youtube", "core") and (a.name == "mcp" or a.name.startswith("mcp.")):
+                        layer_violations.append(f"{rel}:{node.lineno}->{a.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if top_pkg in ("common", "youtube", "core") and (mod == "mcp" or mod.startswith("mcp.")):
+                    layer_violations.append(f"{rel}:{node.lineno}->{mod}")
+                if top_pkg == "common" and (set(mod.split(".")) & {"core", "youtube", "tools", "prompts", "mcp"}):
+                    layer_violations.append(f"{rel}:{node.lineno}->{mod}")
+    check("불변식 3: src/ 내 print() 금지(login_cli.py 제외)", not print_violations, str(print_violations))
+    check("불변식 4: common/·core/·youtube/ 계층 및 mcp 격리 유지", not layer_violations, str(layer_violations))
+
+    # 4. 문서·폴더 README.md 커버리지 및 TESTING_POLICY 연결 검증
+    skip_dirs = {".git", ".venv", "__pycache__", ".ruff_cache", ".pytest_cache"}
+    missing_readmes: list[str] = []
+    for dirpath, dirnames, _filenames in os.walk(REPO_ROOT):
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        p = Path(dirpath)
+        if not (p / "README.md").is_file():
+            missing_readmes.append(str(p.relative_to(REPO_ROOT)))
+    check("구조 1: 전체 저장소 모든 폴더에 README.md 존재", not missing_readmes, str(missing_readmes))
+
+    claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    agents_md = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    check(
+        "구조 2: CLAUDE.md·AGENTS.md에 TESTING_POLICY.md 및 latest_report.md 연결",
+        "TESTING_POLICY.md" in claude_md
+        and "latest_report.md" in claude_md
+        and "TESTING_POLICY.md" in agents_md
+        and "latest_report.md" in agents_md
+        and (REPO_ROOT / "tests" / "TESTING_POLICY.md").is_file(),
+    )
+
+    failed = [n for n, ok, _ in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} 통과")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

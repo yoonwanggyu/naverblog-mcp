@@ -6,4 +6,4 @@
 ## 특징 및 규칙
 - `src/naver_blog_writer/` 수정 중에도 독립 실행되도록 해당 패키지를 import하지 않습니다.
 - Reviewer 프로세스는 파일 수정·명령 실행 권한을 모두 차단한 읽기 전용 모드로 실행합니다.
-- 회귀 테스트는 [`tests/peer_review_test.py`](../../../tests/peer_review_test.py)에서 검증합니다.
+- 회귀 테스트는 [`tests/unit/peer_review_test.py`](../../../tests/unit/peer_review_test.py)에서 검증합니다.

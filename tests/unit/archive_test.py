@@ -1,6 +1,6 @@
 """최근 글 기록(최근 5개 보관)과 겹침 경고를 검증합니다. 브라우저와 네이버 접속이 필요 없습니다.
 
-    uv run python tests/archive_test.py
+    uv run python tests/unit/archive_test.py
 """
 
 import os
