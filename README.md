@@ -5,38 +5,45 @@
 ![Playwright](https://img.shields.io/badge/Playwright-Chrome-2EAD33?logo=playwright&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-Google Drive for desktop으로 동기화한 사진·영상과 블로그 자료로 네이버 블로그 글을 만들어 **임시저장**하는 로컬 MCP 서버입니다. Claude Desktop에 연결한 뒤 “11월 14일에 다녀온 젠스시 사진으로 써줘”처럼 요청합니다.
+Google Drive for desktop으로 동기화한 사진·영상과 블로그 자료로 네이버 블로그 글을 만들어 **임시저장**하는 로컬 MCP 서버입니다. Claude Desktop에 연결한 뒤 “00월 00일에 다녀온 000 사진으로 써줘”처럼 요청합니다.
 
-- 🔐 네이버 로그인은 사용자가 Chrome에서 직접 하고, 서버는 비밀번호를 저장하지 않고 전용 브라우저 프로필을 재사용합니다.
-- 👀 최근 글과 리뷰 읽기, 장소 검색, 에디터 입력은 서버가 띄운 Chrome 창에서 볼 수 있습니다.
-- 🧑‍🍳 최소 기본 규약, **유튜브 수익화 글 작성 요령(부록 C)**, 같은 카테고리 내 최근 글 5편, **최근 30일 반응(공감·댓글) 상위 10편**의 자연 어미·구어체·리듬 통계, **사람 글쓰기·AI 티 배제 + 네이버 AI 브리핑 인용 리서치**를 종합해 사람이 직접 쓴 듯한 호흡과 말투로 작성합니다.
-- ✍️ 메모에 없는 맛·분위기와 메뉴 사진 설명은 `[이 부분에 직접 입력하시기 바랍니다]`와 머리말 없는 추천 문구 3줄로 남깁니다.
-- 🤝 **Claude가 메인 에이전트**로 수집·판단·검토·저장을 맡습니다. 기본 작성자는 Claude이고, `DRAFT_WRITER=gemini`로 바꾸면 집필 전에 **Claude와 Gemini가 최대 2라운드 마케팅·구성 토의**(텍스트 전용)로 방향을 합의한 뒤, **Gemini**가 합의안과 같은 자료로 제목·문안과 사진 배치안을 작성합니다.
-- ⏱️ Gemini 마케팅 토의, 원고 생성, 네이버 임시저장은 각각 접수 ID를 먼저 반환하고, 상태를 한 번에 최대 10초씩 조회합니다.
-- 🛑 자동화는 임시저장까지만 합니다. 발행 버튼은 코드에서 차단되며 사용자가 직접 발행합니다.
+[![운영 중인 네이버 블로그](https://img.shields.io/badge/NAVER_BLOG-실제_운영_중인_블로그_구경하기_↗-03C75A?style=for-the-badge&logo=naver&logoColor=white)](https://blog.naver.com/wangseong230518)
+
+> 👉 **실제 적용 사례 보기**: 이 MCP 서버로 작성·운영 중인 블로그 — [**blog.naver.com/wangseong230518 ↗**](https://blog.naver.com/wangseong230518) *(클릭하면 새 탭에서 열립니다)*
+
+- 🔐 네이버·협찬 체험단 로그인은 사용자가 Chrome에서 직접 하고, 비밀번호는 저장하지 않으며 전용 브라우저 프로필 쿠키만 재사용합니다(네이버 등 소셜 OAuth 로그인 세션 쿠키 유지 지원).
+- 👀 최근 글과 리뷰 읽기, 장소 검색, 협찬 배너 수집, 에디터 입력은 서버가 띄운 Chrome 창에서 직접 볼 수 있습니다.
+- 🧑‍🍳 최소 기본 규약, **유튜브 블로그 작성 요령(부록 C)**, 같은 카테고리 최근 글 5편, **최근 30일 반응 상위 10편** 통계, **사람 글쓰기·네이버 AI 브리핑 리서치**를 종합해 사람이 쓴 듯한 호흡으로 작성합니다.
+- ✍️ 메모에 없는 맛·분위기와 음식 사진 설명은 `[이 부분에 직접 입력하시기 바랍니다]`와 머리말 없는 추천 문구 3줄(`fill`)로 분리합니다.
+- 🤝 **Claude가 메인 에이전트**로 수집·판단·검토·저장을 맡고, `DRAFT_WRITER=gemini` 모드에서는 **Claude ↔ Gemini 상호 토의** 후 Gemini가 1·2차 원고를 작성합니다.
+- 🛑 자동화는 임시저장까지만 수행합니다. 발행 버튼은 코드에서 두 겹으로 차단되며, 발행은 사용자가 직접 합니다.
+
+---
 
 ## 프로젝트 구조
 
 ```text
 naverblog-mcp/
-├── src/naver_blog_writer/
+├── src/naver_blog_writer/       # MCP 서버 본체 (+ 전 폴더 README.md)
 │   ├── server.py, config.py     # MCP 등록·작업 지침, 환경 설정
 │   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes)
 │   ├── youtube/                 # 유튜브 채널 수집·Map-Reduce 압축·가이드 생성
 │   ├── core/                    # 네이버 블로그 핵심 로직 (editor/·analysis/·writing/)
-│   ├── tools/                   # Claude가 호출하는 MCP 도구 (blog/·writing/·youtube/·system/)
+│   ├── tools/                   # Claude가 호출하는 MCP 도구 32개 (blog/·writing/·youtube/·system/)
 │   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /sync-youtube)
 ├── agents/
 │   ├── peer_review/             # 코드 작업 상호 리뷰 규약 및 scripts/peer_review.py
 │   └── writing_discussion/      # 블로그 글쓰기 전 마케팅 토의 규약
 ├── docs/
-│   ├── images/                  # README 아키텍처·요청 흐름 그림
+│   ├── images/                  # README 아키텍처·요청·유튜브·무결성 테스트 흐름도
 │   └── smarteditor_notes.md     # SmartEditor ONE DOM 함정·운영 노트
 ├── style/                       # default.md 기본 가이드, style_guide.md 개인 규칙, youtube_*.md (자동 갱신)
-├── tests/                       # 로컬 회귀 테스트 10종
+├── tests/                       # V-모델 4계층 무결성 테스트 (unit/·integration/·system/·acceptance/·fixtures/·reports/)
 ├── CLAUDE.md, AGENTS.md         # 프로젝트 지도·개발 규칙과 에이전트 진입 포인터
 └── pyproject.toml, uv.lock      # 실행 명령과 의존성
 ```
+
+---
 
 ## 동작 흐름
 
@@ -44,97 +51,147 @@ naverblog-mcp/
 
 ![Claude Desktop의 메인 에이전트가 로컬 MCP 서버로 Google Drive 사진·영상, Chrome 네이버 자료, 웹 리서치(사람 문체·네이버 AI 브리핑 인용), YouTube 채널 /videos 전략을 수집하고, Gemini와 상호 토의(글쓰기 2R·유튜브 3R) 및 Map 압축을 거쳐 원고·요약을 주고받는 아키텍처](./docs/images/claude-gemini-architecture.png)
 
+- **핵심 역할 분리**: `Claude Desktop`은 자료 수집·전략 판단·최종 검증을, `로컬 MCP 서버`는 파일·브라우저 제어와 안전 가드를, `Gemini(agy ACP)`는 공동 기획·요약 압축·원고 집필을 맡습니다.
+- **로컬 stdio MCP + 전용 Chrome 프로필**: 비밀번호를 코드나 파일에 저장하지 않고, 사용자가 직접 로그인한 Chrome 프로필만 재사용해 계정 보안과 실제 에디터 호환성을 확보했습니다.
+- **왜 비동기 접수(ID 반환 + 10초 폴링)를 쓰는가**: Claude Desktop의 80초 도구 응답 제한을 넘지 않으면서, 토의·원고 생성·임시저장 진행 상황을 안정적으로 추적하기 위해서입니다.
+
+---
+
 ### 사용자가 요청하면
 
 ![날짜·장소 사진 기반 블로그 글 요청(협찬 포함)에서 자료 수집(내 글 5편·최근 30일 반응 상위 10편·장소/협찬 리뷰·유튜브 가이드 부록 C·사람 글쓰기 및 네이버 AI 브리핑 조사), Claude↔Gemini 전략 토의, Gemini 1차 원고와 서버 자동 점검(치명·경미 분류), 수정 토의, Gemini 2차 원고, 치명 항목만 수정한 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
 
-### 유튜브 수익화 요약 자동화 (예약 동기화)
+- **근거 중심 자료 수집**: 같은 카테고리 내 최근 글 5편, 최근 30일 반응 상위 10편(7일 캐시), 같은 장소 리뷰 최대 10편, 리서치 노트(`사람 글쓰기`·`네이버 AI 브리핑`), 협찬 시 참고 리뷰 5편과 체험단 배너(`fetch_sponsor_banner`)를 모아 사실 근거를 고정합니다.
+- **토의 → 1·2차 집필 분리 (Gemini 모드)**: 집필 전 텍스트만으로 최대 2라운드 전략 토의를 거친 뒤 1차 원고를 쓰고, 문제가 있으면 Claude가 직접 고치지 않고 수정 토의를 거쳐 Gemini가 2차 원고를 씁니다(집필 최대 2회).
+- **왜 치명/경미와 `fill`을 분리하는가**: 주관 평가(맛·분위기)를 AI가 지어내지 않도록 `fill`(직접 입력 + 추천 문구 3줄)로 분리하고, 2차 원고에서는 경미한 문체 경고는 살린 채 치명 오류(사실 오류·표절·협찬 누락 등)만 `critical_edits` 사유와 함께 고쳐 글의 자연스러움과 안전성을 동시에 지킵니다.
+- **협찬 배너·안전 저장**: 체험단 배너는 로컬 재업로드가 아니라 클립보드 붙여넣기(`clipboard_paste`)로 원본 외부 추적 주소(`img src`)를 유지하며, `dry_run` 점검 후 `draft_status=saved` 확인 시에만 완료로 보고합니다.
+
+---
+
+### 유튜브로 네이버 블로그 작성 요령 요약 자동화
 
 ![Claude Desktop 예약(약 3일마다 09:00) 또는 수동 요청(/sync-youtube)으로 채널 /videos 최신순 수집 및 대량 Map 압축(Gemini), 전체 요약집 기반 Claude↔Gemini 최대 3라운드 Reduce 통합 수익화 토의, 120자 검증·중복 교체·오래된 순 정리 후 youtube_guide.md(부록 C 자동 우선 반영)와 youtube_issues.md를 갱신·알림 보고하는 흐름](./docs/images/youtube-sync-workflow.png)
 
-분석 편수는 기본값입니다. 내 글은 **같은 카테고리(예: `FOOD.zip`) 최신 5편**을 글을 쓸 때마다 읽고, 주제별 경향은 **최근 30일 반응 상위 10편**(공감 + 댓글×2 기준, `TREND_POSTS`)의 형식·자연 어미·구어체·줄 길이 리듬 수치만 **7일** 동안 재사용합니다. 같은 장소 리뷰는 장소마다 최대 **10편**, 협찬 글 작성 시 해당 협찬 사이트 참고 블로그는 최대 **5편**(`SPONSOR_REVIEWS_LIMIT`)을 읽습니다. 여기에 더해 `load_research("사람 글쓰기")`(**AI 글 티 배제 및 사람 문체 특징**)와 `load_research("네이버 AI 브리핑")`(**네이버 AI 검색 출처 인용 글쓰기 요령**) 두 리서치 노트를 확인(각각 30일 초과 시 웹 조사로 갱신)해 본문 구조·호흡과 `fill` 추천 문구에 반영합니다. `READ_OTHER_BLOGS=false`면 주제별 경향·같은 장소 리뷰·협찬 참고 분석과 두 주제의 외부 웹 검색을 생략합니다.
+- **신규 1년 백필 → 완료 후 3개월 증분 수집**: 처음 등록한 채널은 최근 1년 영상을 모두 훑고, 완료 뒤부터는 3개월 이내 신규 영상만 가볍게 수집합니다.
+- **소량 Direct · 대량(11편+) Map-Reduce 자동 분기**: 미처리 영상이 많을 때 자막을 한꺼번에 넣으면 컨텍스트가 넘치므로, 백그라운드에서 배치별 Gemini Map 압축(`digests.json` 7일 캐시)을 거친 뒤 최대 3라운드 Reduce 토의로 핵심만 추립니다.
+- **왜 글쓰기와 동기화를 분리했는가**: 매번 글을 쓸 때마다 유튜브를 수집하면 느려지므로 `/sync-youtube`로 `style/youtube_guide.md`(작성 요령, 최대 20개, 부록 C로 자동 반영)와 `style/youtube_issues.md`(최근 이슈, 최대 12개, 열람 전용)를 따로 갱신해 두고, 글쓰기 시에는 빠르고 일관되게 참조합니다.
 
-Gemini 모드에서는 집필 전 `discuss_post_plan` → `discussion_status`로 **Claude와 Gemini가 최대 2라운드 상호 토의**(사진 없이 텍스트 근거만으로 구성·말투·용어·키워드 차별화 합의)를 마친 뒤, `prepare_writing_packet`이 합의안과 사진 JPEG로 원고 생성을 바로 시작합니다. Claude는 `gemini_draft_status`로 결과를 기다리고, 1차 원고에 점검 문제가 있으면 직접 고치지 않고 `discuss_draft_revision`으로 Gemini와 **수정 토의**(최대 2라운드)를 한 뒤 `revise_gemini_draft`로 **Gemini가 2차 원고**를 씁니다(Gemini 집필은 총 2번). 2차 원고의 경미한 경고(문체, 줄 길이, 제목 길이 등)는 그대로 두고, 치명 항목(다른 사람 문장, 사실 오류, 촬영 시각 추정, 사진·배치 설명, 협찬 표기 등)만 Claude가 고쳐 `critical_edits`에 사유를 남깁니다. 사유 없이 바뀐 줄이 있으면 저장을 거부합니다. 1차 집필이 실패하면 이유를 알린 뒤 같은 자료를 전부 읽어 직접 씁니다. 원고는 `dry_run`으로 점검한 뒤 임시저장하며, `draft_status`가 `saved`일 때만 완료로 보고합니다.
+---
 
-## MCP 도구
+## MCP 도구 (총 32개)
 
-| 구분 | 도구 | 하는 일 |
-|---|---|---|
-| 기준 | [`get_style_guide`](./src/naver_blog_writer/tools/blog/get_style_guide.py) | 내 최근 글·주제 경향·기본 및 개인 규칙을 묶고 `writing_ref`를 반환합니다. |
-| 기준 | `recent_posts` | 겹침 비교에 쓰는 내 최근 글과 임시저장 기록을 조회합니다. |
-| 기준 | `refresh_trends` | 네이버 주제별 최근 30일 반응(공감·댓글) 상위 10편의 형식·자연 어미·문체 통계를 갱신합니다. |
-| 미디어 | `list_folders` | 날짜·장소로 폴더를 찾고 후보가 애매하면 확인 질문을 반환합니다. |
-| 미디어 | `scan_media` | 사진·영상을 촬영순으로 정리하고 사진 묶음과 카메라 컷을 알려 줍니다. |
-| 미디어 | `view_images` | 사진을 한 번에 최대 10장씩 축소해 보여 주고 집필 자료에 연결합니다. |
-| 미디어 | `extract_video_frames` | 영상에서 미리보기 장면을 뽑아 집필 자료에 연결합니다. |
-| 장소 | `find_place` | 네이버 지도에서 지점을 찾아 장소 ID, 주소, 지도 블록을 반환합니다. |
-| 장소 | `place_reviews` | 같은 장소 리뷰에서 글 형식, 정보 줄, 감상, 자주 다루는 주제를 분석합니다. |
-| 참고 | `sponsor_reviews` | 협찬 글 작성 시 협찬 사이트 언급 공개 블로그의 구성·표기 패턴을 분석합니다. |
-| 참고 | `fetch_sponsor_banner` | 사용자가 직접 제공한 협찬 체험단 캠페인 URL에서 배너(이미지·링크)와 가이드라인을 수집합니다(비로그인 시 로그인 창 자동 오픈·중단). |
-| 참고 | `load_research` | 저장해 둔 리서치 노트를 읽습니다. |
-| 참고 | `save_research` | 출처가 있는 리서치 결과를 로컬 노트로 저장합니다. |
-| 유튜브 | `manage_youtube_channels` | 유튜브 참고 채널(`@블퇴기` 기본)을 채팅 링크로 조회·추가·삭제합니다. |
-| 유튜브 | `fetch_youtube_updates` | 등록 채널 `/videos` 탭(신규 1년 전체 → 완료 후 최근 3개월)에서 소량은 직접 수집, 대량(11편 이상)은 백그라운드 Map-Reduce 전체 수집·압축을 시작합니다. |
-| 유튜브 | `youtube_sync_status` | 대량 Map-Reduce 유튜브 수집·압축 작업의 진행 상태와 전체 요약집 결과를 조회합니다. |
-| 유튜브 | `discuss_youtube_strategy` | 유튜브 자막 또는 전체 요약집(`sync_job_id`)을 기반으로 Claude↔Gemini 수익화 전문가 토의(최대 3라운드, 텍스트 전용)를 합니다. |
-| 유튜브 | `save_youtube_guide_updates` | 합의된 핵심 항목을 검증 저장하고 중복 교체·오래된 순 삭제 후 `youtube_guide.md`·`youtube_issues.md`를 갱신합니다. |
-| 참고 | `my_post_links` | 사용자가 요청한 경우에만 글에 넣을 내 블로그 링크를 찾습니다. |
-| 토의 | `discuss_post_plan` | 집필 전 Claude↔Gemini 마케팅·구성 전략 토의(최대 2라운드, 텍스트 전용)를 시작·조율합니다. |
-| 토의 | `discussion_status` | `discussion_id`로 Gemini의 토의 의견과 합의 준비 상태를 조회합니다. |
-| 집필 | `prepare_writing_packet` | 글감·합의안과 JPEG를 `packet_id`로 확정하고 Gemini 모드에서 생성을 시작합니다. |
-| 집필 | `read_writing_packet` | Claude 직접 작성 또는 Gemini 실패 시 확정 자료를 페이지별로 읽습니다. |
-| 집필 | `gemini_draft_status` | `generation_id`로 Gemini 진행 상태, 원고, 서버 점검(치명·경미)을 조회합니다. |
-| 집필 | `discuss_draft_revision` | 1차 원고의 점검 문제를 두고 Claude↔Gemini 수정 토의(최대 2라운드, 텍스트 전용)를 합니다. |
-| 집필 | `revise_gemini_draft` | 합의한 수정 방향으로 Gemini 2차 원고를 맡깁니다(묶음당 2번까지). |
-| 저장 | `write_post` | `dry_run`으로 원고를 점검하거나 에디터 임시저장을 접수합니다. |
-| 저장 | `draft_status` | `job_id`로 저장 진행 단계와 완료 신호를 확인합니다. |
-| 운영 | `check_setup` | 사진 폴더·가이드·브라우저·로그인 등 설치 상태를 점검합니다. |
-| 운영 | `open_login_window` | 네이버 또는 협찬 체험단 사이트(`url` 단일 / `preset="sponsor_sites"` 6곳 일괄)에 로그인할 Chrome 창을 엽니다. |
-| 운영 | `login_status` | 브라우저 프로필에 유효한 네이버 로그인이 있는지 확인합니다. |
-| 운영 | `inspect_editor` | 입력이나 저장 없이 SmartEditor 화면 요소를 진단합니다. |
+기능별로 분류해 두었습니다. **각 항목을 클릭하면 해당 카테고리의 도구 목록이 펼쳐집니다.**
 
-전체 도구의 정의와 등록 순서는 [`tools/`](./src/naver_blog_writer/tools)와 [`tools/__init__.py`](./src/naver_blog_writer/tools/__init__.py)에서 확인합니다.
+<details>
+<summary><strong>1. 기준 · 스타일 · 경향 (3개)</strong> — <code>get_style_guide</code> · <code>recent_posts</code> · <code>refresh_trends</code></summary>
 
-## 프롬프트와 글쓰기 규칙
-
-| 프롬프트·가이드 | 쓰이는 지점 |
+| 도구 | 하는 일 |
 |---|---|
-| [`server.py`의 `INSTRUCTIONS`](./src/naver_blog_writer/server.py) | MCP 연결 시 Claude에 전달되어 일반 요청을 해석하고 호출할 도구와 순서를 정합니다. |
-| [`/write`](./src/naver_blog_writer/prompts/write.py) | 입력창 `+` 메뉴에서 대상·제목·개요·메모를 지정해 블로그 글을 요청할 때 사용합니다. |
-| [`/research`](./src/naver_blog_writer/prompts/research.py) | 입력창 `+` 메뉴에서 출처를 확인하고 글에 쓸 리서치 노트를 만들 때 사용합니다. |
-| [`/sync-youtube`](./src/naver_blog_writer/prompts/sync_youtube.py) | 예약 작업(약 3일마다) 또는 수동 채팅에서 유튜브 채널 신규 영상을 분석·토의하고 `youtube_guide.md`·`youtube_issues.md`를 갱신합니다. |
-| [`writing_rules.py`](./src/naver_blog_writer/core/writing/writing_rules.py), [`writing_packet.py`](./src/naver_blog_writer/core/writing/writing_packet.py) | 자료 확정 시 공통 작성 규칙과 자리별 원고 형식을 가이드·요청·확인한 사실·JPEG에 합칩니다. |
-| [`default.md`](./style/default.md), [`style_guide.md`](./style/style_guide.md) | 기본 형식과 선택한 개인 규칙에 내 최근 글 예시(10절)와 최신 경향(부록 B)을 붙입니다. |
+| [`get_style_guide`](./src/naver_blog_writer/tools/blog/get_style_guide.py) | 내 최근 글(10절)·주제 경향(부록 B)·유튜브 가이드(부록 C)·기본/개인 규칙을 묶고 `writing_ref`를 반환합니다. |
+| [`recent_posts`](./src/naver_blog_writer/tools/blog/recent_posts.py) | 겹침 비교에 쓰는 내 최근 글과 임시저장 기록을 조회합니다. |
+| [`refresh_trends`](./src/naver_blog_writer/tools/blog/refresh_trends.py) | 네이버 주제별 최근 30일 반응(공감·댓글) 상위 10편의 형식·자연 어미·문체 통계를 갱신합니다. |
 
-규칙이 충돌할 때는 **이번 요청 → 바꿀 수 없는 규칙 → 개인 규칙(11절) → 유튜브 글 작성 요령(`youtube_guide.md`, 부록 C) → 같은 카테고리 내 최근 글(10절) → 같은 장소 리뷰 → 최신 경향(부록 B) → 기본 가이드** 순으로 판단합니다(발행 금지·하루 한도·경로 제한·협찬 본문 상단 표기 및 제목 '내돈내산' 금지는 코드에서 유지). 예외로 `youtube_guide.md`가 상위 일반 기준(이번 사용자 요청·11절)과 충돌할 때만 글쓰기 직전에 한 번에 모아 추천안과 함께 사용자에게 선택을 묻습니다. 유튜브 수집과 부록 C 부착은 `.env`의 `READ_YOUTUBE=false`로 끌 수 있으며, 유튜브 수익화 토의(최대 3라운드)도 `DRAFT_WRITER=gemini`와 `EDITORIAL_DISCUSSION=true` 설정을 따릅니다. 제목은 카테고리별 `(이모지) FOOD/CAFE/TRIP/SHOP/DATE.zip |` 형식에 실제 네이버 검색 어순 핵심 키워드와 클릭하고 싶은 경험 후킹을 조합하며(협찬 글은 클릭률을 위해 제목 `[협찬]`을 빼고 본문 첫 블록에만 협찬 표기, '내돈내산' 금지), 태그는 최소 10개에서 최대 30개로 작성합니다. 확인 못 한 사실은 `[[확인필요: 항목]]`으로 남기고, 지도와 정보는 도입 뒤, 마무리 인용 상자는 글 끝에 둡니다. 사진은 개별·나란히(2–3장)·슬라이드(4장 이상)로 배치하며 사진 배치나 도구 작업 과정은 본문에 설명하지 않습니다.
+</details>
 
-### 예시: “만화 말투로 써줘”
+<details>
+<summary><strong>2. 미디어 · 사진 · 영상 (4개)</strong> — <code>list_folders</code> · <code>scan_media</code> · <code>view_images</code> · <code>extract_video_frames</code></summary>
 
-> 11월 14일 젠스시 사진으로 블로그 써줘. 만화 말투로 써줘.
-
-1. **Claude가 요청과 근거를 나눕니다.** 위 문장은 `brief.request`에 그대로 들어갑니다. 날짜와 상호만 확인했다고 가정하면 그 둘을 `facts`에 넣고, 글의 자리는 `slots`에 도입(`text`)·소제목(`subtitle`)·맛 평가(`fill`)·마무리(`quote`)처럼 정합니다.
-2. **작성자가 말투를 해석합니다.** `prepare_writing_packet`이 요청·사실·공통 규칙·가이드·사진을 묶고, Gemini 모드에서는 이 자료로 Gemini가 제목·문안·사진 배치를 반환합니다. ‘만화 말투’ 전용 프리셋은 없어서 표현은 매번 달라질 수 있지만, 기존 말투와 충돌하면 이번 요청을 우선합니다.
-3. **Claude가 결과를 확인합니다.** `dry_run`에서 사용자 요청 때문에 생긴 말투 경고는 “요청대로 유지”로 보고합니다. 확인하지 않은 방문 시간이나 맛을 본문에 썼다면 수정하고, 가격이 필요한데 확인하지 못했으면 `[[확인필요: 가격]]`으로 남깁니다.
-
-**가능한 원고 일부** (동작을 설명하기 위한 예시이며, 실제 모델 출력은 아닙니다)
-
-| 자리 | 원고에 들어갈 내용 |
+| 도구 | 하는 일 |
 |---|---|
-| 도입 | 11월 14일, 오늘의 목적지는… 젠스시! 🍣 |
-| 소제목 | 메뉴 |
-| 맛 평가 | `[이 부분에 직접 입력하시기 바랍니다]`와 아래 추천 문구 3줄 |
-| 마무리 | 오늘 이야기는 여기까지! / 궁금한 점은 댓글로 남겨 주세요 💬 |
+| [`list_folders`](./src/naver_blog_writer/tools/blog/list_folders.py) | 날짜·장소로 Google Drive 폴더를 찾고 후보가 애매하면 확인 질문을 반환합니다. |
+| [`scan_media`](./src/naver_blog_writer/tools/blog/scan_media.py) | 사진·영상을 EXIF 촬영시각순으로 정리하고 사진 묶음(`photo_groups`)과 카메라 컷(`camera_groups`)을 분류합니다. |
+| [`view_images`](./src/naver_blog_writer/tools/blog/view_images.py) | 사진을 한 번에 최대 10장씩 축소해 Claude에게 보여 주고 집필 자료에 연결합니다. |
+| [`extract_video_frames`](./src/naver_blog_writer/tools/blog/extract_video_frames.py) | 영상에서 대표 프레임을 추출해 집필 자료에 연결합니다. |
 
-맛 평가는 본문에 단정하지 않고, 초안에 아래처럼 한 줄씩 넣어 사용자가 골라 고치도록 합니다.
+</details>
 
-```text
-[이 부분에 직접 입력하시기 바랍니다]
-한입 먹고 잠깐 멈췄어요!
-간이 제 입엔 조금 셌어요.
-담백해서 제 취향이었어요.
+<details>
+<summary><strong>3. 장소 · 리뷰 · 협찬 · 리서치 (7개)</strong> — <code>find_place</code> · <code>place_reviews</code> · <code>sponsor_reviews</code> · <code>fetch_sponsor_banner</code> · <code>load_research</code> · <code>save_research</code> · <code>my_post_links</code></summary>
+
+| 도구 | 하는 일 |
+|---|---|
+| [`find_place`](./src/naver_blog_writer/tools/blog/find_place.py) | 네이버 지도에서 지점을 찾고 사진 GPS와 대조해 장소 ID·주소·지도 블록을 반환합니다. |
+| [`place_reviews`](./src/naver_blog_writer/tools/blog/place_reviews.py) | 같은 장소 최신 블로그 리뷰 최대 10편에서 차별점(`less_covered`), 사실 후보, 감상 샘플을 분석합니다. |
+| [`sponsor_reviews`](./src/naver_blog_writer/tools/blog/sponsor_reviews.py) | 협찬 글 작성 시 협찬 플랫폼을 언급한 공개 블로그 5편의 구성·표기 패턴을 분석합니다. |
+| [`fetch_sponsor_banner`](./src/naver_blog_writer/tools/blog/fetch_sponsor_banner.py) | 사용자가 제공한 협찬 캠페인 URL 1건에서 배너(`banner_ref`, 비활성 탭 포함)와 가이드라인을 수집합니다(비로그인 시 로그인 창 자동 오픈·중단). |
+| [`load_research`](./src/naver_blog_writer/tools/blog/load_research.py) | 저장해 둔 웹 리서치 노트(`사람 글쓰기`, `네이버 AI 브리핑` 등)를 읽고 30일 경과 여부를 확인합니다. |
+| [`save_research`](./src/naver_blog_writer/tools/blog/save_research.py) | 출처가 있는 웹 리서치 결과를 로컬 노트로 원자적 저장합니다. |
+| [`my_post_links`](./src/naver_blog_writer/tools/blog/my_post_links.py) | 사용자가 요청한 경우에만 글 끝에 넣을 내 블로그 다른 글 목록을 찾습니다. |
+
+</details>
+
+<details>
+<summary><strong>4. 유튜브 블로그 작성 요령 동기화 (5개)</strong> — <code>manage_youtube_channels</code> · <code>fetch_youtube_updates</code> · <code>youtube_sync_status</code> · <code>discuss_youtube_strategy</code> · <code>save_youtube_guide_updates</code></summary>
+
+| 도구 | 하는 일 |
+|---|---|
+| [`manage_youtube_channels`](./src/naver_blog_writer/tools/youtube/manage_youtube_channels.py) | 유튜브 참고 채널(`@블퇴기` 기본)을 조회·추가·삭제합니다. |
+| [`fetch_youtube_updates`](./src/naver_blog_writer/tools/youtube/fetch_youtube_updates.py) | 등록 채널 `/videos` 탭에서 소량은 직접 수집, 대량(11편+)은 백그라운드 Map-Reduce 수집·압축을 시작합니다. |
+| [`youtube_sync_status`](./src/naver_blog_writer/tools/youtube/youtube_sync_status.py) | 백그라운드 유튜브 Map-Reduce 수집·압축 작업의 진행 상태와 전체 요약집을 조회합니다. |
+| [`discuss_youtube_strategy`](./src/naver_blog_writer/tools/youtube/discuss_youtube_strategy.py) | 유튜브 자막 또는 요약집(`sync_job_id`)을 기반으로 Claude↔Gemini 수익화 토의(최대 3라운드)를 수행합니다. |
+| [`save_youtube_guide_updates`](./src/naver_blog_writer/tools/youtube/save_youtube_guide_updates.py) | 선별된 핵심 항목을 검증 저장하고 `youtube_guide.md`(최대 20개)·`youtube_issues.md`(최대 12개)를 갱신합니다. |
+
+</details>
+
+<details>
+<summary><strong>5. Claude ↔ Gemini 토의 · 집필 (7개)</strong> — <code>discuss_post_plan</code> · <code>discussion_status</code> · <code>prepare_writing_packet</code> · <code>read_writing_packet</code> · <code>gemini_draft_status</code> · <code>discuss_draft_revision</code> · <code>revise_gemini_draft</code></summary>
+
+| 도구 | 하는 일 |
+|---|---|
+| [`discuss_post_plan`](./src/naver_blog_writer/tools/writing/discuss_post_plan.py) | 집필 전 Claude↔Gemini 마케팅·구성 전략 토의(최대 2라운드, 텍스트 전용)를 시작·조율합니다. |
+| [`discussion_status`](./src/naver_blog_writer/tools/writing/discussion_status.py) | `discussion_id`로 Gemini 토의 의견과 합의 준비 상태를 조회합니다. |
+| [`prepare_writing_packet`](./src/naver_blog_writer/tools/writing/prepare_writing_packet.py) | 글감·합의안과 JPEG를 `packet_id`로 확정하고 Gemini 모드에서 1차 원고 생성을 즉시 시작합니다. |
+| [`read_writing_packet`](./src/naver_blog_writer/tools/writing/read_writing_packet.py) | Claude 직접 작성 또는 Gemini 실패 폴백 시 확정 자료를 페이지별로 읽습니다. |
+| [`gemini_draft_status`](./src/naver_blog_writer/tools/writing/gemini_draft_status.py) | `generation_id`로 Gemini 진행 상태, 원고, 서버 자동 점검(치명·경미)을 조회합니다. |
+| [`discuss_draft_revision`](./src/naver_blog_writer/tools/writing/discuss_draft_revision.py) | 1차 원고의 점검 문제를 두고 Claude↔Gemini 수정 토의(최대 2라운드, 텍스트 전용)를 수행합니다. |
+| [`revise_gemini_draft`](./src/naver_blog_writer/tools/writing/revise_gemini_draft.py) | 합의한 수정 방향으로 Gemini 2차 원고 집필을 시작합니다(묶음당 최대 2회). |
+
+</details>
+
+<details>
+<summary><strong>6. 임시저장 · 로그인 · 운영 점검 (6개)</strong> — <code>write_post</code> · <code>draft_status</code> · <code>check_setup</code> · <code>open_login_window</code> · <code>login_status</code> · <code>inspect_editor</code></summary>
+
+| 도구 | 하는 일 |
+|---|---|
+| [`write_post`](./src/naver_blog_writer/tools/blog/write_post.py) | `dry_run`으로 포맷·린트·겹침을 점검하거나 SmartEditor ONE 임시저장을 비동기 접수합니다(`banner_ref`는 클립보드 붙여넣기로 외부 추적 URL 유지). |
+| [`draft_status`](./src/naver_blog_writer/tools/blog/draft_status.py) | `job_id`로 임시저장 진행 단계와 완료 신호(`saved`)를 확인합니다. |
+| [`check_setup`](./src/naver_blog_writer/tools/system/check_setup.py) | 사진 폴더·가이드·브라우저·로그인·Gemini 경로 등 설치 상태를 한 번에 점검합니다. |
+| [`open_login_window`](./src/naver_blog_writer/tools/system/open_login_window.py) | 네이버 또는 협찬 체험단 사이트(`url` 단일 / `preset="sponsor_sites"` 6곳 일괄) 로그인 Chrome 창을 엽니다(OAuth 세션 쿠키 영구화 지원). |
+| [`login_status`](./src/naver_blog_writer/tools/system/login_status.py) | 영구 브라우저 프로필에 유효한 네이버 로그인이 있는지 확인합니다. |
+| [`inspect_editor`](./src/naver_blog_writer/tools/system/inspect_editor.py) | 입력이나 저장 없이 실제 SmartEditor ONE DOM과 셀렉터 매칭을 진단합니다. |
+
+</details>
+
+> 전체 도구의 상세 설명과 계층별 규칙은 [`tools/README.md`](./src/naver_blog_writer/tools/README.md)와 각 하위 폴더(`blog/`·`writing/`·`youtube/`·`system/`)의 `README.md`에서 확인할 수 있습니다.
+
+---
+
+## 무결성 테스트 로직 (V-모델 4계층)
+
+AI 에이전트가 코드를 수정하고 **자신이 만든 단위·Mock 테스트만 통과시켜도 실제 환경(Claude Desktop·외부 웹사이트)에서는 실패할 수 있습니다.**  
+이 프로젝트는 **V-모델 4계층 무결성 테스트([`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md))**를 강제해, 단위 검증을 넘어 실환경 괴리까지 통제합니다.
+
+![코드 변경 및 실환경 오류 발생 시 Failure-First 재현 후 01 단위 테스트(L1), 02 통합 테스트(L2), 03 시스템·무결성 테스트(L3), 04 인수 테스트(L4)를 거쳐 리포트와 이력을 누적하고, 실사용 오류를 익명화 픽스처로 승격해 영구 회귀를 방지하는 V-모델 4계층 무결성 테스트 흐름도](./docs/images/integrity-testing-workflow.png)
+
+- **01. 단위 테스트 (`L1`, `tests/unit/` + `ruff`)**: 외부 네트워크·브라우저 없이 문법 린트(`ruff`), 본문 정리·제목·협찬·AI 티 검사, 겹침 경고, EXIF 촬영시각 정렬, 상호 코드 리뷰 CLI 분기를 3초 안에 검증합니다.
+- **02. 통합 테스트 (`L2`, `tests/integration/`)**: 로컬 Mock 서버·가짜 SmartEditor ONE(`mock_editor`)·격리된 Chrome 프로필을 붙여 **발행 이중 차단**, stdio MCP 비동기 임시저장·재시작 복구, 체험단 OAuth 세션 쿠키 영구화, SSRF 차단, Claude↔Gemini 토의·유튜브 Map-Reduce 흐름을 검증합니다.
+- **03. 시스템·무결성 테스트 (`L3`, `tests/system/` + `tests/fixtures/`)**: Mock과 실사용의 괴리를 막는 핵심 단계입니다.
+  - `mcp_contract_test`: LLM이 도구 설명만 읽고 오판하지 않도록 도구 스키마·`INSTRUCTIONS`·프롬프트 계약, 보안 불변식, 전 폴더 `README.md` 존재 여부를 자동 검사합니다.
+  - `fixture_replay_test`: 실제 운영 중 발생한 실패 사례(예: 강남맛집 비활성 `'캠페인가이드'` 탭 안 스폰서배너)를 개인정보·토큰을 제거한 익명화 픽스처(`fixtures/`)로 먼저 실패 재현(Failure-First)한 뒤 영구 회귀를 차단합니다.
+  - `live_readonly_smoke --live`: 쓰기·발행 없이 격리된 Chrome으로 주요 체험단 6개 사이트 도달성과 발행 가드 오탐 0건을 점검합니다.
+- **04. 인수 테스트 (`L4`, `tests/acceptance/` + `tests/reports/`)**: 자동 실행기([`tests/run_integrity.py`](./tests/run_integrity.py))가 [`latest_report.md`](./tests/reports/latest_report.md)에 통과 결과뿐 아니라 **Mock 한계(실환경 미검증 경계)**와 **사람이 Claude Desktop에서 1~2분 안에 확인할 체크리스트**를 정리하고, 모든 수정·장애 해결 이력은 [`history.md`](./tests/reports/history.md)에 날짜·문제점·해결 방법·결과 순으로 누적합니다.
+
+```bash
+# 전체 무결성 테스트 실행 (ruff + L1 + L2 + L3 계약·픽스처) + 리포트 자동 갱신
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report
+
+# 실환경 읽기 전용 스모크(--live) 포함 실행
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report --live
 ```
 
-말투 우선순위를 바꾸려면 [`writing_rules.py`의 `PRIORITIES`](./src/naver_blog_writer/core/writing/writing_rules.py#L3), 작성자에게 넘기는 자리별 출력 형식을 바꾸려면 [`writing_packet.py`의 `OUTPUT`](./src/naver_blog_writer/core/writing/writing_packet.py#L67)를 보면 됩니다.
+> 검증 규약과 실제 점검 기록: [`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md) · [`tests/reports/latest_report.md`](./tests/reports/latest_report.md) · [`tests/reports/history.md`](./tests/reports/history.md)
+
+---
 
 ## Claude Desktop 연결 (macOS)
 
@@ -188,6 +245,6 @@ Gemini 모드에서는 확정한 글감과 Claude가 본 축소 JPEG(영상 장�
 
 ### 3. 로그인과 첫 요청
 
-Claude Desktop을 `⌘Q`로 완전히 종료한 뒤 다시 열고 **설정 → 개발자**에서 `naver-blog`가 표시되는지 확인합니다. 새 대화에서 “네이버 로그인 창 열어줘”라고 요청해 Chrome에서 직접 로그인하고, “설치 점검해줘”로 확인한 뒤 글을 요청합니다. 코드나 `.env`를 바꾼 뒤에도 Claude Desktop을 재시작합니다.
+Claude Desktop을 `⌘Q`로 완전히 종료한 뒤 다시 열고 **설정 → 개발자**에서 `naver-blog`가 표시되는지 확인합니다. 새 대화에서 “네이버 로그인 창 열어줘”로 네이버에 직접 로그인하고(협찬 체험단 6곳을 한꺼번에 로그인하려면 `open_login_window(preset="sponsor_sites")` 요청), “설치 점검해줘”로 확인한 뒤 글을 요청합니다. 코드나 `.env`를 바꾼 뒤에도 Claude Desktop을 재시작합니다.
 
-연결이 안 되면 설정의 두 절대경로를 먼저 확인합니다. 저장 결과가 애매하면 같은 글을 다시 요청하기 전에 “최근 임시저장 상태 확인해 줘”라고 물어봅니다. 테스트 명령과 구현 상세는 [`CLAUDE.md`](./CLAUDE.md), 기본 서버 로그는 `~/.naver-blog-writer/server.log`에 있습니다. 라이선스는 [MIT](./LICENSE)입니다.
+연결이 안 되면 설정의 두 절대경로를 먼저 확인합니다. 저장 결과가 애매하면 같은 글을 다시 요청하기 전에 “최근 임시저장 상태 확인해 줘”라고 물어봅니다. 개발 규칙과 상세 문서는 [`CLAUDE.md`](./CLAUDE.md), 기본 서버 로그는 `~/.naver-blog-writer/server.log`에 있습니다. 라이선스는 [MIT](./LICENSE)입니다.
