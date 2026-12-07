@@ -57,13 +57,13 @@ SUITES: tuple[SuiteItem, ...] = (
 def _find_ruff() -> list[str] | None:
     if shutil.which("ruff"):
         return ["ruff"]
-    if shutil.which("uvx"):
-        return ["uvx", "ruff"]
     cache_root = Path.home() / ".cache" / "uv" / "archive-v0"
     if cache_root.is_dir():
         for cand in cache_root.glob("*/bin/ruff"):
             if cand.is_file():
                 return [str(cand)]
+    if shutil.which("uvx"):
+        return ["uvx", "ruff"]
     return None
 
 
@@ -113,6 +113,24 @@ def _render_auto_table(rows: list[tuple[str, str, str, str, str]]) -> str:
     for layer, name, purpose, status, detail in rows:
         lines.append(f"| {layer} | `{name}` | {purpose} | **{status}** | {detail} |")
     return "\n".join(lines)
+
+
+def _count_unchecked_l4(report_path: Path) -> int:
+    """latest_report.md의 L4 체크리스트 섹션에 남은 미완료(`[ ]`) 항목 개수를 셉니다."""
+    if not report_path.is_file():
+        return 0
+    in_l4 = False
+    count = 0
+    for line in report_path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if s.startswith("## ") and "L4" in s:
+            in_l4 = True
+            continue
+        if in_l4 and s.startswith("## "):
+            break
+        if in_l4 and s.startswith("- [ ] "):
+            count += 1
+    return count
 
 
 def main() -> int:
@@ -183,6 +201,12 @@ def main() -> int:
     failed = sum(1 for r in rows if r[3] == "FAIL")
     skipped = sum(1 for r in rows if r[3] == "SKIP")
     print(f"\n=== 무결성 테스트 요약: PASS {passed} / FAIL {failed} / SKIP {skipped} ===")
+    unchecked_l4 = _count_unchecked_l4(REPO_ROOT / "tests" / "reports" / "latest_report.md")
+    if unchecked_l4:
+        print(
+            f"[L4 Soft-Gate 알림] 직전 작업의 L4 사람 확인 항목 {unchecked_l4}건이 아직 미완료([ ])입니다 "
+            "→ tests/reports/latest_report.md 확인 필요"
+        )
     return 1 if any_failed else 0
 
 

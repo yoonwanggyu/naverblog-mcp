@@ -169,7 +169,7 @@ naverblog-mcp/
 ## 무결성 테스트 로직 (V-모델 4계층)
 
 AI 에이전트가 코드를 수정하고 **자신이 만든 단위·Mock 테스트만 통과시켜도 실제 환경(Claude Desktop·외부 웹사이트)에서는 실패할 수 있습니다.**  
-이 프로젝트는 **V-모델 4계층 무결성 테스트([`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md))**를 강제해, 단위 검증을 넘어 실환경 괴리까지 통제합니다.
+이 프로젝트는 **V-모델 4계층 무결성 테스트**([`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md))를 강제해, 단위 검증을 넘어 실환경 괴리까지 통제합니다.
 
 ![코드 변경 및 실환경 오류 발생 시 Failure-First 재현 후 01 단위 테스트(L1), 02 통합 테스트(L2), 03 시스템·무결성 테스트(L3), 04 인수 테스트(L4)를 거쳐 리포트와 이력을 누적하고, 실사용 오류를 익명화 픽스처로 승격해 영구 회귀를 방지하는 V-모델 4계층 무결성 테스트 흐름도](./docs/images/integrity-testing-workflow.png)
 
@@ -179,7 +179,7 @@ AI 에이전트가 코드를 수정하고 **자신이 만든 단위·Mock 테스
   - `mcp_contract_test`: LLM이 도구 설명만 읽고 오판하지 않도록 도구 스키마·`INSTRUCTIONS`·프롬프트 계약, 보안 불변식, 전 폴더 `README.md` 존재 여부를 자동 검사합니다.
   - `fixture_replay_test`: 실제 운영 중 발생한 실패 사례(예: 강남맛집 비활성 `'캠페인가이드'` 탭 안 스폰서배너)를 개인정보·토큰을 제거한 익명화 픽스처(`fixtures/`)로 먼저 실패 재현(Failure-First)한 뒤 영구 회귀를 차단합니다.
   - `live_readonly_smoke --live`: 쓰기·발행 없이 격리된 Chrome으로 주요 체험단 6개 사이트 도달성과 발행 가드 오탐 0건을 점검합니다.
-- **04. 인수 테스트 (`L4`, `tests/acceptance/` + `tests/reports/`)**: 자동 실행기([`tests/run_integrity.py`](./tests/run_integrity.py))가 [`latest_report.md`](./tests/reports/latest_report.md)에 통과 결과뿐 아니라 **Mock 한계(실환경 미검증 경계)**와 **사람이 Claude Desktop에서 1~2분 안에 확인할 체크리스트**를 정리하고, 모든 수정·장애 해결 이력은 [`history.md`](./tests/reports/history.md)에 날짜·문제점·해결 방법·결과 순으로 누적합니다.
+- **04. 인수 테스트 (`L4`, `tests/acceptance/` + `tests/reports/`)**: 자동 실행기([`tests/run_integrity.py`](./tests/run_integrity.py))가 [`latest_report.md`](./tests/reports/latest_report.md)에 통과 결과뿐 아니라 **Mock 한계**(실환경 미검증 경계)와 **사람이 Claude Desktop에서 1~2분 안에 확인할 체크리스트**를 정리하고, 모든 수정·장애 해결 이력은 [`history.md`](./tests/reports/history.md)에 날짜·문제점·해결 방법·결과 순으로 누적합니다.
 
 ```bash
 # 전체 무결성 테스트 실행 (ruff + L1 + L2 + L3 계약·픽스처) + 리포트 자동 갱신

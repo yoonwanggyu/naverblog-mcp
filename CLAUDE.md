@@ -78,7 +78,7 @@ naverblog-mcp/
    - `prompts/ · tools/ → core/{editor,analysis,writing}/ · youtube/ → common/ → config`
    - `common/`은 `core/`, `youtube/`, `tools/`, `prompts/`, `mcp`를 **절대 import하지 않는다.**
    - `common/`, `youtube/`, `core/`는 `mcp`를 **절대 import하지 않는다.**
-   - `core/editor/`, `core/analysis/`, `core/writing/`의 `__init__.py`는 순환 import 방지를 위해 **빈 파일(re-export 없음)**로 유지한다.
+   - `core/editor/`, `core/analysis/`, `core/writing/`의 `__init__.py`는 순환 import 방지를 위해 **빈 파일**(re-export 없음)로 유지한다.
    - `core/` 하위 패키지 간 참조 및 `core/`·`tools/`·`youtube/` 간 교차 참조는 혼동 방지를 위해 절대 import(`from naver_blog_writer.core.<분류> import ...`, `from naver_blog_writer.youtube import ...`)를 사용한다. 위 계층 규칙의 **최소 허용 예외**로 `core/writing/`과 `youtube/` 간 연동은 `style.py → youtube.guide`, `youtube/{guide,sync_job}.py → core.writing.formatting`, `editorial_council.py ↔ youtube/` 지연 import만 허용한다.
 3. **지침 동기화**: 판단 우선순위나 도구 호출 순서를 바꾸면 `style/default.md` 0절, `core/writing/writing_rules.py`, `server.py` `INSTRUCTIONS`, `prompts/write.py`(또는 `prompts/sync_youtube.py`)를 함께 수정한다.
 
@@ -94,15 +94,15 @@ naverblog-mcp/
   - 사진 수를 서버나 작성자가 임의로 제한·축소하지 않는다(흐림·중복·개인정보 사진만 제외 후 보고).
   - 외부 콘텐츠 읽기는 6가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 사용자가 직접 로그인할 수 있도록 해당 사이트 로그인 창이나 `preset="sponsor_sites"` 6개 사이트 로그인 창을 여는 것은 크롤링에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략).
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용, 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
-- **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 **`docs/smarteditor_notes.md`**를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
+- **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 `docs/smarteditor_notes.md`를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
 - **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다.
-- **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트 통과만으로 완료 보고하지 않는다. 모든 코드 변경은 **`tests/TESTING_POLICY.md`**의 5단계 프로토콜에 따라 `tests/run_integrity.py`(정적 `ruff` → L1 단위 → L2 통합 → L3 시스템 계약·실패 DOM 픽스처)를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 체크리스트를 **`tests/reports/latest_report.md`**와 **`tests/reports/history.md`**에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
+- **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트 통과만으로 완료 보고하지 않는다. 모든 코드 변경은 `tests/TESTING_POLICY.md`의 5단계 프로토콜에 따라 `tests/run_integrity.py`(정적 `ruff` → L1 단위 → L2 통합 → L3 시스템 계약·실패 DOM 픽스처)를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 체크리스트를 `tests/reports/latest_report.md`와 `tests/reports/history.md`에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
 - **기술 스택**: Python 3.10+, `uv` (`uv.lock` 유지, 새 패키지는 `uv add`), MCP Python SDK **1.x FastMCP** (`mcp[cli]>=1.25,<2`), Playwright async API, Pillow + pillow-heif, imageio-ffmpeg, yt-dlp.
 
 ---
 
 ## 6. 실행 및 검증 명령어 (V-모델 4계층 무결성 테스트)
-코드를 바꾼 뒤에는 반드시 **`tests/TESTING_POLICY.md`** 절차에 따라 통합 실행기(`run_integrity.py`)로 `ruff` + L1(단위 4종) + L2(통합 6종) + L3(시스템 계약·실패 DOM 픽스처 2종)을 모두 통과시키고, **`tests/reports/latest_report.md`**와 **`tests/reports/history.md`**를 갱신한 뒤 보고합니다.
+코드를 바꾼 뒤에는 반드시 `tests/TESTING_POLICY.md` 절차에 따라 통합 실행기(`run_integrity.py`)로 `ruff` + L1(단위 4종) + L2(통합 6종) + L3(시스템 계약·실패 DOM 픽스처 2종)을 모두 통과시키고, `tests/reports/latest_report.md`와 `tests/reports/history.md`를 갱신한 뒤 보고합니다.
 
 ```bash
 uv sync                                                                # .venv 생성 (uv.lock 기준)
