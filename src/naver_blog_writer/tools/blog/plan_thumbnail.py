@@ -34,7 +34,7 @@ async def plan_thumbnail(
       주제별 추천 디자인·문구·대안 스타일 목록과 함께 STOP_AND_ASK_USER_CONFIRMATION을 반환합니다.
       반드시 사용자에게 "이 문구와 스타일로 진행할까요?"라고 되물어 확인을 받으세요.
     - 2단계(user_confirmed=True): 사용자가 승인(또는 문구·스타일 수정)한 뒤 호출하면,
-      GPS가 제거된 대표사진 1장용 cloudflared 일회용 HTTPS URL(90초·최대 2회 GET 자동 종료)과
+      GPS가 제거된 대표사진 1장용 cloudflared 일회용 HTTPS URL(120초·최대 5회 GET 자동 종료, 동일 사진 재호출 시 기존 터널 재사용으로 429 방지)과
       Canva MCP 제작 브리프를 반환합니다.
     - Canva MCP 호출 시 미로그인/인증 오류가 발생하면 즉시 중단하고
       "Claude Desktop 설정 → 커넥터(Connectors)에서 Canva 계정에 로그인(연결)한 뒤 '로그인 완료'라고 답해 주세요"라고 안내하세요.

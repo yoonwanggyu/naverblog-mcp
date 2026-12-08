@@ -38,6 +38,7 @@ async def main() -> int:
 
     from playwright.async_api import async_playwright
 
+    from naver_blog_writer.core.analysis import sponsor_banner as sb
     from naver_blog_writer.core.analysis.sponsor_banner import SPONSOR_SITE_LOGIN_URLS
     from naver_blog_writer.core.editor import browser as browser_mod
     from naver_blog_writer.core.editor import selectors as S
@@ -70,6 +71,16 @@ async def main() -> int:
                     )
                 except Exception as e:
                     check(f"실환경 스모크 [{name}]", False, str(e)[:120])
+            # 실제 디너의여왕 공개 캠페인 페이지에 fetch_campaign_banner를 돌려 SSRF route 경합 크래시 0건 확인
+            try:
+                dq_live = await sb.fetch_campaign_banner(ctx, page, "https://dinnerqueen.net/taste/1648730")
+                check(
+                    "실환경 스모크 [디너의여왕 캠페인 SSRF route 무크래시]: Route/TargetClosed 예외 없이 정상 응답",
+                    isinstance(dq_live, dict) and dq_live.get("status") in ("ok", "banner_not_found", "banner_not_found_maybe_login", "needs_login"),
+                    f"status={dq_live.get('status')}, guidelines_len={len(dq_live.get('guidelines_summary') or '')}",
+                )
+            except Exception as e:
+                check("실환경 스모크 [디너의여왕 캠페인 SSRF route 무크래시]", False, str(e)[:140])
             await ctx.close()
 
     # 실환경 cloudflared 일회용 HTTPS 터널 스모크 (합성 64x64 JPEG, 개인 사진 미사용)

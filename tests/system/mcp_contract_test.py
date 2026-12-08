@@ -153,12 +153,14 @@ def main() -> int:
         "불변식 2: 소셜 세션 쿠키 영구화에서 네이버·소셜 제공자 도메인 차단 유지",
         {"naver.com", "kakao.com", "google.com", "apple.com"}.issubset(browser._NEVER_PROMOTE_DOMAINS),
     )
+    claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     check(
-        "불변식 2-1: Canva 썸네일 공식 도메인 화이트리스트·일회용 터널 TTL/GET 제한 유지",
+        "불변식 2-1: Canva 썸네일 공식 도메인 화이트리스트·일회용 터널 TTL/GET 제한 및 CLAUDE.md 수치 일치",
         "canva.com" in thumbnail.ALLOWED_CANVA_BASE_DOMAINS
         and all("*" not in d for d in thumbnail.ALLOWED_CANVA_BASE_DOMAINS)
         and 10 <= thumbnail.TUNNEL_TTL_SEC <= 180
-        and 1 <= thumbnail.TUNNEL_MAX_GETS <= 3,
+        and 1 <= thumbnail.TUNNEL_MAX_GETS <= 6
+        and f"{thumbnail.TUNNEL_TTL_SEC}초/최대 {thumbnail.TUNNEL_MAX_GETS}회 GET" in claude_md,
         f"domains={sorted(thumbnail.ALLOWED_CANVA_BASE_DOMAINS)}, ttl={thumbnail.TUNNEL_TTL_SEC}, gets={thumbnail.TUNNEL_MAX_GETS}",
     )
 

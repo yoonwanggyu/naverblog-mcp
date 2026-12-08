@@ -259,6 +259,60 @@ async def run() -> int:
         finally:
             srv.close()
 
+        # 4-1. 동일 사진 재호출 시 기존 활성 터널 재사용 (Cloudflare 429 속도 제한 원천 차단)
+        spawn_count = []
+
+        class _FakeAliveTunnel:
+            def __init__(self, image_bytes, cf_bin, ttl_sec=120, source_key=""):
+                spawn_count.append(source_key)
+                self.source_key = source_key
+                self.ttl_sec = ttl_sec
+                self.public_base_url = "https://reuse-demo.trycloudflare.com"
+                self.server = type(
+                    "_S",
+                    (),
+                    {
+                        "expected_path": "/tok.jpg",
+                        "get_count": 2,
+                        "reset_quota": lambda self: setattr(self, "get_count", 0),
+                    },
+                )()
+                self._closed = False
+                self._refreshed = 0
+
+            @property
+            def upload_url(self) -> str:
+                return f"{self.public_base_url}{self.server.expected_path}"
+
+            def is_alive(self) -> bool:
+                return not self._closed
+
+            def refresh_ttl(self, ttl_sec: int) -> bool:
+                if self._closed:
+                    return False
+                self._refreshed += 1
+                self.server.reset_quota()
+                return True
+
+            def close(self) -> None:
+                self._closed = True
+
+        thumbnail.close_active_tunnel()
+        with patch.object(thumbnail, "find_cloudflared", return_value="/opt/homebrew/bin/cloudflared"), \
+                patch.object(thumbnail, "OneShotCloudflaredTunnel", _FakeAliveTunnel):
+            t1 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src)
+            t2 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src)
+            t3 = thumbnail.start_oneshot_photo_tunnel_sync(photo_2)
+        thumbnail.close_active_tunnel()
+        check(
+            "동일 사진 재호출 시 기존 cloudflared 터널 재사용(429 방지)·다른 사진은 새 터널 시작",
+            len(spawn_count) == 2
+            and t1["upload_url"] == t2["upload_url"]
+            and t2.get("reused") is True
+            and t3.get("reused") is not True,
+            f"spawns={len(spawn_count)}, t2_reused={t2.get('reused')}",
+        )
+
         # 5. import_canva_thumbnail 통합 검증 (로컬 Mock Canva 서버 + 실제 SSRF/화이트리스트 유지)
         mock_canva = _MockCanvaServer(_make_png_with_gps())
         real_validate = thumbnail.validate_canva_export_url_sync

@@ -2,7 +2,7 @@
 
 - 54장(사용자 예시 4장 + 네이버 인기 예시 50장) 분석 기반 주제별 7종 썸네일 디자인 프리셋을 제공합니다.
 - 로컬 대표사진은 원격 Canva MCP(`mcp.canva.com`)가 직접 읽을 수 없으므로, `cloudflared` 일회용 터널(32바이트 비밀 토큰·
-  최대 2회 GET·90초 자동 종료·GPS 제거 JPEG 메모리 서빙)로 안전하게 Canva `upload-asset-from-url`에 전달합니다.
+  최대 5회 GET·120초 자동 종료·동일 사진 재사용·GPS 제거 JPEG 메모리 서빙)로 안전하게 Canva `upload-asset-from-url`에 전달합니다.
 - `cloudflared` 미설치/실패 시에도 에러로 중단하지 않고 수동 1-드래그 폴백 안내를 반환합니다.
 - Canva MCP `export-design` 결과 URL은 Canva 공식 HTTPS 도메인 화이트리스트 + SSRF 차단(리다이렉트 매 홉 재검증) +
   Pillow 이미지 검증 + GPS 제거 후 `CACHE_DIR/thumbnails/`에 원자적으로 저장합니다.
@@ -15,6 +15,7 @@ import hashlib
 import http.server
 import io
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -49,11 +50,12 @@ MAX_TITLE_LINE_CHARS = 24
 MAX_SUBTITLE_CHARS = 40
 MAX_BADGE_CHARS = 18
 
-TUNNEL_TTL_SEC = 90
-TUNNEL_MAX_GETS = 2
-TUNNEL_START_TIMEOUT_SEC = 25.0
-TUNNEL_DNS_PROPAGATION_SEC = 4.5
+TUNNEL_TTL_SEC = 120
+TUNNEL_MAX_GETS = 5
+TUNNEL_START_TIMEOUT_SEC = 35.0
+TUNNEL_DNS_PROPAGATION_SEC = 3.0
 _TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.I)
+_DOH_URL = "https://cloudflare-dns.com/dns-query?name={host}&type=A"
 
 # Canva 공식 내보내기 호스트 화이트리스트 (HTTPS 전용)
 ALLOWED_CANVA_BASE_DOMAINS = frozenset({"canva.com", "canva-static.com", "canva.cn"})
@@ -340,12 +342,14 @@ class OneShotImageServer:
             def do_HEAD(self) -> None:
                 path = urlparse(self.path).path
                 if path != outer.expected_path:
+                    log.info("Canva 터널 HEAD 404 (경로 불일치)")
                     self.send_response(404)
                     self.end_headers()
                     return
                 with outer._lock:
                     exhausted = outer.get_count >= outer.max_gets
                 if exhausted:
+                    log.info("Canva 터널 HEAD 410 (쿼터 소진)")
                     self.send_response(410)
                     self.end_headers()
                     return
@@ -358,16 +362,20 @@ class OneShotImageServer:
             def do_GET(self) -> None:
                 path = urlparse(self.path).path
                 if path != outer.expected_path:
+                    log.info("Canva 터널 GET 404 (경로 불일치)")
                     self.send_response(404)
                     self.end_headers()
                     return
                 with outer._lock:
                     if outer.get_count >= outer.max_gets:
+                        log.info("Canva 터널 GET 410 (쿼터 소진: %d/%d)", outer.get_count, outer.max_gets)
                         self.send_response(410)
                         self.end_headers()
                         return
                     outer.get_count += 1
-                    done_now = outer.get_count >= outer.max_gets
+                    cur_cnt = outer.get_count
+                    done_now = cur_cnt >= outer.max_gets
+                log.info("Canva 터널 GET 200 (%d/%d, %d bytes)", cur_cnt, outer.max_gets, len(outer.image_bytes))
                 self.send_response(200)
                 self.send_header("Content-Type", "image/jpeg")
                 self.send_header("Content-Length", str(len(outer.image_bytes)))
@@ -386,6 +394,10 @@ class OneShotImageServer:
     def local_url(self) -> str:
         return f"http://127.0.0.1:{self.port}{self.expected_path}"
 
+    def reset_quota(self) -> None:
+        with self._lock:
+            self.get_count = 0
+
     def close(self) -> None:
         if self._closed:
             return
@@ -397,8 +409,27 @@ class OneShotImageServer:
             pass
 
 
+def _wait_cloudflare_doh_ready(host: str, deadline: float) -> bool:
+    """로컬 macOS DNS(mDNSResponder)에 NXDOMAIN이 캐시되지 않도록 Cloudflare 1.1.1.1 DoH로 글로벌 A 레코드 전파를 먼저 확인합니다."""
+    doh_url = _DOH_URL.format(host=host)
+    while time.monotonic() < deadline:
+        try:
+            req = urllib.request.Request(
+                doh_url,
+                headers={"Accept": "application/dns-json", "User-Agent": "naver-blog-writer/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            if data.get("Status") == 0 and data.get("Answer"):
+                return True
+        except Exception:
+            pass
+        time.sleep(1.0)
+    return False
+
+
 class OneShotCloudflaredTunnel:
-    """로컬 대표사진 1장을 90초·최대 2회 GET 한정 HTTPS URL로 열어 주는 일회용 cloudflared 터널."""
+    """로컬 대표사진 1장을 120초·최대 5회 GET 한정 HTTPS URL로 열어 주는 일회용 cloudflared 터널."""
 
     def __init__(
         self,
@@ -407,22 +438,47 @@ class OneShotCloudflaredTunnel:
         ttl_sec: int = TUNNEL_TTL_SEC,
         max_gets: int = TUNNEL_MAX_GETS,
         start_timeout_sec: float = TUNNEL_START_TIMEOUT_SEC,
+        source_key: str = "",
     ) -> None:
         self._closed = False
         self._close_lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
         self._timer: threading.Timer | None = None
+        self.source_key = source_key
         self.server = OneShotImageServer(image_bytes, max_gets=max_gets, on_exhausted=self.close)
         self.public_base_url = ""
         self.ttl_sec = ttl_sec
         try:
             self.public_base_url = self._start_cloudflared(cloudflared_bin, start_timeout_sec)
-            self._timer = threading.Timer(ttl_sec, self.close)
-            self._timer.daemon = True
-            self._timer.start()
+            self._arm_timer(ttl_sec)
         except Exception:
             self.close()
             raise
+
+    def _arm_timer(self, ttl_sec: int) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+        self.ttl_sec = ttl_sec
+        self._timer = threading.Timer(ttl_sec, self.close)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def is_alive(self) -> bool:
+        return (
+            not self._closed
+            and not self.server._closed
+            and self._proc is not None
+            and self._proc.poll() is None
+            and bool(self.public_base_url)
+        )
+
+    def refresh_ttl(self, ttl_sec: int = TUNNEL_TTL_SEC) -> bool:
+        with self._close_lock:
+            if not self.is_alive():
+                return False
+            self.server.reset_quota()
+            self._arm_timer(ttl_sec)
+            return True
 
     @property
     def upload_url(self) -> str:
@@ -471,11 +527,16 @@ class OneShotCloudflaredTunnel:
         t_out.start()
 
         deadline = time.monotonic() + timeout_sec
+        exited_early = False
         while time.monotonic() < deadline:
             if url_ev.is_set() and reg_ev.is_set():
                 base_url = found_url[0]
-                # 신규 trycloudflare.com 서브도메인 DNS 전파 전 조기 조회(NXDOMAIN 네거티브 캐시) 방지
+                host = (urlparse(base_url).hostname or "").strip()
+                # 1) Cloudflare 1.1.1.1 DoH로 글로벌 DNS A 레코드 전파를 먼저 확인(로컬 mDNSResponder NXDOMAIN 캐시 방지)
+                if host:
+                    _wait_cloudflare_doh_ready(host, min(deadline, time.monotonic() + 12.0))
                 time.sleep(TUNNEL_DNS_PROPAGATION_SEC)
+                # 2) 쿼터를 소모하지 않는 HEAD 200 자가 확인
                 probe_url = f"{base_url}{self.server.expected_path}"
                 while time.monotonic() < deadline:
                     try:
@@ -489,13 +550,17 @@ class OneShotCloudflaredTunnel:
                                 return base_url
                     except Exception:
                         time.sleep(1.5)
-                # HEAD 확인이 로컬 DNS 지연으로 늦더라도 터널 등록 완료 URL을 반환
                 return base_url
             if self._proc.poll() is not None:
+                exited_early = True
                 break
             time.sleep(0.15)
+        if exited_early:
+            t_err.join(timeout=1.5)
+            t_out.join(timeout=0.5)
         detail = " | ".join(tail_lines[-3:]) if tail_lines else "URL 출력 없음"
-        raise RuntimeError(f"cloudflared 일회용 터널 시작 실패({timeout_sec:.0f}초 초과): {detail[:180]}")
+        reason = f"조기 종료(code={self._proc.poll()})" if exited_early else f"{timeout_sec:.0f}초 초과"
+        raise RuntimeError(f"cloudflared 일회용 터널 시작 실패({reason}): {detail[:220]}")
 
     def close(self) -> None:
         with self._close_lock:
@@ -535,8 +600,26 @@ atexit.register(close_active_tunnel)
 
 
 def start_oneshot_photo_tunnel_sync(source_path: Path, ttl_sec: int = TUNNEL_TTL_SEC) -> dict[str, Any]:
-    """로컬 대표사진 1장용 일회용 cloudflared 터널을 시작합니다(미설치/실패 시 manual_drag 폴백 정보 반환)."""
+    """로컬 대표사진 1장용 일회용 cloudflared 터널을 시작합니다(동일 사진 재호출 시 기존 터널 재사용으로 429 차단)."""
     global _active_tunnel
+    source_key = str(source_path.resolve())
+    with _active_tunnel_lock:
+        existing = _active_tunnel
+    if existing is not None and existing.source_key == source_key and existing.refresh_ttl(ttl_sec):
+        log.info("Canva 업로드용 기존 일회용 cloudflared 터널 재사용 (TTL=%ds 연장, 429 방지)", ttl_sec)
+        return {
+            "tunnel_mode": "cloudflared_oneshot",
+            "upload_url": existing.upload_url,
+            "cloudflared_installed": True,
+            "reused": True,
+            "ttl_sec": ttl_sec,
+            "max_gets": TUNNEL_MAX_GETS,
+            "note": (
+                f"이미 열려 있는 대표사진 일회용 HTTPS URL을 재사용합니다({ttl_sec}초 연장). "
+                "Canva MCP의 upload-asset-from-url로 업로드하세요."
+            ),
+        }
+
     close_active_tunnel()
     cf_bin = find_cloudflared()
     if not cf_bin:
@@ -551,15 +634,26 @@ def start_oneshot_photo_tunnel_sync(source_path: Path, ttl_sec: int = TUNNEL_TTL
             ),
         }
     jpg_bytes = prepare_tunnel_jpeg_bytes(source_path)
-    try:
-        tunnel = OneShotCloudflaredTunnel(jpg_bytes, cf_bin, ttl_sec=ttl_sec)
-    except Exception as e:
-        log.warning("cloudflared 일회용 터널 시작 실패(수동 드래그 폴백): %s", e)
+    last_err: Exception | None = None
+    tunnel: OneShotCloudflaredTunnel | None = None
+    for attempt in range(2):
+        try:
+            tunnel = OneShotCloudflaredTunnel(jpg_bytes, cf_bin, ttl_sec=ttl_sec, source_key=source_key)
+            break
+        except Exception as e:
+            last_err = e
+            if attempt == 0 and "429" in str(e):
+                log.warning("cloudflared 429 속도 제한 감지 — 4초 대기 후 1회 재시도: %s", e)
+                time.sleep(4.0)
+                continue
+            break
+    if tunnel is None:
+        log.warning("cloudflared 일회용 터널 시작 실패(수동 드래그 폴백): %s", last_err)
         return {
             "tunnel_mode": "manual_drag",
             "upload_url": None,
             "cloudflared_installed": True,
-            "note": f"일회용 업로드 터널 시작에 실패했습니다({e}). Canva MCP로 썸네일 틀을 만든 뒤 사용자가 대표 사진을 드래그해 넣어 주세요.",
+            "note": f"일회용 업로드 터널 시작에 실패했습니다({last_err}). Canva MCP로 썸네일 틀을 만든 뒤 사용자가 대표 사진을 드래그해 넣어 주세요.",
         }
     with _active_tunnel_lock:
         _active_tunnel = tunnel
@@ -568,6 +662,7 @@ def start_oneshot_photo_tunnel_sync(source_path: Path, ttl_sec: int = TUNNEL_TTL
         "tunnel_mode": "cloudflared_oneshot",
         "upload_url": tunnel.upload_url,
         "cloudflared_installed": True,
+        "reused": False,
         "ttl_sec": ttl_sec,
         "max_gets": TUNNEL_MAX_GETS,
         "note": (

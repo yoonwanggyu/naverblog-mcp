@@ -15,6 +15,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -59,12 +60,31 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         base = f"http://127.0.0.1:{self.server.server_port}"
-        if self.path.startswith("/_sp/wgs.php") or self.path == "/wrong-widget.png":
+        if self.path.startswith("/_sp/wgs.php") or self.path.startswith("/dq-sponsor/banner.png") or self.path == "/wrong-widget.png":
+            self._send(200, BANNER_PNG, "image/png")
+            return
+        if self.path.startswith("/slow-pixel"):
+            time.sleep(0.35)
             self._send(200, BANNER_PNG, "image/png")
             return
         if self.path == "/gangnam-tab-campaign":
             raw = (FIXTURES_DIR / "gangnam_tab_banner.html").read_text(encoding="utf-8")
             self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/dinnerqueen-invitation":
+            raw = (FIXTURES_DIR / "dinnerqueen_clip_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/generic-clipboard-attr":
+            html_page = (
+                "<!doctype html><html lang='ko'><body>"
+                "<a href='/logout'>로그아웃</a>"
+                "<section><h2>공정위 배너</h2><p>글 맨 아래에 배너를 넣어 주세요.</p>"
+                f"<button type='button' data-clipboard-text=\"&lt;a href='{base}/go/gen'&gt;"
+                f"&lt;img src='{base}/dq-sponsor/banner.png?g=1' alt='체험단 협찬'&gt;&lt;/a&gt;\">배너 소스 복사</button>"
+                "</section></body></html>"
+            )
+            self._send(200, html_page.encode("utf-8"))
             return
         self._send(404, b"not found")
 
@@ -123,6 +143,31 @@ async def main() -> int:
     else:
         check("실패 재현 픽스처 2: 링크 없는 추적 배너 HTML이 원본 _sp/wgs.php URL을 유지", False, "banner_ref 미생성(선행 추출 실패)")
         check("실패 재현 픽스처 3: 실사용(HEADLESS=false) 시 write_post가 clipboard_paste(원본 URL 유지) 선택", False, "banner_ref 미생성(선행 추출 실패)")
+
+    # 4. 디너의여왕 초대권 및 범용 clipboard.js 패턴(숨김 textarea + data-clipboard-target + 지연 서브리소스 경합)
+    with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_loopback):
+        async with browser_session(headless=True) as (ctx, page):
+            dq_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/dinnerqueen-invitation")
+            gen_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/generic-clipboard-attr")
+    dq_banner = dq_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 4: 디너의여왕 초대권 숨김 textarea(data-clipboard-target) 스폰서 소스 추출 및 위젯 제외",
+        dq_res.get("status") == "ok"
+        and dq_banner.get("image_url") == f"{BASE}/dq-sponsor/banner.png?c=1648730"
+        and dq_banner.get("link_url") == f"{BASE}/go/dq-campaign-1648730"
+        and dq_banner.get("position_hint") == "top"
+        and "wrong-widget" not in str(dq_banner),
+        f"status={dq_res.get('status')}, banner={dq_banner}",
+    )
+    gen_banner = gen_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 5: 범용 체험단 data-clipboard-text 속성 배너 HTML 추출 및 하단 위치 힌트",
+        gen_res.get("status") == "ok"
+        and gen_banner.get("image_url") == f"{BASE}/dq-sponsor/banner.png?g=1"
+        and gen_banner.get("link_url") == f"{BASE}/go/gen"
+        and gen_banner.get("position_hint") == "bottom",
+        f"status={gen_res.get('status')}, banner={gen_banner}",
+    )
 
     failed = [n for n, ok, _ in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} 통과")

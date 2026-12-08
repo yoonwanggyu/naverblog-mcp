@@ -88,9 +88,9 @@ _DOM_EXTRACT_CONFIG: dict[str, Any] = {
         "[class*='disclosure-banner' i]",
         "[class*='disclosure_banner' i]",
     ],
-    "copyButtonRe": r"(?:배너|스폰서|공정위|협찬|제공|대가성|통계코드).*(?:복사|copy)|배너\s*복사",
+    "copyButtonRe": r"(?:배너|스폰서|공정위|협찬|제공|대가성|통계코드|소스\s*코드).*(?:복사|copy)|배너\s*복사",
     "plainCopyButtonRe": r"^(?:복사|복사하기|copy)$",
-    "sponsorSectionRe": r"(?:공정위|협찬\s*배너|스폰서\s*배너|경제적\s*이해관계|체험단\s*배너|대가성\s*라벨|통계코드|본문.*붙여넣기|disclosure|sponsor.?banner)",
+    "sponsorSectionRe": r"(?:공정위|협찬\s*배너|스폰서\s*배너|스폰서\s*소스|경제적\s*이해관계|체험단\s*배너|대가성\s*라벨|통계코드|본문.*붙여넣기|disclosure|sponsor.?banner)",
     "excludeTextRe": r"(?:위젯|widget|레퍼럴|추천\s*링크|사이드바|블로그\s*스킨)",
     "excludeCopyContextRe": r"(?:키워드|해시태그|주소|매장\s*정보|위젯|widget|레퍼럴|추천\s*링크)",
     "excludeIdClassRe": r"(?:widget|referral|head_banner|main_banner|top_banner|promo|ad_banner|slick-slider|swiper)",
@@ -172,25 +172,60 @@ async def validate_external_url_async(url: str) -> str:
 
 
 async def install_ssrf_route(page: Page):
-    """페이지 탐색·리다이렉트·서브리소스 요청마다 사설/로컬/메타데이터 IP를 차단합니다. 해제용 핸들러를 반환합니다."""
+    """페이지 탐색·리다이렉트·서브리소스 요청마다 사설/로컬/메타데이터 IP를 차단합니다. 해제용 핸들러를 반환합니다.
+
+    호스트별 DNS 검증 결과를 페이지 수명 동안 캐시하고, unroute·페이지 종료 경합 중 발생하는
+    Route is already handled / TargetClosedError를 안전하게 무시합니다.
+    전제: 이 page에는 SSRF 라우트 하나만 등록하며, 해제 시 page.unroute_all(behavior="ignoreErrors")를 사용합니다.
+    """
+    host_cache: dict[tuple[str, int], bool] = {}
+
+    async def _safe_continue(route: Route) -> None:
+        try:
+            if not page.is_closed():
+                await route.continue_()
+        except Exception:
+            pass
+
+    async def _safe_abort(route: Route) -> None:
+        try:
+            if not page.is_closed():
+                await route.abort("blockedbyclient")
+        except Exception:
+            pass
 
     async def _guard(route: Route) -> None:
+        if page.is_closed():
+            return
         req_url = route.request.url
-        scheme = urlparse(req_url).scheme.lower()
+        parsed = urlparse(req_url)
+        scheme = parsed.scheme.lower()
         if scheme in ("data", "blob", "about"):
-            await route.continue_()
+            await _safe_continue(route)
             return
         if scheme not in ("http", "https"):
             log.warning("SSRF route 차단(비허용 스킴): %s", req_url[:120])
-            await route.abort("blockedbyclient")
+            await _safe_abort(route)
+            return
+        host = (parsed.hostname or "").strip().lower()
+        port = parsed.port or (443 if scheme == "https" else 80)
+        cache_key = (host, port)
+        cached = host_cache.get(cache_key)
+        if cached is True:
+            await _safe_continue(route)
+            return
+        if cached is False:
+            await _safe_abort(route)
             return
         try:
             await validate_external_url_async(req_url)
+            host_cache[cache_key] = True
         except ValueError as e:
+            host_cache[cache_key] = False
             log.warning("SSRF route 차단: %s (%s)", req_url[:120], e)
-            await route.abort("blockedbyclient")
+            await _safe_abort(route)
             return
-        await route.continue_()
+        await _safe_continue(route)
 
     await page.route("**/*", _guard)
     return _guard
@@ -506,18 +541,66 @@ _EXTRACT_DOM_JS = """
     }
   }
 
-  // Tier 2: 보이는 HTML 코드 박스(<textarea>, <code>, <pre>, <input>)
+  // Tier 2: HTML 코드 박스(<textarea>, <code>, <pre>, <input>) 및 범용 clipboard.js 복사 속성(data-clipboard-text / data-clipboard-target)
   const tier2Snippets = [];
+  const seenSnippets = new Set();
+  const pushSnippet = (rawVal, hintText) => {
+    const val = (rawVal || '').trim();
+    if (!/<img\\b/i.test(val)) return;
+    if (seenSnippets.has(val)) return;
+    seenSnippets.add(val);
+    tier2Snippets.push({
+      snippet: val.slice(0, 2000),
+      hint: (hintText || '').replace(/\\s+/g, ' ').slice(0, 220),
+    });
+  };
+  // 2-A: 복사 버튼의 data-clipboard-text / data-clipboard-target / data-copy / data-html 속성 (디너의여왕 초대권 등 범용 체험단)
+  for (const btn of document.querySelectorAll('[data-clipboard-text], [data-clipboard-target], [data-copy], [data-html]')) {
+    if (isExcluded(btn)) continue;
+    const btxt = (btn.textContent || btn.value || '').trim();
+    const wrap = btn.closest(containerSel) || btn.parentElement;
+    const wtxt = wrap ? (wrap.textContent || '').replace(/\\s+/g, ' ').trim() : btxt;
+    if (excludeTextRe.test(wtxt) && !sponsorRe.test(wtxt)) continue;
+    const ds = btn.dataset || {};
+    for (const direct of [ds.clipboardText, ds.copy, ds.html]) {
+      if (direct && /<img\\b/i.test(direct)) {
+        pushSnippet(direct, wtxt || btxt);
+      }
+    }
+    const targetSel = (ds.clipboardTarget || '').trim();
+    if (targetSel) {
+      try {
+        const tgt = document.querySelector(targetSel);
+        if (tgt && !isExcluded(tgt)) {
+          const tval = (tgt.value !== undefined && tgt.value !== '' ? tgt.value : (tgt.textContent || '')).trim();
+          if (/<img\\b/i.test(tval)) {
+            pushSnippet(tval, wtxt || btxt);
+          }
+        }
+      } catch (e) {}
+    }
+  }
+  // 2-B: 보이는 HTML 코드 박스(<textarea>, <code>, <pre>, <input>)
   for (const el of document.querySelectorAll('textarea, code, pre, input[type="text"], input[readonly]')) {
     if (!isVisible(el) || isExcluded(el)) continue;
     const val = (el.value !== undefined && el.value !== '' ? el.value : (el.textContent || '')).trim();
     if (!/<img\\b/i.test(val)) continue;
     const parentTxt = ((el.parentElement && el.parentElement.innerText) || '').trim();
     if (excludeTextRe.test(parentTxt) && !sponsorRe.test(parentTxt)) continue;
-    tier2Snippets.push({
-      snippet: val.slice(0, 2000),
-      hint: parentTxt.replace(/\\s+/g, ' ').slice(0, 220),
-    });
+    pushSnippet(val, parentTxt);
+  }
+  // 2-C: 숨겨진 <textarea>/<input type="hidden"> 중 주변에 협찬/스폰서 문구가 있는 배너 HTML 스니펫
+  for (const el of document.querySelectorAll('textarea, input[type="hidden"]')) {
+    if (isVisible(el) || isExcluded(el)) continue;
+    if (el.closest('.modal:not(.show), [role="dialog"]:not(.show)')) continue;
+    const val = (el.value !== undefined && el.value !== '' ? el.value : (el.textContent || '')).trim();
+    if (!/<img\\b/i.test(val)) continue;
+    const wrap = el.closest(containerSel) || el.parentElement;
+    const wtxt = wrap ? (wrap.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+    if (excludeTextRe.test(wtxt) && !sponsorRe.test(wtxt)) continue;
+    if (sponsorRe.test(wtxt) || /_sp\\/|sponsor|disclosure|fairtrade|공정위|협찬/i.test(val)) {
+      pushSnippet(val, wtxt);
+    }
   }
 
   // Tier 3: 협찬/공정위 문구가 포함된 일반 섹션·테이블 행 DOM의 배너 이미지
@@ -525,9 +608,10 @@ _EXTRACT_DOM_JS = """
   for (const img of document.querySelectorAll('img')) {
     if (!isVisible(img) || isExcluded(img)) continue;
     const rect = img.getBoundingClientRect();
-    const w = img.naturalWidth || Math.round(rect.width);
-    const h = img.naturalHeight || Math.round(rect.height);
-    if (w < cfg.minWidth || h < cfg.minHeight) continue;
+    const rw = Math.round(rect.width);
+    const rh = Math.round(rect.height);
+    // 1x1 추적 픽셀·아이콘 등 실제 표시 크기가 배너보다 작은 이미지는 naturalWidth가 커도 제외
+    if (rw < cfg.minWidth || rh < cfg.minHeight) continue;
     const alt = (img.alt || '').trim();
     const box = img.closest(containerSel) || img.parentElement;
     const btxt = box ? (box.innerText || '').trim().slice(0, 400) : '';
@@ -752,7 +836,7 @@ def _needs_login_response(host: str, title: str, target_url: str, login_url: str
 async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> dict[str, Any]:
     """단일 체험단 캠페인 URL을 열어 배너와 가이드라인을 추출합니다(읽기 전용, 버튼 클릭·크롤링 없음)."""
     target_url = await validate_external_url_async(url)
-    route_handler = await install_ssrf_route(page)
+    await install_ssrf_route(page)
     http_status: int | None = None
     try:
         resp = await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
@@ -767,7 +851,7 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
         dom = await page.evaluate(_EXTRACT_DOM_JS, _DOM_EXTRACT_CONFIG)
     finally:
         try:
-            await page.unroute("**/*", route_handler)
+            await page.unroute_all(behavior="ignoreErrors")
         except Exception:
             pass
 
@@ -837,9 +921,9 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
             "banner": None,
             "guidelines_summary": guidelines,
             "message": (
-                f"{host} 캠페인 가이드라인은 읽었지만 이 페이지에서 협찬 배너를 찾지 못했습니다. "
-                "배너가 캠페인 모집 페이지가 아닌 '마이페이지 > 선정된 캠페인 > 리뷰 등록/가이드' 페이지에 있다면 "
-                "그 페이지 주소를 알려 주시거나, 배너 이미지 파일이 따로 있으면 write_post의 banner 블록에 path(+ link_url)로 직접 넣을 수 있습니다."
+                f"{host} 캠페인 가이드라인은 읽었지만 이 페이지(모집 공고 등)에는 협찬 배너가 없습니다. "
+                "디너의여왕 초대권처럼 배너가 '선정 초대권 / 마이페이지 > 선정된 캠페인 > 리뷰 등록·가이드' 페이지에 따로 있다면 "
+                "그 페이지 주소를 알려 주시면 바로 자동 추출합니다(또는 배너 이미지 파일 path + link_url 직접 지정 가능)."
             ),
         }
 

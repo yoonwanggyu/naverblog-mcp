@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>디너의여왕 - 선정 초대권 캠페인 가이드 (익명화 픽스처)</title>
+</head>
+<body>
+  <header>
+    <a href="/mypage">마이페이지</a>
+    <a href="/logout">로그아웃</a>
+  </header>
+
+  <main>
+    <h1>[서울 강남] 샘플 매장 15차 초대권</h1>
+    <section class="mission">
+      <h2>리뷰어 미션</h2>
+      <p>필수 키워드: 강남다이어트, 청담관리</p>
+      <p>블로그의 경우 최상단 배너 필수! 공정위법 개정으로 인해 본문 맨 위에 배너를 넣어 주세요.</p>
+      <!-- 다량 서브리소스 경합 재현용(실제 체험단 사이트의 지연/실패 추적 스크립트·픽셀 시뮬레이션) -->
+      <img src="{{BASE}}/slow-pixel?i=1" width="1" height="1" alt="">
+      <img src="{{BASE}}/slow-pixel?i=2" width="1" height="1" alt="">
+      <img src="{{BASE}}/slow-pixel?i=3" width="1" height="1" alt="">
+      <img src="{{BASE}}/slow-pixel?i=4" width="1" height="1" alt="">
+      <img src="{{BASE}}/slow-pixel?i=5" width="1" height="1" alt="">
+    </section>
+
+    <!-- 비배너 일반 복사 버튼(키워드 복사)은 무시되어야 함 -->
+    <div class="keyword-box">
+      <input type="hidden" id="MainKeyword" value="강남다이어트 청담관리">
+      <button type="button" data-clipboard-target="#MainKeyword">키워드 복사</button>
+    </div>
+
+    <!-- 실제 디너의여왕 초대권 및 범용 clipboard.js 체험단 사이트 패턴:
+         숨겨진 textarea/input에 배너 HTML 소스가 있고 버튼의 data-clipboard-target으로 연결됨 -->
+    <section class="invitation-sponsor-area">
+      <h3>스폰서 배너 등록</h3>
+      <p>본문 최상단에 아래 스폰서 소스 코드를 복사해 붙여넣기 해 주세요.</p>
+      <textarea id="sponsorSourceCode" style="display:none">&lt;a href="{{BASE}}/go/dq-campaign-1648730" target="_blank"&gt;&lt;img src="{{BASE}}/dq-sponsor/banner.png?c=1648730" alt="디너의여왕 협찬 배너"&gt;&lt;/a&gt;</textarea>
+      <button type="button" class="btn-copy-sponsor" data-clipboard-target="#sponsorSourceCode">스폰서 소스 코드 복사</button>
+    </section>
+
+    <!-- 위젯 홍보는 계속 제외되어야 함 -->
+    <aside class="widget-promo">
+      <p>블로그 위젯을 달면 선정확률이 높아져요!</p>
+      <img src="{{BASE}}/wrong-widget.png" width="200" height="80" alt="블로그 위젯">
+    </aside>
+  </main>
+</body>
+</html>

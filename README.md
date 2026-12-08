@@ -53,7 +53,7 @@ naverblog-mcp/
 
 - **핵심 역할 분리**: `Claude Desktop`은 자료 수집·전략 판단·Canva 썸네일 지시·최종 검증을, `로컬 MCP 서버`는 파일·브라우저 제어와 안전 가드·썸네일 브리프/터널을, `Gemini(agy ACP)`는 공동 기획·요약 압축·원고 집필을, `Canva MCP`는 사용자 Canva 계정의 대표 썸네일 제작·편집을 맡습니다.
 - **로컬 stdio MCP + 전용 Chrome 프로필**: 비밀번호를 코드나 파일에 저장하지 않고, 사용자가 직접 로그인한 Chrome 프로필만 재사용해 계정 보안과 실제 에디터 호환성을 확보했습니다.
-- **Canva MCP 썸네일 연동(선택)**: 대표 이미지를 지정하면 `cloudflared` 일회용 HTTPS 터널(90초·최대 2회 GET·GPS 제거)로 로컬 사진을 Canva에 올려 사용자가 직접 수정할 수 있게 하고, 확정된 `export-design` URL만 공식 도메인·SSRF·Pillow 검증 후 저장합니다(`cloudflared` 미설치 시 수동 드래그로 폴백).
+- **Canva MCP 썸네일 연동(선택)**: 대표 이미지를 지정하면 `cloudflared` 일회용 HTTPS 터널(120초·최대 5회 GET·GPS 제거·동일 사진 재사용)로 로컬 사진을 Canva에 올려 사용자가 직접 수정할 수 있게 하고, 확정된 `export-design` URL만 공식 도메인·SSRF·Pillow 검증 후 저장합니다(`cloudflared` 미설치 시 수동 드래그로 폴백).
 - **왜 비동기 접수(ID 반환 + 10초 폴링)를 쓰는가**: Claude Desktop의 80초 도구 응답 제한을 넘지 않으면서, 토의·원고 생성·임시저장 진행 상황을 안정적으로 추적하기 위해서입니다.
 
 ---
@@ -237,7 +237,7 @@ Gemini 모드에서는 확정한 글감과 Claude가 본 축소 JPEG(영상 장�
 대표 이미지로 지정한 로컬 사진을 **Claude Desktop의 Canva MCP**로 바로 올려 썸네일을 만들려면, 아래 두 가지를 추가로 준비합니다(`cloudflared`가 없어도 수동 드래그 방식으로 동작합니다).
 
 1. **Canva 커넥터 연결**: Claude Desktop의 **설정 → 커넥터**(Connectors)에서 공식 **Canva**를 연결하고 본인 Canva 계정으로 로그인합니다.
-2. **`cloudflared` 설치 (macOS Homebrew)**: 로컬 사진을 90초 일회용 HTTPS 주소(GPS 제거 · 최대 2회 GET · 192비트 난수 토큰)로 Canva에 안전하게 전달하기 위한 CLI입니다.
+2. **`cloudflared` 설치 (macOS Homebrew)**: 로컬 사진을 120초 일회용 HTTPS 주소(GPS 제거 · 최대 5회 GET · 192비트 난수 토큰 · 동일 사진 재사용)로 Canva에 안전하게 전달하기 위한 CLI입니다.
 
 ```bash
 brew install cloudflared
