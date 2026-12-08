@@ -29,7 +29,7 @@ naverblog-mcp/
 │   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes)
 │   ├── youtube/                 # 유튜브 채널 수집·Map-Reduce 압축·가이드 생성
 │   ├── core/                    # 네이버 블로그 핵심 로직 (editor/·analysis/·writing/)
-│   ├── tools/                   # Claude가 호출하는 MCP 도구 32개 (blog/·writing/·youtube/·system/)
+│   ├── tools/                   # Claude가 호출하는 MCP 도구 34개 (blog/·writing/·youtube/·system/)
 │   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /sync-youtube)
 ├── agents/
 │   ├── peer_review/             # 코드 작업 상호 리뷰 규약 및 scripts/peer_review.py
@@ -49,19 +49,21 @@ naverblog-mcp/
 
 ### 아키텍처
 
-![Claude Desktop의 메인 에이전트가 로컬 MCP 서버로 Google Drive 사진·영상, Chrome 네이버 자료, 웹 리서치(사람 문체·네이버 AI 브리핑 인용), YouTube 채널 /videos 전략을 수집하고, Gemini와 상호 토의(글쓰기 2R·유튜브 3R) 및 Map 압축을 거쳐 원고·요약을 주고받는 아키텍처](./docs/images/claude-gemini-architecture.png)
+![Claude Desktop의 메인 에이전트가 로컬 MCP 서버로 Google Drive 사진·영상, Chrome 네이버 자료, 웹 리서치(사람 문체·네이버 AI 브리핑 인용), YouTube 채널 /videos 전략을 수집하고, Gemini와 상호 토의(글쓰기 2R·유튜브 3R) 및 Map 압축을 거치며, 원격 Canva MCP(OAuth)와 일회용 cloudflared 업로드·검증 저장으로 대표 썸네일을 제작하는 아키텍처](./docs/images/claude-gemini-architecture.png)
 
-- **핵심 역할 분리**: `Claude Desktop`은 자료 수집·전략 판단·최종 검증을, `로컬 MCP 서버`는 파일·브라우저 제어와 안전 가드를, `Gemini(agy ACP)`는 공동 기획·요약 압축·원고 집필을 맡습니다.
+- **핵심 역할 분리**: `Claude Desktop`은 자료 수집·전략 판단·Canva 썸네일 지시·최종 검증을, `로컬 MCP 서버`는 파일·브라우저 제어와 안전 가드·썸네일 브리프/터널을, `Gemini(agy ACP)`는 공동 기획·요약 압축·원고 집필을, `Canva MCP`는 사용자 Canva 계정의 대표 썸네일 제작·편집을 맡습니다.
 - **로컬 stdio MCP + 전용 Chrome 프로필**: 비밀번호를 코드나 파일에 저장하지 않고, 사용자가 직접 로그인한 Chrome 프로필만 재사용해 계정 보안과 실제 에디터 호환성을 확보했습니다.
+- **Canva MCP 썸네일 연동(선택)**: 대표 이미지를 지정하면 `cloudflared` 일회용 HTTPS 터널(90초·최대 2회 GET·GPS 제거)로 로컬 사진을 Canva에 올려 사용자가 직접 수정할 수 있게 하고, 확정된 `export-design` URL만 공식 도메인·SSRF·Pillow 검증 후 저장합니다(`cloudflared` 미설치 시 수동 드래그로 폴백).
 - **왜 비동기 접수(ID 반환 + 10초 폴링)를 쓰는가**: Claude Desktop의 80초 도구 응답 제한을 넘지 않으면서, 토의·원고 생성·임시저장 진행 상황을 안정적으로 추적하기 위해서입니다.
 
 ---
 
 ### 사용자가 요청하면
 
-![날짜·장소 사진 기반 블로그 글 요청(협찬 포함)에서 자료 수집(내 글 5편·최근 30일 반응 상위 10편·장소/협찬 리뷰·유튜브 가이드 부록 C·사람 글쓰기 및 네이버 AI 브리핑 조사), Claude↔Gemini 전략 토의, Gemini 1차 원고와 서버 자동 점검(치명·경미 분류), 수정 토의, Gemini 2차 원고, 치명 항목만 수정한 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
+![날짜·장소 사진 기반 블로그 글 요청(협찬·대표 썸네일 포함)에서 자료 수집, 대표사진 지정 시 Canva MCP 썸네일 2단계 확인·제작·가져오기, Claude↔Gemini 전략 토의, Gemini 1차 원고와 서버 자동 점검(치명·경미 분류), 수정 토의, Gemini 2차 원고, 치명 항목만 수정한 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
 
 - **근거 중심 자료 수집**: 같은 카테고리 내 최근 글 5편, 최근 30일 반응 상위 10편(7일 캐시), 같은 장소 리뷰 최대 10편, 리서치 노트(`사람 글쓰기`·`네이버 AI 브리핑`), 협찬 시 참고 리뷰 5편과 체험단 배너(`fetch_sponsor_banner`)를 모아 사실 근거를 고정합니다.
+- **대표 썸네일 2단계 확인 + Canva MCP 제작(선택)**: 사용자가 대표 사진을 지정하면 임의로 만들지 않고 `plan_thumbnail`로 문구·주제별 7종 스타일을 먼저 확인받은 뒤, 승인 시 사용자 Canva 계정에서 직접 제작·수정하게 하고 `import_canva_thumbnail`로 검증 저장해 첫 대표 사진에 배치합니다(Canva 미로그인 시 커넥터 로그인 안내 후 중단).
 - **토의 → 1·2차 집필 분리 (Gemini 모드)**: 집필 전 텍스트만으로 최대 2라운드 전략 토의를 거친 뒤 1차 원고를 쓰고, 문제가 있으면 Claude가 직접 고치지 않고 수정 토의를 거쳐 Gemini가 2차 원고를 씁니다(집필 최대 2회).
 - **왜 치명/경미와 `fill`을 분리하는가**: 주관 평가(맛·분위기)를 AI가 지어내지 않도록 `fill`(직접 입력 + 추천 문구 3줄)로 분리하고, 2차 원고에서는 경미한 문체 경고는 살린 채 치명 오류(사실 오류·표절·협찬 누락 등)만 `critical_edits` 사유와 함께 고쳐 글의 자연스러움과 안전성을 동시에 지킵니다.
 - **협찬 배너·안전 저장**: 체험단 배너는 로컬 재업로드가 아니라 클립보드 붙여넣기(`clipboard_paste`)로 원본 외부 추적 주소(`img src`)를 유지하며, `dry_run` 점검 후 `draft_status=saved` 확인 시에만 완료로 보고합니다.
@@ -78,7 +80,7 @@ naverblog-mcp/
 
 ---
 
-## MCP 도구 (총 32개)
+## MCP 도구 (총 34개)
 
 기능별로 분류해 두었습니다. **각 항목을 클릭하면 해당 카테고리의 도구 목록이 펼쳐집니다.**
 
@@ -94,7 +96,7 @@ naverblog-mcp/
 </details>
 
 <details>
-<summary><strong>2. 미디어 · 사진 · 영상 (4개)</strong> — <code>list_folders</code> · <code>scan_media</code> · <code>view_images</code> · <code>extract_video_frames</code></summary>
+<summary><strong>2. 미디어 · 사진 · 영상 · 썸네일 (6개)</strong> — <code>list_folders</code> · <code>scan_media</code> · <code>view_images</code> · <code>extract_video_frames</code> · <code>plan_thumbnail</code> · <code>import_canva_thumbnail</code></summary>
 
 | 도구 | 하는 일 |
 |---|---|
@@ -102,6 +104,8 @@ naverblog-mcp/
 | [`scan_media`](./src/naver_blog_writer/tools/blog/scan_media.py) | 사진·영상을 EXIF 촬영시각순으로 정리하고 사진 묶음(`photo_groups`)과 카메라 컷(`camera_groups`)을 분류합니다. |
 | [`view_images`](./src/naver_blog_writer/tools/blog/view_images.py) | 사진을 한 번에 최대 10장씩 축소해 Claude에게 보여 주고 집필 자료에 연결합니다. |
 | [`extract_video_frames`](./src/naver_blog_writer/tools/blog/extract_video_frames.py) | 영상에서 대표 프레임을 추출해 집필 자료에 연결합니다. |
+| [`plan_thumbnail`](./src/naver_blog_writer/tools/blog/plan_thumbnail.py) | 대표 사진 지정 시 2단계 확인(`user_confirmed=False` 제안 → 승인 후 `True` 일회용 업로드 URL·Canva 브리프 반환)으로 썸네일을 기획합니다. |
+| [`import_canva_thumbnail`](./src/naver_blog_writer/tools/blog/import_canva_thumbnail.py) | 사용자가 Canva에서 확정·내보낸 `export-design` URL을 공식 도메인·SSRF·Pillow 검증 후 로컬 캐시에 저장하고 미리보기를 반환합니다. |
 
 </details>
 
@@ -227,6 +231,19 @@ SPONSOR_REVIEWS_LIMIT=5
 ```
 
 Gemini 모드에서는 확정한 글감과 Claude가 본 축소 JPEG(영상 장면 포함)가 Google에 전달됩니다. Claude만 사용하려면 `DRAFT_WRITER=claude`로 둡니다.
+
+#### (선택) Canva MCP 대표 썸네일 자동 업로드 설정
+
+대표 이미지로 지정한 로컬 사진을 **Claude Desktop의 Canva MCP**로 바로 올려 썸네일을 만들려면, 아래 두 가지를 추가로 준비합니다(`cloudflared`가 없어도 수동 드래그 방식으로 동작합니다).
+
+1. **Canva 커넥터 연결**: Claude Desktop의 **설정 → 커넥터**(Connectors)에서 공식 **Canva**를 연결하고 본인 Canva 계정으로 로그인합니다.
+2. **`cloudflared` 설치 (macOS Homebrew)**: 로컬 사진을 90초 일회용 HTTPS 주소(GPS 제거 · 최대 2회 GET · 192비트 난수 토큰)로 Canva에 안전하게 전달하기 위한 CLI입니다.
+
+```bash
+brew install cloudflared
+```
+
+설치 여부는 Claude Desktop에서 “설치 점검해줘”(`check_setup`)를 실행하면 `Canva 썸네일 업로드(cloudflared)` 항목으로 바로 확인할 수 있습니다.
 
 ### 2. Claude Desktop에 MCP 등록
 

@@ -3,7 +3,7 @@
 루트 [`README.md`](../../README.md)에 표시되는 시스템 아키텍처 및 워크플로 다이어그램 PNG 파일을 보관하는 폴더입니다.
 
 ## 파일 목록
-- `claude-gemini-architecture.png`: Claude Desktop ↔ MCP 서버 ↔ Gemini(집필·토의) ↔ Chrome(SmartEditor ONE) 전체 아키텍처
-- `blog-request-workflow.png`: 블로그 글 요청부터 자료 수집·토의·집필·임시저장까지의 전체 흐름도
+- `claude-gemini-architecture.png`: Claude Desktop ↔ 로컬 MCP 서버 ↔ Gemini(집필·토의) ↔ Canva MCP(대표 썸네일 제작·편집) ↔ Chrome(SmartEditor ONE) 전체 아키텍처
+- `blog-request-workflow.png`: 블로그 글 요청부터 자료 수집·(대표사진 지정 시 Canva MCP 썸네일 2단계 확인/제작/가져오기)·토의·집필·임시저장까지의 전체 흐름도
 - `youtube-sync-workflow.png`: `/sync-youtube` 유튜브 채널 수집·Map-Reduce 압축·토의·가이드 갱신 흐름도
 - `integrity-testing-workflow.png`: V-모델 4계층 무결성 테스트(단위·통합·시스템/무결성·인수 및 Failure-First 픽스처 승격) 흐름도

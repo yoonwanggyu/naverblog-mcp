@@ -370,6 +370,7 @@ async def test():
     ordered_names = [t.name for t in await build_server().list_tools()]
     expected_tools = [
         "get_style_guide", "recent_posts", "list_folders", "scan_media", "view_images", "extract_video_frames",
+        "plan_thumbnail", "import_canva_thumbnail",
         "find_place", "place_reviews", "sponsor_reviews", "fetch_sponsor_banner", "load_research", "save_research",
         "manage_youtube_channels", "fetch_youtube_updates", "youtube_sync_status", "discuss_youtube_strategy", "save_youtube_guide_updates",
         "discuss_post_plan", "discussion_status", "prepare_writing_packet", "read_writing_packet", "gemini_draft_status",

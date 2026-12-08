@@ -7,7 +7,7 @@ from mcp.types import ToolAnnotations
 from naver_blog_writer.core.analysis import blog_reader, trends
 from naver_blog_writer.core.editor import history
 from naver_blog_writer.core.editor.browser import browser_session, check_login
-from naver_blog_writer.core.writing import editorial_council, gemini_writer, style
+from naver_blog_writer.core.writing import editorial_council, gemini_writer, style, thumbnail
 from naver_blog_writer.youtube import guide as youtube_guide
 
 from ... import config
@@ -64,6 +64,14 @@ async def check_setup(check_browser: bool = True) -> dict:
     except Exception as e:
         add("ffmpeg", False, f"영상 프레임 추출 불가: {e}")
     add("HEIC 지원", media.HEIF_OK, "" if media.HEIF_OK else "pillow-heif 설치 필요")
+    cf_path = thumbnail.find_cloudflared()
+    add(
+        "Canva 썸네일 업로드(cloudflared)",
+        True,
+        f"{cf_path} (일회용 HTTPS 터널로 Canva 자동 업로드 가능)"
+        if cf_path
+        else "미설치(선택) — Canva 자동 사진 업로드 사용 시 'brew install cloudflared' 실행, 미설치 시 수동 드래그로 동작",
+    )
     add("하루 임시저장 한도", True, f"{history.drafts_today()}/{config.DAILY_DRAFT_LIMIT}건 사용")
     add("발행", True, "코드에서 차단됨. 발행은 사용자가 직접 합니다.")
     cache = blog_reader.load_cache()

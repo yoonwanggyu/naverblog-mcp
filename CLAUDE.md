@@ -19,7 +19,7 @@
 ## 2. 전체 동작 구조 한눈에 보기
 ```text
 [사용자 (Claude Desktop)]
-   ├─ 블로그 요청 ──▶ get_style_guide → list_folders → scan_media → view_images → find_place
+   ├─ 블로그 요청 ──▶ get_style_guide → list_folders → scan_media → view_images → (대표사진 지정 시 plan_thumbnail → Canva MCP → import_canva_thumbnail) → find_place
    │                  → place_reviews → (협찬 시 sponsor_reviews · fetch_sponsor_banner) → load_research(사람 글쓰기·AI 브리핑)
    │                  → [Gemini 토의 2R] → prepare_writing_packet → [Gemini 1·2차 집필 + 서버 점검]
    │                  → write_post(dry_run → 임시저장 접수) → draft_status(saved 확인)
@@ -55,8 +55,8 @@ naverblog-mcp/
 │   ├── server.py · config.py · login_cli.py
 │   ├── common/                                   # [공통 기반] 5개 (+ README.md)
 │   ├── youtube/                                  # [유튜브 전용] 2개 (+ README.md)
-│   ├── core/                                     # [블로그 핵심 로직] 하위 3개 패키지 (editor 6·analysis 7·writing 8, 각 README.md)
-│   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 32개 (+ 각 폴더 README.md)
+│   ├── core/                                     # [블로그 핵심 로직] 하위 3개 패키지 (editor 6·analysis 7·writing 9, 각 README.md)
+│   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 34개 (+ 각 폴더 README.md)
 │   └── prompts/                                  # [슬래시 프롬프트] /write·/research·/sync-youtube (+ README.md)
 └── tests/                                        # V-모델 4계층 무결성 테스트 (unit/·integration/·system/·acceptance/·fixtures/·mock_editor/·reports/ + TESTING_POLICY.md + run_integrity.py)
 ```
@@ -70,7 +70,7 @@ naverblog-mcp/
    - **`youtube/`**: 유튜브 채널 수집·Map-Reduce 압축·가이드 렌더링 전용 로직 (`guide`, `sync_job`; `style/youtube_guide.md` 최대 20개 · `style/youtube_issues.md` 최대 12개).
    - **`core/editor/`**: 네이버 브라우저 세션·발행 이중 차단·SmartEditor ONE 조작·비동기 임시저장·이력·겹침 검사 (`browser`, `editor`, `selectors`, `draft_jobs`, `history`, `archive`).
    - **`core/analysis/`**: 내 블로그·장소·같은 장소/협찬 리뷰·협찬 캠페인 배너·최근 30일 경향 분석 (`blog_reader`, `post_analysis`, `place`, `place_reviews`, `sponsor_reviews`, `sponsor_banner`, `trends`).
-   - **`core/writing/`**: 스타일 조립·포맷/린트·작성 지침·자료 묶음·Claude↔Gemini 토의·집필·점검 (`style`, `formatting`, `writing_rules`, `writing_sources`, `writing_packet`, `editorial_council`, `gemini_writer`, `draft_review`).
+   - **`core/writing/`**: 스타일 조립·포맷/린트·작성 지침·자료 묶음·Claude↔Gemini 토의·집필·점검·Canva 썸네일 브리프/일회용 터널/검증 다운로드 (`style`, `formatting`, `writing_rules`, `writing_sources`, `writing_packet`, `editorial_council`, `gemini_writer`, `draft_review`, `thumbnail`).
    - **`tools/<분류>/<도구명>.py`**: Claude가 호출하는 MCP 도구 (`blog/`, `writing/`, `youtube/`, `system/`). **파일 1개 = 도구 1개, 파일명 = 함수명 = 도구명**, `ANNOTATIONS = ToolAnnotations(...)` 정의 후 `tools/__init__.py`의 `TOOLS`에 등록.
      - 도구 작성 기준: 한국어 docstring(언제 쓰는지·주의점 2~5줄), 입력 검증 실패는 `ValueError` 예외 / 브라우저 작업 실패는 `FAILED ...` 문자열 반환, 이미지 반환은 `mcp.server.fastmcp.Image` 한 번에 최대 10장·긴 변 1024px 기본, 오래 걸리는 도구는 `ctx.report_progress`, 사용자를 기다리는 도구(로그인)는 호출을 붙잡지 않고 창만 연 뒤 상태 도구로 확인.
    - **`prompts/<프롬프트명>.py`**: Claude Desktop `+` 메뉴 슬래시 프롬프트.
@@ -92,25 +92,25 @@ naverblog-mcp/
   - 검증은 저장 직전 텍스트 전문 대조 1회만 수행(스크린샷 검증·자동 재시도 금지; 실패 스크린샷은 디스크 저장, `RETURN_ERROR_SCREENSHOT=true`일 때만 반환).
   - 저장 완료 신호(알림·저장 글 수·응답)를 확인한 뒤에만 성공 보고(미확인 저장도 하루 한도·중복 방지에 셈). 실계정 테스트는 하루 1~2건 임시저장까지만.
   - 사진 수를 서버나 작성자가 임의로 제한·축소하지 않는다(흐림·중복·개인정보 사진만 제외 후 보고).
-  - 외부 콘텐츠 읽기는 6가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 사용자가 직접 로그인할 수 있도록 해당 사이트 로그인 창이나 `preset="sponsor_sites"` 6개 사이트 로그인 창을 여는 것은 크롤링에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략).
+  - 외부 콘텐츠 읽기는 7가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 사용자가 직접 로그인할 수 있도록 해당 사이트 로그인 창이나 `preset="sponsor_sites"` 6개 사이트 로그인 창을 여는 것은 크롤링에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략), ⑦ 사용자가 승인·확정한 Canva MCP `export-design` 공식 HTTPS 썸네일 URL 1건(`import_canva_thumbnail`, Canva 공식 호스트 화이트리스트·SSRF 사설 IP 차단·리다이렉트 재검증·Pillow 검증·GPS 제거 후 로컬 캐시 저장; 로컬 대표 사진 업로드 보조용 `cloudflared` 터널은 `user_confirmed=true` 승인 직후에만 90초/최대 2회 GET/192비트 난수 URL/GPS 제거로 단발 구동).
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용, 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
 - **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 `docs/smarteditor_notes.md`를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
 - **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다.
 - **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트 통과만으로 완료 보고하지 않는다. 모든 코드 변경은 `tests/TESTING_POLICY.md`의 5단계 프로토콜에 따라 `tests/run_integrity.py`(정적 `ruff` → L1 단위 → L2 통합 → L3 시스템 계약·실패 DOM 픽스처)를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 체크리스트를 `tests/reports/latest_report.md`와 `tests/reports/history.md`에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
-- **기술 스택**: Python 3.10+, `uv` (`uv.lock` 유지, 새 패키지는 `uv add`), MCP Python SDK **1.x FastMCP** (`mcp[cli]>=1.25,<2`), Playwright async API, Pillow + pillow-heif, imageio-ffmpeg, yt-dlp.
+- **기술 스택**: Python 3.10+, `uv` (`uv.lock` 유지, 새 패키지는 `uv add`), MCP Python SDK **1.x FastMCP** (`mcp[cli]>=1.25,<2`), Playwright async API, Pillow + pillow-heif, imageio-ffmpeg, yt-dlp, (선택 CLI) `cloudflared` (Canva 썸네일 일회용 업로드 터널, `brew install cloudflared`).
 
 ---
 
 ## 6. 실행 및 검증 명령어 (V-모델 4계층 무결성 테스트)
-코드를 바꾼 뒤에는 반드시 `tests/TESTING_POLICY.md` 절차에 따라 통합 실행기(`run_integrity.py`)로 `ruff` + L1(단위 4종) + L2(통합 6종) + L3(시스템 계약·실패 DOM 픽스처 2종)을 모두 통과시키고, `tests/reports/latest_report.md`와 `tests/reports/history.md`를 갱신한 뒤 보고합니다.
+코드를 바꾼 뒤에는 반드시 `tests/TESTING_POLICY.md` 절차에 따라 통합 실행기(`run_integrity.py`)로 `ruff` + L1(단위 5종) + L2(통합 7종) + L3(시스템 계약·실패 DOM 픽스처 2종)을 모두 통과시키고, `tests/reports/latest_report.md`와 `tests/reports/history.md`를 갱신한 뒤 보고합니다.
 
 ```bash
 uv sync                                                                # .venv 생성 (uv.lock 기준)
 BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report  # 전체 무결성 테스트 (ruff + L1~L3) + 리포트 표 갱신
 
 # 계층별 개별 실행
-uv run python tests/run_integrity.py --layer unit                      # L1 단위 (formatting·archive·folders·peer_review)
-BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer integration # L2 통합 (youtube·gemini·place_blog·sponsor_banner·mock_editor·draft_job)
+uv run python tests/run_integrity.py --layer unit                      # L1 단위 (formatting·archive·folders·peer_review·thumbnail)
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer integration # L2 통합 (youtube·gemini·place_blog·sponsor_banner·thumbnail_flow·mock_editor·draft_job)
 BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer system      # L3 시스템 (mcp_contract·fixture_replay)
 BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer system --live # L3 실환경 읽기 전용 스모크 포함
 ```

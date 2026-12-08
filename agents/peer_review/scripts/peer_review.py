@@ -272,7 +272,11 @@ def build_prompt(
         '  "nits": ["선택적 개선 사항"],\n'
         '  "follow_up_needed": true 또는 false\n'
         '}',
-        "규칙: blocking이 1건 이상이면 verdict는 반드시 REVISE여야 합니다. 사소한 취향 차이로 REVISE를 주지 마세요.",
+        "규칙:\n"
+        "- blocking이 1건 이상이면 verdict는 반드시 REVISE여야 합니다. 사소한 취향 차이로 REVISE를 주지 마세요.\n"
+        "- 억지로 1건 이상을 지적하지 마세요. 실제 문제가 없으면 blocking·simplifications·nits 모두 빈 배열([])로 반환하고 즉시 APPROVE하세요.\n"
+        "- 반드시 이 프로젝트의 실제 환경(단일 사용자 macOS 로컬 stdio MCP · 현재 테스트 환경 · CLAUDE.md 규칙) 범위 안에서만 평가하고, "
+        "가상의 대규모 서버 시나리오를 이유로 불필요한 방어 코드나 추상화를 요구하지 마세요.",
     ]
     if guide:
         sections.append(f"=== code_peer_review.md ===\n{guide}")

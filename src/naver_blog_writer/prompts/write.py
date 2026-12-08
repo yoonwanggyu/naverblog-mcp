@@ -24,6 +24,7 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
 [진행 순서]
 1. get_style_guide(topic=글 주제: 맛집, 카페, 데이트, 여행, 해외여행, 쇼핑, 결혼준비, 취업준비)를 호출한다. 내 블로그에서 같은 카테고리(예: FOOD.zip) 최근 게시물(최대 5개)로 갱신된 '내 스타일'과 주제별 '최신 경향'(최근 30일 반응 상위 10편, 7일마다 갱신)을 따르고, 그 글들과 제목, 메인 키워드, 도입 유형, 도입과 마무리 문장, 소제목 표현이 겹치지 않게 계획한다.
 2. 사진 글이면 list_folders(query=대상)로 폴더를 찾는다. needs_confirmation=true면 confirm_question을 그대로 보여 주고 "이게 맞습니까?"에 대한 내 답을 기다린다. 맞다고 하면 scan_media(user_confirmed=true), 그다음 view_images로 사진을 확인한다. 영상은 extract_video_frames로 본다. 스캔·미리보기·협찬 참고·리서치·내 글 링크에는 이번 가이드의 writing_ref를 guide_ref로 준다.
+   사용자가 대표 이미지(썸네일)로 쓸 사진을 지정한 경우 임의로 만들지 말고 먼저 plan_thumbnail(user_confirmed=false)로 문구·스타일 제안안을 보여 주고 승인을 받는다. 승인 후 plan_thumbnail(user_confirmed=true) → Claude Desktop Canva MCP(사용자 Canva 계정 직접 제작, Artifacts 금지; 미로그인 시 커넥터 로그인 안내 후 중단) → 사용자 Canva 확인·수정 → Canva MCP export-design → import_canva_thumbnail(export_url=...)로 저장해 write_post 첫 image 블록에 넣는다.
 3. 장소 글이면 find_place(query=장소명, folder=폴더 경로)로 위치를 찾는다. place_block은 place 블록으로(도입 바로 다음), checklist_line은 지도 아래 정보 줄(📍)에 쓴다. confident=false면 후보를 보여 주고 나에게 묻는다.
    위치가 정해지면 장소마다 반드시 place_reviews(place_id=...)로 같은 장소의 최신 리뷰 10편을 분석한다(안 하면 저장이 거부된다). 그 글들의 문장, 제목, 소제목은 쓰지 않고,
    less_covered(덜 다룬 내용)를 내 사진과 메모로 채워 차별점을 만든다.

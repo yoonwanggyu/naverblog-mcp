@@ -1,13 +1,13 @@
-# `tools/` — MCP 도구 (기능별 4개 하위 폴더, 총 32개)
+# `tools/` — MCP 도구 (기능별 4개 하위 폴더, 총 34개)
 
 Claude Desktop이 호출하는 MCP 도구들이 기능별로 나뉘어 있는 폴더입니다.  
 **규칙: 파일 1개 = 도구 1개, 파일명 = 함수명 = MCP 도구명.** 모든 도구는 `__init__.py`의 `TOOLS` 목록에 등록됩니다.
 
 ## 하위 폴더 구성
 
-### [`blog/`](./blog/README.md) — 글감 수집 · 블로그 분석 · 임시저장 (16개)
+### [`blog/`](./blog/README.md) — 글감 수집 · 블로그 분석 · 썸네일 · 임시저장 (18개)
 - 가이드·내 글: `get_style_guide.py`, `recent_posts.py`, `my_post_links.py`, `refresh_trends.py`
-- 폴더·사진·영상: `list_folders.py`, `scan_media.py`, `view_images.py`, `extract_video_frames.py`
+- 폴더·사진·영상·썸네일: `list_folders.py`, `scan_media.py`, `view_images.py`, `extract_video_frames.py`, `plan_thumbnail.py`, `import_canva_thumbnail.py`
 - 장소·리뷰·협찬·리서치: `find_place.py`, `place_reviews.py`, `sponsor_reviews.py`, `fetch_sponsor_banner.py`, `load_research.py`, `save_research.py`
 - 임시저장·상태: `write_post.py`, `draft_status.py`
 

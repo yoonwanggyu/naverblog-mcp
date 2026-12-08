@@ -40,9 +40,11 @@ SUITES: tuple[SuiteItem, ...] = (
     SuiteItem("unit", "archive_test", "tests/unit/archive_test.py", purpose="겹침 경고·치명 분류·수정 범위"),
     SuiteItem("unit", "folders_test", "tests/unit/folders_test.py", purpose="폴더 찾기·EXIF 촬영시각 정렬·카메라 컷"),
     SuiteItem("unit", "peer_review_test", "tests/unit/peer_review_test.py", purpose="상호 코드 리뷰 CLI 1~2R·Fallback"),
+    SuiteItem("unit", "thumbnail_test", "tests/unit/thumbnail_test.py", purpose="썸네일 7종 스타일·GPS 제거·Canva 공식 도메인·SSRF 차단"),
     # L2: 통합 테스트
     SuiteItem("integration", "youtube_guide_test", "tests/integration/youtube_guide_test.py", purpose="유튜브 수집·Map-Reduce·style/ 격리"),
     SuiteItem("integration", "gemini_writer_test", "tests/integration/gemini_writer_test.py", purpose="마케팅/유튜브 토의·1·2차 집필·도구 순서"),
+    SuiteItem("integration", "thumbnail_flow_test", "tests/integration/thumbnail_flow_test.py", purpose="썸네일 2단계 확인·일회용 서버·Canva 다운로드·write_post 연동"),
     SuiteItem("integration", "place_blog_test", "tests/integration/place_blog_test.py", needs_chrome=True, purpose="장소·내 글·리뷰·협찬·경향 분석"),
     SuiteItem("integration", "sponsor_banner_test", "tests/integration/sponsor_banner_test.py", needs_chrome=True, purpose="협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화"),
     SuiteItem("integration", "mock_editor_test", "tests/integration/mock_editor_test.py", needs_chrome=True, purpose="가짜 에디터·발행 이중 차단·협찬/배너 가드"),

@@ -31,8 +31,14 @@ def main() -> int:
     from naver_blog_writer import server
     from naver_blog_writer import tools as tools_pkg
     from naver_blog_writer.core.editor import browser, selectors
+    from naver_blog_writer.core.writing import thumbnail
     from naver_blog_writer.prompts import write as write_prompt
-    from naver_blog_writer.tools.blog import fetch_sponsor_banner, write_post
+    from naver_blog_writer.tools.blog import (
+        fetch_sponsor_banner,
+        import_canva_thumbnail,
+        plan_thumbnail,
+        write_post,
+    )
 
     # 1. MCP 배너 계약 무결성: LLM이 banner_ref를 '로컬 파일 업로드'로 오해하지 않도록 명시되어야 함
     banner_ref_desc = (write_post.Block.model_fields["banner_ref"].description or "")
@@ -75,13 +81,13 @@ def main() -> int:
         "prompts/write.py 점검",
     )
 
-    # 2. 전체 32개 MCP 도구 & 3개 프롬프트 등록·규약 일치
+    # 2. 전체 34개 MCP 도구 & 3개 프롬프트 등록·규약 일치
     tool_files = sorted(p for p in (SRC / "tools").rglob("*.py") if p.name != "__init__.py")
     reg_names = [m.__name__.split(".")[-1] for m in tools_pkg.TOOLS]
     check(
-        "계약 6: 32개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
-        len(tool_files) == 32
-        and len(reg_names) == 32
+        "계약 6: 34개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
+        len(tool_files) == 34
+        and len(reg_names) == 34
         and set(reg_names) == {p.stem for p in tool_files}
         and all(hasattr(m, "ANNOTATIONS") and callable(getattr(m, m.__name__.split(".")[-1], None)) for m in tools_pkg.TOOLS),
         f"files={len(tool_files)}, reg={len(reg_names)}",
@@ -90,6 +96,33 @@ def main() -> int:
         "계약 7: 슬래시 프롬프트 3종 등록 일치",
         len(prompts_pkg.PROMPTS) == 3,
         str([m.__name__ for m in prompts_pkg.PROMPTS]),
+    )
+
+    # 2-1. Canva MCP 대표 썸네일 계약 무결성
+    plan_thumb_doc = plan_thumbnail.plan_thumbnail.__doc__ or ""
+    import_thumb_doc = import_canva_thumbnail.import_canva_thumbnail.__doc__ or ""
+    default_style_md = (REPO_ROOT / "style" / "default.md").read_text(encoding="utf-8")
+    check(
+        "계약 8: plan_thumbnail docstring에 2단계 확인(user_confirmed=False)·Canva 로그인 안내·import_canva_thumbnail 명시",
+        ("user_confirmed=False" in plan_thumb_doc)
+        and ("STOP_AND_ASK_USER_CONFIRMATION" in plan_thumb_doc)
+        and ("로그인" in plan_thumb_doc and "커넥터" in plan_thumb_doc)
+        and ("import_canva_thumbnail" in plan_thumb_doc),
+        "plan_thumbnail.__doc__ 점검",
+    )
+    check(
+        "계약 9: import_canva_thumbnail docstring에 Canva 공식 도메인·SSRF 차단·write_post 첫 image 블록 명시",
+        ("canva.com" in import_thumb_doc)
+        and ("SSRF" in import_thumb_doc)
+        and ("write_post" in import_thumb_doc and "image" in import_thumb_doc),
+        "import_canva_thumbnail.__doc__ 점검",
+    )
+    check(
+        "계약 10: server.INSTRUCTIONS·/write·style/default.md에 Canva 썸네일 2단계 확인 및 아티팩트 금지 동기화",
+        ("plan_thumbnail" in instructions and "import_canva_thumbnail" in instructions and "Canva MCP" in instructions and "Artifacts" in instructions)
+        and ("plan_thumbnail" in prompt_text and "import_canva_thumbnail" in prompt_text and "Canva MCP" in prompt_text)
+        and ("plan_thumbnail" in default_style_md and "import_canva_thumbnail" in default_style_md),
+        "INSTRUCTIONS · /write · default.md 동기화 점검",
     )
 
     # 3. 보안·절대 규칙 불변식 검증
@@ -103,6 +136,14 @@ def main() -> int:
     check(
         "불변식 2: 소셜 세션 쿠키 영구화에서 네이버·소셜 제공자 도메인 차단 유지",
         {"naver.com", "kakao.com", "google.com", "apple.com"}.issubset(browser._NEVER_PROMOTE_DOMAINS),
+    )
+    check(
+        "불변식 2-1: Canva 썸네일 공식 도메인 화이트리스트·일회용 터널 TTL/GET 제한 유지",
+        "canva.com" in thumbnail.ALLOWED_CANVA_BASE_DOMAINS
+        and all("*" not in d for d in thumbnail.ALLOWED_CANVA_BASE_DOMAINS)
+        and 10 <= thumbnail.TUNNEL_TTL_SEC <= 180
+        and 1 <= thumbnail.TUNNEL_MAX_GETS <= 3,
+        f"domains={sorted(thumbnail.ALLOWED_CANVA_BASE_DOMAINS)}, ttl={thumbnail.TUNNEL_TTL_SEC}, gets={thumbnail.TUNNEL_MAX_GETS}",
     )
 
     # print() 금지 및 계층 분리 AST 검증

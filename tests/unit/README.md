@@ -1,4 +1,4 @@
-# `tests/unit/` — L1 단위 테스트 (4종)
+# `tests/unit/` — L1 단위 테스트 (5종)
 
 외부 네트워크·브라우저·실제 계정 없이 수 초 안에 **개별 모듈의 순수 로직과 불변식**을 검증하는 1단계 테스트 폴더입니다.
 
@@ -7,6 +7,7 @@
 - `archive_test.py`: 최근 글 겹침 경고, 치명/경미 분류, Claude 수정 범위(`critical_edits`) 검증
 - `folders_test.py`: Google Drive 폴더 검색, 오타 비교, EXIF 촬영시각순 정렬, 카메라 컷 분류
 - `peer_review_test.py`: `agents/peer_review/scripts/peer_review.py` 1~2라운드 동적 핑퐁·Fallback 검증
+- `thumbnail_test.py`: 썸네일 7종 스타일 매핑, 경로·문구 검증, GPS/EXIF 제거, Canva 공식 도메인 화이트리스트·SSRF 차단
 
 ## 실행 방법
 ```bash

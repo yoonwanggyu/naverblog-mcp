@@ -37,6 +37,8 @@ INSTRUCTIONS = f"""네이버 블로그 초안 작성 도구입니다. 결과물�
    dry_run의 layout_preview로 모바일 화면 순서를 확인해 가독성을 판단한 뒤 저장합니다. collection이면 가이드 5절 '모음집' 틀.
    핸드폰이 아닌 카메라(필름카메라, DSLR 등) 사진(camera_groups)은 본문 시간 흐름에 넣지 않고, 마무리 상자 바로 위에 종류별 구역으로 모읍니다: 소제목 '○○ 컷'(예: 필름카메라 컷, DSLR 컷) 아래 사진 묶음, 사진별 설명 없음.
    video_question이 있으면(영상 2개 이상) 그대로 보여 주고 사용자가 고른 영상만 user_selected=true로 넣습니다.
+   대표 이미지(썸네일)를 사용자가 지정한 경우 임의로 만들지 않고, 먼저 plan_thumbnail(source_path=..., topic=..., title_lines=..., user_confirmed=false)로 제안안을 만들어 문구·스타일을 사용자에게 확인받습니다.
+   사용자가 승인한 뒤에만 plan_thumbnail(..., user_confirmed=true)를 호출해 일회용 업로드 주소(upload_url)와 Canva 디자인 브리프를 받아 Claude Desktop에 연결된 Canva MCP(사용자 로그인 계정, Claude Artifacts 사용 금지)에서 직접 제작합니다. Canva MCP가 로그인·권한 오류를 반환하면 즉시 멈추고 Claude Desktop 설정의 커넥터(Connectors)에서 Canva 연결·로그인을 안내합니다. 사용자가 Canva에서 결과를 확인·수정한 뒤 완료를 알리면 Canva MCP export-design으로 내려받기 주소를 받아 import_canva_thumbnail(export_url=...)로 안전하게 저장한 뒤, 반환된 thumbnail_path를 write_post의 첫 image 블록(대표 사진)으로 넣습니다.
 4) 장소 글이면 find_place(query=장소명, folder=폴더 경로)로 위치를 찾고, place_block을 place 블록으로 씁니다. confident=false면 사용자에게 확인합니다.
 5) 장소가 정해지면 장소마다 반드시 place_reviews(place_id=find_place의 place_id)로 같은 장소의 최신 블로그 리뷰 10편을 분석합니다.
    읽지 않은 장소가 있으면 write_post가 저장을 거부합니다. place 블록에는 place_block을 그대로(place_id 포함) 씁니다.

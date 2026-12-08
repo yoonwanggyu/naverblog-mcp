@@ -1,6 +1,6 @@
-# `core/writing/` — 스타일 · 포맷 · 토의 · Gemini 집필 (8개)
+# `core/writing/` — 스타일 · 포맷 · 토의 · Gemini 집필 · 썸네일 (9개)
 
-스타일 가이드 조립, 본문 포맷·린트, 작성 지침, 자료 묶음 확정, Claude↔Gemini 상호 토의와 1·2차 집필·점검을 담당하는 폴더입니다.
+스타일 가이드 조립, 본문 포맷·린트, 작성 지침, 자료 묶음 확정, Claude↔Gemini 상호 토의와 1·2차 집필·점검, Canva MCP 썸네일 기획·일회용 터널·가져오기를 담당하는 폴더입니다.
 
 ## 파일 목록
 - `style.py`: `style/default.md` + 부록 B + 10절 + 부록 C(`style/youtube_guide.md`) + 11절 조립
@@ -11,6 +11,7 @@
 - `editorial_council.py`: Claude ↔ Gemini 토의 상태 머신(`plan`·`revision` 2R, `youtube` 3R, 텍스트 전용)
 - `gemini_writer.py`: Gemini 1·2차 백그라운드 집필 및 응답 JSON 블록 조립
 - `draft_review.py`: Gemini 원고 치명/경미 자동 분류 및 Claude 수정 범위(`critical_edits`) 검증
+- `thumbnail.py`: 네이버 블로그 주제별 7종 썸네일 스타일 추천·Canva 1080×1080 브리프 생성·`cloudflared` 일회용 GPS 제거 HTTPS 업로드 터널(미설치 시 수동 드래그 폴백)·Canva 공식 도메인 화이트리스트·SSRF·Pillow 검증 썸네일 가져오기
 
 ## 이 폴더만의 세부 규칙
 - `writing_rules.py`의 판단 우선순위나 작성 지침을 바꾸면 `style/default.md`, `server.py` `INSTRUCTIONS`, `prompts/write.py`를 반드시 함께 동기화합니다.
