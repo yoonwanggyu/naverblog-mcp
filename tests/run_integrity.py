@@ -87,11 +87,12 @@ def _tail_summary(stdout: str, stderr: str) -> str:
     lines = [ln.strip() for ln in (stdout + "\n" + stderr).splitlines() if ln.strip()]
     for ln in reversed(lines):
         if "통과" in ln or "All checks passed" in ln:
-            return ln[:100]
+            clean = ln.split("{", 1)[0].strip().removeprefix("PASS").strip()
+            return (clean or ln)[:60]
     pass_cnt = sum(1 for ln in lines if ln.startswith("PASS "))
     if pass_cnt:
         return f"{pass_cnt}개 항목 통과"
-    return lines[-1][:100] if lines else "-"
+    return lines[-1][:60] if lines else "-"
 
 
 def _run_cmd(cmd: list[str], env: dict[str, str]) -> tuple[bool, float, str]:
@@ -153,14 +154,14 @@ def main() -> int:
         ruff_cmd = _find_ruff()
         if ruff_cmd:
             ok, dt, note = _run_cmd([*ruff_cmd, "check", "src", "tests", "agents"], env)
-            rows.append(("정적 검사", "ruff", "문법·미사용 코드·스타일 린트", "PASS" if ok else "FAIL", f"{dt:.1f}s · {note}"))
+            rows.append(("정적·린트", "ruff", "문법·미사용 코드·스타일 린트", "PASS" if ok else "FAIL", f"{dt:.1f}s · {note}"))
             print(f"[{'PASS' if ok else 'FAIL'}] ruff ({dt:.1f}s) — {note}")
             if not ok:
                 any_failed = True
         else:
-            rows.append(("정적 검사", "ruff", "문법·미사용 코드·스타일 린트", "SKIP", "ruff 실행 파일 없음"))
+            rows.append(("정적·린트", "ruff", "문법·미사용 코드·스타일 린트", "SKIP", "ruff 실행 파일 없음"))
 
-    layer_label = {"unit": "L1 단위", "integration": "L2 통합", "system": "L3 시스템"}
+    layer_label = {"unit": "L1·단위", "integration": "L2·통합", "system": "L3·시스템"}
     for item in SUITES:
         if args.layer != "all" and item.layer != args.layer:
             continue
