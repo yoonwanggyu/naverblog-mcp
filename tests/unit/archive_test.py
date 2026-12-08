@@ -95,4 +95,38 @@ rep = draft_review.edit_report("제목", [{"type": "text", "text": "가\n나\n�
                                "제목", [{"type": "text", "text": "가\n나나\n📍 주소 2"}, {"type": "fill", "suggestions": ["다"]}],
                                [])
 check("수정 범위: 바뀐 줄만 사유 확인(정보 줄 제외)", rep["changed"] == 1 and rep["unexplained"] == ["나나"] and rep["removed"] == 1, str(rep))
+
+# 하단 추천 글 고정 안내 문구 4줄은 연속 글에서 겹침 오탐·Gemini 수정 범위 거부를 일으키지 않아야 함
+from naver_blog_writer.core.writing import formatting  # noqa: E402
+
+intro = formatting.own_link_intro_text("맛집")
+archive.save({
+    "title": "성수 파스타 후기",
+    "main_keyword": "성수 파스타",
+    "hook_pattern": "질문형",
+    "subtitles": ["메뉴"],
+    "body": "주말 점심에 성수 파스타집을 찾았어요.\n크림 파스타가 정말 진했어요.\n" + intro,
+})
+w_intro = archive.overlap_warnings(
+    "홍대 우동집 주말 저녁 방문기",
+    "홍대 우동집",
+    "상황형",
+    ["가격"],
+    "비 오는 저녁에 홍대 우동집에 들렀어요.\n국물이 뜨끈해서 몸이 녹았어요.\n" + intro,
+)
+check("하단 고정 추천 안내 문구는 연속 글 마무리 겹침 오탐 없음", w_intro == [], str(w_intro))
+rep_intro = draft_review.edit_report(
+    "제목",
+    [{"type": "text", "text": "본문 줄이에요"}, {"type": "quote", "text": "끝인사예요"}],
+    "제목",
+    [
+        {"type": "text", "text": "본문 줄이에요"},
+        {"type": "quote", "text": "끝인사예요"},
+        {"type": "text", "text": intro},
+        {"type": "link", "url": "https://blog.naver.com/me/224000000001"},
+    ],
+    [],
+)
+check("Gemini 원고에 하단 고정 추천 안내 + link 결합 시 unexplained 0건",
+      rep_intro["changed"] == 0 and rep_intro["unexplained"] == [], str(rep_intro))
 sys.exit(0 if all(results) else 1)

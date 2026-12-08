@@ -47,6 +47,7 @@ TOPIC_CATEGORY_FILTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "결혼준비": ((), ("결혼", "웨딩", "결혼준비")),
     "취업준비": ((), ("취업", "취준", "면접", "취업준비")),
 }
+_TOPIC_ALIASES: dict[str, str] = {"음식": "맛집", "국내여행": "여행"}
 
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐❤]")
 _ZW = re.compile(r"[​‌‍﻿]")
@@ -266,14 +267,35 @@ def _matches_category(category: str, keywords: tuple[str, ...]) -> bool:
     return any(k.casefold() in tokens for k in keywords)
 
 
+def _canonical_topic(topic: str | None) -> str | None:
+    key = unicodedata.normalize("NFC", (topic or "").strip())
+    return _TOPIC_ALIASES.get(key, key) if key else None
+
+
+def filter_same_topic(items: list[dict[str, Any]], topic: str | None) -> list[dict[str, Any]]:
+    """같은 카테고리(제목 .zip 우선, 부족하면 RSS 카테고리 단어 일치) 발행글만 골라 돌려줍니다.
+
+    select_for_topic과 달리 같은 카테고리 글이 0편이면 다른 카테고리로 대체하지 않고 빈 리스트([])를 반환합니다.
+    """
+    canon = _canonical_topic(topic)
+    if not canon or canon not in TOPIC_CATEGORY_FILTERS:
+        return []
+    zips, keywords = TOPIC_CATEGORY_FILTERS[canon]
+    zip_hits = [it for it in items if _matches_zip(it.get("title", ""), zips)] if zips else []
+    seen = {it["log_no"] for it in zip_hits}
+    cat_hits = [it for it in items if it["log_no"] not in seen and _matches_category(it.get("category", ""), keywords)]
+    return zip_hits + cat_hits
+
+
 def select_for_topic(items: list[dict[str, Any]], topic: str | None, limit: int) -> tuple[list[dict[str, Any]], str]:
     """같은 카테고리(제목 .zip 우선, 부족하면 RSS 카테고리 단어 일치) 기준으로 최신 limit편을 고릅니다.
 
     같은 카테고리 글이 1편 이상이면 그 글만 사용하고, 0편일 때만 전체 최신 글로 대체합니다.
     """
-    if not topic or topic not in TOPIC_CATEGORY_FILTERS:
+    canon = _canonical_topic(topic)
+    if not canon or canon not in TOPIC_CATEGORY_FILTERS:
         return items[:limit], "전체 최근 글"
-    zips, keywords = TOPIC_CATEGORY_FILTERS[topic]
+    zips, keywords = TOPIC_CATEGORY_FILTERS[canon]
     zip_hits = [it for it in items if _matches_zip(it.get("title", ""), zips)] if zips else []
     seen = {it["log_no"] for it in zip_hits}
     cat_hits = [it for it in items if it["log_no"] not in seen and _matches_category(it.get("category", ""), keywords)]

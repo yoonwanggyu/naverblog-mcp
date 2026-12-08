@@ -230,6 +230,35 @@ async def main():
     shop_sel, shop_note = blog_reader.select_for_topic(mixed, "쇼핑", 5)
     check("쇼핑 카테고리는 '맛집 리뷰'/'카페 리뷰'를 오분류하지 않고 0편 시 전체 대체",
           len(shop_sel) == 5 and "대체" in shop_note, shop_note)
+    check("filter_same_topic은 같은 카테고리만 반환하고 0편·미지원 주제는 대체 없이 빈 목록",
+          [x["log_no"] for x in blog_reader.filter_same_topic(mixed, "맛집")] == ["1", "3", "4", "6"]
+          and blog_reader.filter_same_topic(mixed, "쇼핑") == []
+          and blog_reader.filter_same_topic(mixed, "미지원주제") == [])
+
+    # 7-1) my_post_links(topic=...): 같은 카테고리 추천 1건·고정 안내 문구(intro_text)·0건 생략 검증
+    from unittest.mock import patch as _patch
+
+    from naver_blog_writer.tools.blog import my_post_links as mpl_mod
+
+    with _patch.object(mpl_mod.blog_reader, "list_recent", return_value=mixed):
+        mpl_food = await mpl_mod.my_post_links(topic="맛집")
+        mpl_alias = await mpl_mod.my_post_links(topic="국내여행")
+        mpl_shop = await mpl_mod.my_post_links(topic="쇼핑")
+        mpl_unknown = await mpl_mod.my_post_links(topic="미지원주제")
+        mpl_none = await mpl_mod.my_post_links()
+    check("my_post_links(topic='맛집'/'국내여행'): 같은 카테고리 후보·최신 추천 1건·고정 문구 반환",
+          mpl_food["matched_count"] == 4
+          and mpl_food["recommended_post"]["url"] == "https://blog.naver.com/myblog/1"
+          and "다른 맛집도 궁금하신가요??" in mpl_food["intro_text"]
+          and "‼️☝️잠깐!☝️‼️" in mpl_food["intro_text"]
+          and mpl_alias["matched_count"] == 1
+          and mpl_alias["recommended_post"]["url"] == "https://blog.naver.com/myblog/5"
+          and "다른 여행지도 궁금하신가요??" in mpl_alias["intro_text"], str(mpl_food)[:140])
+    check("my_post_links(topic='쇼핑'/미지원/미지정): 다른 카테고리 오추천 없이 None 반환",
+          mpl_shop["matched_count"] == 0 and mpl_shop["recommended_post"] is None and mpl_shop["posts"] == [] and "생략" in mpl_shop["note"]
+          and mpl_unknown["matched_count"] == 0 and mpl_unknown["recommended_post"] is None
+          and mpl_none["matched_count"] == 0 and mpl_none["recommended_post"] is None and "topic" in mpl_none["note"],
+          str((mpl_shop, mpl_none))[:140])
 
     # 8) 협찬 사이트 참고 블로그 분석: 형식·표기 위치 요약, 본문/URL 미반환, 겹침 검사, 24시간 만료, 끄기 동작
     (site / "other_sp_blog_901.html").write_text(

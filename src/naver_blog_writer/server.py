@@ -49,7 +49,7 @@ INSTRUCTIONS = f"""네이버 블로그 초안 작성 도구입니다. 결과물�
      b) load_research(query="네이버 AI 브리핑", guide_ref=writing_ref)로 최신 '네이버 검색 AI 브리핑(AI 요약) 출처 인용 글쓰기 요령' 노트를 불러옵니다. 없거나 stale=true(30일 초과)면 웹 검색으로 네이버 AI 브리핑 출처 블로그로 채택·인용되는 최신 구조·작성 요령(공식 발표와 개인 분석·충돌 의견 병기)을 조사해 save_research("네이버 AI 브리핑", ...)로 저장한 뒤 다시 load_research(..., guide_ref=writing_ref)로 연결합니다.
      (단, READ_OTHER_BLOGS=false면 두 주제의 외부 웹 검색은 생략하고 저장된 노트와 기본 가이드만 사용. AI 브리핑 요령도 0절 우선순위와 절대 규칙·에디터 규약—표 금지, '자주 묻는 질문' 금지, 주관 평가는 fill 분리, 사실만 쓰기, AI 티 배제—안에서 자연스럽게 반영합니다.)
    유튜브 글 작성 요령 충돌 점검: 자료 수집을 마친 뒤 prepare_writing_packet 직전에 부록 C(youtube_guide.md)가 상위 일반 기준(이번 사용자 요청·11절)과 충돌하는지 확인합니다. 충돌이 있으면(안전 가드 충돌 제외) 같은 글의 충돌을 한 번에 모아 추천안·선택지와 함께 사용자에게 묻고 답을 받은 뒤 진행합니다(10분 동안 입력이 없으면 돌아오셨을 때 '진행해'로 이어감). 10절·같은 장소 리뷰·부록 B·기본 가이드와 부딪칠 때는 부록 C가 자동 우선합니다. 유튜브 영상 수집은 글쓰기 중 실행하지 않고 /sync-youtube 예약·수동 명령으로만 갱신합니다.
-   미확인 사실은 load_research나 웹 검색으로 확인합니다. 사용자가 내 다른 글 링크를 요청하면 my_post_links를 호출합니다.
+   미확인 사실은 load_research나 웹 검색으로 확인합니다. 모든 글에서 my_post_links(topic=글 주제, guide_ref=writing_ref)를 호출해 같은 카테고리(도메인)의 내 다른 발행글 1개를 고르고(0건이면 생략, 이번 글과 같은 장소·제목 글이면 그다음 후보 선택), '마무리 상자(quote) → (하단 협찬 배너가 있으면 banner) → my_post_links의 intro_text(text 블록 그대로) → link 1개' 순서로 배치합니다.
 7) {GEMINI_HANDOFF}
    claude 모드는 write_post(dry_run=true)로 lint_warnings와 overlap_warnings를 점검·수정하고 최종본만 임시저장합니다.
    gemini 모드는 위 수정 토의와 2차 집필로 고치고, 2차 원고의 경미한 경고는 그대로 둔 채 치명 항목만 critical_edits로 고쳐 저장합니다.

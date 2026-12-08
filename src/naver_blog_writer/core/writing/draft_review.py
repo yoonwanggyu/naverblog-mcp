@@ -83,9 +83,12 @@ def _norm_line(line: str) -> str:
 
 
 def _lines(title: str, blocks: list[dict]) -> list[str]:
-    """비교 대상 줄: 제목, 글·소제목·마무리 상자 줄, 추천 문구. 가게 정보 줄(📍 📞 ⏰ 등)은 사실이라 뺍니다."""
+    """비교 대상 줄: 제목, 글·소제목·마무리 상자 줄, 추천 문구. 가게 정보 줄(📍 📞 ⏰ 등)과 하단 추천 글 고정 안내 줄은 뺍니다."""
     lines = [title] + formatting.text_lines(blocks) + _suggestions(blocks)
-    return [ln for ln in lines if _norm_line(ln) and not formatting.fact_line(ln)]
+    return [
+        ln for ln in lines
+        if _norm_line(ln) and not formatting.fact_line(ln) and not formatting.is_own_link_intro_line(ln)
+    ]
 
 
 def edit_report(base_title: str, base_blocks: list[dict], title: str, blocks: list[dict], critical_edits: list[dict]) -> dict:

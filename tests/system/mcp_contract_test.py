@@ -31,11 +31,12 @@ def main() -> int:
     from naver_blog_writer import server
     from naver_blog_writer import tools as tools_pkg
     from naver_blog_writer.core.editor import browser, selectors
-    from naver_blog_writer.core.writing import thumbnail
+    from naver_blog_writer.core.writing import thumbnail, writing_rules
     from naver_blog_writer.prompts import write as write_prompt
     from naver_blog_writer.tools.blog import (
         fetch_sponsor_banner,
         import_canva_thumbnail,
+        my_post_links,
         plan_thumbnail,
         write_post,
     )
@@ -123,6 +124,21 @@ def main() -> int:
         and ("plan_thumbnail" in prompt_text and "import_canva_thumbnail" in prompt_text and "Canva MCP" in prompt_text)
         and ("plan_thumbnail" in default_style_md and "import_canva_thumbnail" in default_style_md),
         "INSTRUCTIONS · /write · default.md 동기화 점검",
+    )
+
+    # 2-2. 하단 같은 카테고리 내 글 추천 링크 계약 무결성
+    mpl_doc = my_post_links.my_post_links.__doc__ or ""
+    link_block_desc = write_post.Block.model_fields["type"].description or ""
+    copy_rules = writing_rules.COPY_RULES
+    check(
+        "계약 11: my_post_links·write_post·INSTRUCTIONS·/write·COPY_RULES·default.md에 같은 카테고리 1개·0건 생략·하단 순서 동기화",
+        ("같은 카테고리" in mpl_doc and "0건" in mpl_doc and "intro_text" in mpl_doc and "요청했을 때만" not in mpl_doc)
+        and ("같은 카테고리" in link_block_desc and "사용자가 요청할 때만" not in link_block_desc)
+        and ("같은 카테고리" in instructions and "intro_text" in instructions)
+        and ("같은 카테고리" in prompt_text and "intro_text" in prompt_text)
+        and ("같은 카테고리" in copy_rules and "intro_text" in copy_rules)
+        and ("같은 카테고리" in default_style_md and "‼️☝️잠깐!☝️‼️" in default_style_md),
+        "하단 추천 링크 6개 계약 지점 동기화 점검",
     )
 
     # 3. 보안·절대 규칙 불변식 검증

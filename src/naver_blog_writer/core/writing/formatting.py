@@ -70,6 +70,56 @@ TITLE_CLICKBAIT = re.compile(r"무조건\s?가(?:야|세요|보세요|봐야)|�
 TAG_MIN = 10
 TAG_MAX = 30
 
+# 글 하단 같은 카테고리 추천 글 링크 고정 안내 문구 (A안: 2·3줄 굵게)
+OWN_LINK_TOPIC_LABELS: dict[str, str] = {
+    "맛집": "맛집",
+    "음식": "맛집",
+    "카페": "카페",
+    "여행": "여행지",
+    "국내여행": "여행지",
+    "해외여행": "여행지",
+    "데이트": "데이트 코스",
+    "쇼핑": "제품 후기",
+    "결혼준비": "결혼 준비 후기",
+    "취업준비": "취업 준비 후기",
+}
+_OWN_LINK_EXACT_LINES: frozenset[str] = frozenset(
+    {
+        "‼️☝️잠깐!☝️‼️",
+        "‼☝잠깐!☝‼",
+        "아래 글도 읽어보고 가세요",
+        "⬇️ 🤍 ⬇️ 🤍 ⬇️",
+        "⬇ 🤍 ⬇ 🤍 ⬇",
+        *(f"저희가 추천하는 다른 {lbl}도 궁금하신가요??" for lbl in {*OWN_LINK_TOPIC_LABELS.values(), "글"}),
+    }
+)
+
+
+def own_link_intro_text(topic: str | None = None) -> str:
+    """글 하단 같은 카테고리 추천 글 링크 바로 위에 넣는 고정 안내 문구를 돌려줍니다."""
+    key = unicodedata.normalize("NFC", (topic or "").strip())
+    label = OWN_LINK_TOPIC_LABELS.get(key)
+    if not label and key:
+        for k, v in OWN_LINK_TOPIC_LABELS.items():
+            if k in key:
+                label = v
+                break
+    label = label or "글"
+    return (
+        "‼️☝️잠깐!☝️‼️\n"
+        f"**저희가 추천하는 다른 {label}도 궁금하신가요??**\n"
+        "**아래 글도 읽어보고 가세요**\n"
+        "⬇️ 🤍 ⬇️ 🤍 ⬇️"
+    )
+
+
+def is_own_link_intro_line(line: str) -> bool:
+    """하단 추천 글 고정 안내 문구의 정확한 4줄 중 하나인지 판별합니다(이모지·겹침·Gemini 수정 범위 오탐 방지)."""
+    plain = unicodedata.normalize("NFC", visible(clean_line(line or "")))
+    if plain in _OWN_LINK_EXACT_LINES:
+        return True
+    return plain.replace("\ufe0f", "") in _OWN_LINK_EXACT_LINES
+
 
 def _is_sponsored_post(title: str, sponsored: str | None = None, *, is_sponsored: bool = False) -> bool:
     return bool((sponsored and sponsored.strip()) or is_sponsored or SPONSOR_PREFIX.match((title or "").strip()))
@@ -322,8 +372,8 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     if sponsored is not None and not any(k in sponsored for k in SPONSOR_WORDS):
         w.append("협찬 문구에 '협찬', '광고', '제공받아' 같은 명확한 표현이 없습니다.")
 
-    # 사람이 쓴 것처럼 보이게 하는 점검
-    body = [ln for ln in lines if not _info_line(ln)]
+    # 사람이 쓴 것처럼 보이게 하는 점검 (하단 추천 글 고정 안내 4줄은 전용 서식이라 제외)
+    body = [ln for ln in lines if not _info_line(ln) and not is_own_link_intro_line(ln)]
     long_lines = [ln for ln in body if len(visible(ln)) > 40]
     if long_lines:
         w.append(f"40자가 넘는 줄 {len(long_lines)}개: {[x[:20] for x in long_lines[:3]]}. 한 줄 한 호흡(15~28자)으로 \\n을 넣어 나누세요.")
@@ -420,10 +470,15 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     if mid_banners:
         w.append("협찬 배너(banner)는 본문 맨 위(blocks[0], 협찬 표기 직후) 또는 마무리 상자(quote) 뒤에 둡니다(현재 본문 중간에 배치됨).")
     links = [i for i, b in enumerate(blocks) if b.get("type") == "link"]
-    if len(links) > 2:
-        w.append(f"내 글 링크가 {len(links)}개입니다. 다른 주제 글 1~2개가 적당합니다.")
+    if len(links) > 1:
+        w.append(f"내 글 링크가 {len(links)}개입니다. 같은 카테고리 내 다른 글 1개로 고정합니다.")
+    if quotes:
+        bottom_banners = [i for i in banner_idxs if i > quotes[-1]]
+        bottom_links = [i for i in links if i > quotes[-1]]
+        if bottom_banners and bottom_links and max(bottom_banners) > min(bottom_links):
+            w.append("마무리 상자 뒤 순서는 '하단 협찬 배너(banner) → 추천 안내(text) → 내 글 링크(link)' 순서로 둡니다.")
     if links and not any(blocks[i - 1].get("type") == "text" for i in links if i > 0):
-        w.append("내 글 링크 앞에 '다른 주제도 궁금하시면 여기 남겨 둘게요'처럼 부드러운 안내 한 줄(text)을 두세요.")
+        w.append("내 글 링크 앞에 추천 안내 문구(text, my_post_links의 intro_text)를 두세요.")
     if any(FAQ_SUBTITLE.search(s) for s in subtitles):
         w.append("'자주 묻는 질문' 소제목은 쓰지 않습니다. 필요한 정보는 본문 흐름과 정보 줄에 넣으세요.")
     q_subs = [s for s in subtitles if s.rstrip().endswith("?")]

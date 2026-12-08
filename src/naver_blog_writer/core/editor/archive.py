@@ -18,7 +18,7 @@ import unicodedata
 from difflib import SequenceMatcher
 
 from naver_blog_writer.core.analysis import blog_reader, place_reviews, sponsor_reviews
-from naver_blog_writer.core.writing.formatting import fact_line, split_sentences
+from naver_blog_writer.core.writing.formatting import fact_line, is_own_link_intro_line, split_sentences
 
 from ... import config
 
@@ -84,6 +84,9 @@ def _sentences(body: str, place_names: tuple[str, ...] = ()) -> list[str]:
     out: list[str] = []
     prev_fact = False
     for line in (body or "").split("\n"):
+        if is_own_link_intro_line(line):
+            prev_fact = False
+            continue
         if fact_line(line) or (prev_fact and _FACT_CONT.search(line)):
             prev_fact = True
             continue

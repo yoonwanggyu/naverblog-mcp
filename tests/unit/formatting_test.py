@@ -115,11 +115,32 @@ check("퀴즈와 비유 소제목 경고", has(lint(quiz, title=GOOD_TITLE), "�
 narr = human + [{"type": "text", "text": "흰 접시는 그대로 두고\n단면을 보면 계란이 빼곡해요"}] + closing
 check("음식 생김새 해설 줄 경고", has(lint(narr, title=GOOD_TITLE), "음식 생김새를 해설"))
 LINK = {"type": "link", "url": "https://blog.naver.com/me/224000000001"}
-lead = {"type": "text", "text": "맛집 말고 다른 이야기도 궁금하시다면\n여기 남겨 둘게요"}
+lead = {"type": "text", "text": f.own_link_intro_text("맛집")}
 w = lint(human + closing + [lead, LINK], title=GOOD_TITLE)
-check("마무리 상자 뒤 안내 한 줄 + 내 글 링크는 경고 없음", not any(k in " ".join(w) for k in ("마무리 상자", "링크")), str(w))
-check("내 글 링크 3개 이상 경고", has(lint(human + closing + [lead, LINK, LINK, LINK], title=GOOD_TITLE), "내 글 링크가 3개"))
-check("링크 앞 안내 한 줄 없으면 경고", has(lint(human + closing + [LINK], title=GOOD_TITLE), "안내 한 줄"))
+check("마무리 상자 뒤 고정 추천 안내 + 내 글 링크 1개는 이모지·변형선택자·링크·주관 경고 없음",
+      not any(k in " ".join(w) for k in ("마무리 상자", "링크", "몰린 줄", "흑백 글자", "주관 평가")), str(w))
+check("내 글 링크 2개 이상 경고(1개 고정)", has(lint(human + closing + [lead, LINK, LINK], title=GOOD_TITLE), "내 글 링크가 2개"))
+check("링크 앞 추천 안내 문구 없으면 경고", has(lint(human + closing + [LINK], title=GOOD_TITLE), "추천 안내 문구"))
+# 주제별 고정 안내 문구 치환 및 정확한 4줄 한정 매칭 검증
+check("주제별 하단 추천 안내 문구 치환(맛집·카페·여행·데이트·쇼핑·결혼·취업·미지원)",
+      "다른 맛집도" in f.own_link_intro_text("맛집")
+      and "다른 카페도" in f.own_link_intro_text("카페")
+      and "다른 여행지도" in f.own_link_intro_text("해외여행")
+      and "다른 데이트 코스도" in f.own_link_intro_text("데이트")
+      and "다른 제품 후기도" in f.own_link_intro_text("쇼핑")
+      and "다른 결혼 준비 후기도" in f.own_link_intro_text("결혼준비")
+      and "다른 취업 준비 후기도" in f.own_link_intro_text("취업준비")
+      and "다른 글도" in f.own_link_intro_text("알수없는주제"))
+check("is_own_link_intro_line 정확한 4줄만 매칭(일반 본문 오제외 방지)",
+      all(f.is_own_link_intro_line(ln) for ln in f.own_link_intro_text("맛집").splitlines())
+      and not f.is_own_link_intro_line("‼️☝️잠깐!☝️‼️ 오늘 진짜 맛있었어요")
+      and not f.is_own_link_intro_line("저희가 추천하는 다른 미등록도메인도 궁금하신가요??"))
+# 하단 배너 + 추천 링크 순서: quote → banner → text → link 정상, quote → text → link → banner 순서 경고
+bot_ok = lint(human + closing + [{"type": "banner", "banner_ref": "banner_0123456789abcdef"}, lead, LINK], title=GOOD_TITLE)
+check("마무리 상자 → 하단 배너 → 추천 안내 → 링크 순서는 경고 없음",
+      not any(k in " ".join(bot_ok) for k in ("마무리 상자 뒤 순서", "협찬 배너", "링크")), str(bot_ok))
+bot_bad = lint(human + closing + [lead, LINK, {"type": "banner", "banner_ref": "banner_0123456789abcdef"}], title=GOOD_TITLE)
+check("하단 배너가 추천 링크 뒤에 오면 순서 경고", has(bot_bad, "마무리 상자 뒤 순서"), str(bot_bad))
 plain = img + fill + [{"type": "text", "text": "\n".join(f"{i}번째 이야기를 적은 줄이에요" for i in range(16))}] + closing
 check("긴 글에 이모지가 적으면 경고", has(lint(plain, title=GOOD_TITLE), "이모지가"))
 rich = img + fill + [{"type": "text", "text": "\n".join(f"{i}번째 이야기를 적은 줄이에요 😊" for i in range(16))}] + closing

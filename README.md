@@ -120,7 +120,7 @@ naverblog-mcp/
 | [`fetch_sponsor_banner`](./src/naver_blog_writer/tools/blog/fetch_sponsor_banner.py) | 사용자가 제공한 협찬 캠페인 URL 1건에서 배너(`banner_ref`, 비활성 탭 포함)와 가이드라인을 수집합니다(비로그인 시 로그인 창 자동 오픈·중단). |
 | [`load_research`](./src/naver_blog_writer/tools/blog/load_research.py) | 저장해 둔 웹 리서치 노트(`사람 글쓰기`, `네이버 AI 브리핑` 등)를 읽고 30일 경과 여부를 확인합니다. |
 | [`save_research`](./src/naver_blog_writer/tools/blog/save_research.py) | 출처가 있는 웹 리서치 결과를 로컬 노트로 원자적 저장합니다. |
-| [`my_post_links`](./src/naver_blog_writer/tools/blog/my_post_links.py) | 사용자가 요청한 경우에만 글 끝에 넣을 내 블로그 다른 글 목록을 찾습니다. |
+| [`my_post_links`](./src/naver_blog_writer/tools/blog/my_post_links.py) | 모든 글 하단에 붙일 같은 카테고리 내 다른 발행글 1건과 고정 추천 안내 문구(`intro_text`)를 조회합니다(0건 시 생략). |
 
 </details>
 

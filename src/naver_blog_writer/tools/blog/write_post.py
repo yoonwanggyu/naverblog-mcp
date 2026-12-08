@@ -57,7 +57,7 @@ class Block(BaseModel):
         description="text: 글(한 줄 한 호흡, \\n으로 줄 나눔, 빈 줄로 묶음 구분), fill: 주관 평가 자리(직접 입력 문구 + 추천 문구), "
                     "subtitle: 소제목(인용구), quote: 마무리 상자(말풍선, 포스트잇, 프레임 인용구, 여러 줄), "
                     "divider: 구분선, image: 사진 한 장, gallery: 사진 여러 장을 한 블록에(layout: strip 나란히 2~3장, slide 슬라이드 4장 이상), "
-                    "video: 동영상(폴더의 영상 파일 업로드), place: 장소 지도, link: 내 블로그 다른 글의 링크 카드(사용자가 요청할 때만), "
+                    "video: 동영상(폴더의 영상 파일 업로드), place: 장소 지도, link: 같은 카테고리 내 블로그 다른 글의 링크 카드 1개(마무리 상자·하단 배너 뒤, 같은 카테고리 글이 0건이면 생략), "
                     "banner: 협찬 체험단 배너(fetch_sponsor_banner의 banner_ref 또는 로컬 이미지 path + 선택 link_url; sponsored 직후 blocks[0] 또는 마무리 상자 뒤)"
     )
     text: str | None = Field(default=None, description="text, subtitle, quote의 내용. 줄 안의 **글자**는 굵게 들어갑니다. quote는 \\n으로 2~4줄")
