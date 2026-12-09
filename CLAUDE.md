@@ -5,7 +5,7 @@
 - **블로그 주제와 목표**: "커플 데이트의 모든 것"(맛집, 카페, 데이트, 여행, 쇼핑, 결혼 준비, 취업 준비). **사람이 직접 쓴 후기처럼 읽히는 글**로 방문자를 늘리고 애드포스트·체험단·협찬 수익을 얻는 것이 목표입니다.
 - **역할 분리**:
   - **메인 에이전트(Claude)**: 폴더 탐색, 사진 확인, 장소·리뷰·유튜브·리서치 자료 수집, 토의, 최종 사실 대조와 임시저장 접수.
-  - **글쓰기 서브에이전트(Gemini, `DRAFT_WRITER=gemini`)**: 집필 전 마케팅 토의(최대 2R) → 1차 원고 → 수정 토의(최대 2R) → 2차 원고 작성. (Claude는 2차 원고의 치명 항목만 `critical_edits` 사유와 함께 수정).
+  - **글쓰기 서브에이전트(`Gemini 4 Neon`, `DRAFT_WRITER=gemini`, 글 집필 주체 고정)**: 집필 전 마케팅 토의(Claude ↔ Gemini 4 Neon, 최대 2R) → **1차 원고 집필(Gemini 4 Neon 단독)** → 수정 토의(최대 2R) → **2차 원고 집필(Gemini 4 Neon 단독)**. 토의는 Claude와 함께하지만 토의 결과를 실제 블로그 글로 적는 주체는 항상 `Gemini 4 Neon`으로 고정한다. (Claude는 2차 원고의 치명 항목만 `critical_edits` 사유와 함께 수정).
   - **MCP 서버**: 이미지를 인식하지 않고 파일·메타데이터·브라우저 조작·안전 가드 검증만 수행합니다.
 - **판단 우선순위 (`style/default.md` 0절)**: 평소에는 모든 자료를 종합하고, 충돌 시에만 **이번 사용자 요청 > 바꿀 수 없는 규칙 > 11절 개인 규칙 > 부록 C(`style/youtube_guide.md`) > 10절 내 글 5개 > 같은 장소 리뷰 > 부록 B 최신 경향 > 기본 가이드** 순을 따릅니다. (발행 금지·하루 한도·경로 제한·협찬 본문 상단 표기 및 제목 `'내돈내산'` 금지는 코드 안전 가드로 유지. 부록 C가 이번 요청·11절과 충돌할 때만 `prepare_writing_packet` 직전에 한 번에 모아 질문.)
 - **제목·협찬·주관 평가 원칙**:
@@ -21,7 +21,7 @@
 [사용자 (Claude Desktop)]
    ├─ 블로그 요청 ──▶ get_style_guide → list_folders → scan_media → view_images → (대표사진 지정 시 plan_thumbnail → Canva MCP → import_canva_thumbnail) → find_place
    │                  → place_reviews → (협찬 시 sponsor_reviews · fetch_sponsor_banner) → load_research(사람 글쓰기·AI 브리핑)
-   │                  → [Gemini 토의 2R] → prepare_writing_packet → [Gemini 1·2차 집필 + 서버 점검]
+   │                  → [Claude↔Gemini 4 Neon 토의 2R] → prepare_writing_packet → [Gemini 4 Neon 1·2차 집필 + 서버 점검]
    │                  → write_post(dry_run → 임시저장 접수) → draft_status(saved 확인)
    └─ 유튜브 동기화 ──▶ /sync-youtube → fetch_youtube_updates (소량 direct / 대량 Map-Reduce)
                       → discuss_youtube_strategy (최대 3R) → save_youtube_guide_updates
@@ -92,10 +92,10 @@ naverblog-mcp/
   - 검증은 저장 직전 텍스트 전문 대조 1회만 수행(스크린샷 검증·자동 재시도 금지; 실패 스크린샷은 디스크 저장, `RETURN_ERROR_SCREENSHOT=true`일 때만 반환).
   - 저장 완료 신호(알림·저장 글 수·응답)를 확인한 뒤에만 성공 보고(미확인 저장도 하루 한도·중복 방지에 셈). 실계정 테스트는 하루 1~2건 임시저장까지만.
   - 사진 수를 서버나 작성자가 임의로 제한·축소하지 않는다(흐림·중복·개인정보 사진만 제외 후 보고).
-  - 외부 콘텐츠 읽기는 7가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 해당 사이트 로그인 창·`preset="sponsor_sites"` 6개 사이트 로그인 창이나, 미사용 초대권·체험권 페이지를 사용자가 직접 확인·사용처리하도록 창만 여는 것(자동 클릭 없음)은 크롤링·외부 버튼 클릭에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략), ⑦ 사용자가 승인·확정한 Canva MCP `export-design` 공식 HTTPS 썸네일 URL 1건(`import_canva_thumbnail`, Canva 공식 호스트 화이트리스트·SSRF 사설 IP 차단·리다이렉트 재검증·Pillow 검증·GPS 제거 후 로컬 캐시 저장; 로컬 대표 사진 업로드 보조용 `cloudflared` 터널은 `user_confirmed=true` 승인 직후에만 120초/최대 5회 GET/192비트 난수 URL/GPS 제거로 구동, 같은 사진은 `user_confirmed=true`로 다시 호출할 때만 기존 터널 재사용(쿼터 초기화·TTL 연장)).
+  - 외부 콘텐츠 읽기는 7가지로 제한: ① 내 블로그 같은 카테고리 최근 5편, ② 같은 장소 리뷰 10편, ③ 최근 30일 반응 상위 경향 10편(7일 캐시), ④ 협찬 참고 블로그 5편(24시간 캐시), ⑤ 유튜브 공개 채널 `/videos` 탭, ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 해당 사이트 로그인 창·`preset="sponsor_sites"` 6개 사이트 로그인 창이나, 미사용 초대권·체험권 페이지를 사용자가 직접 확인·사용처리하도록 창만 여는 것(자동 클릭 없음)은 크롤링·외부 버튼 클릭에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략), ⑦ 사용자가 승인·확정한 Canva MCP `export-design` 공식 HTTPS 썸네일 URL 1건(`import_canva_thumbnail`, `user_approved_final=true` 최종 검토 게이트 통과 필수; Canva 공식 호스트 화이트리스트·SSRF 사설 IP 차단·리다이렉트 재검증·Pillow 검증·GPS 제거 후 로컬 캐시 및 해당 글 폴더 내 `썸네일/` 하위 폴더에 자동 저장 통일; 1단계 `plan_thumbnail(user_confirmed=false)`에서는 로컬 Pillow로 실제 대표사진 기반 3종 시각 비교 시트를 생성해 macOS 미리보기로 보여 주며 외부 전송 없음; 로컬 대표 사진 업로드 보조용 `cloudflared` 터널은 `user_confirmed=true` 승인 직후에만 120초/최대 5회 GET/192비트 난수 URL/GPS 제거로 구동, 같은 사진은 `user_confirmed=true`로 다시 호출할 때만 기존 터널 재사용(쿼터 초기화·TTL 연장)).
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용, 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
 - **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 `docs/smarteditor_notes.md`를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
-- **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다.
+- **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다. 단, 피드백을 무조건 수용하지 않고 Driver가 타당성·단순성을 독립 재검토해 진짜 필요한 수정만 반영한다.
 - **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트 통과만으로 완료 보고하지 않는다. 모든 코드 변경은 `tests/TESTING_POLICY.md`의 5단계 프로토콜에 따라 `tests/run_integrity.py`(정적 `ruff` → L1 단위 → L2 통합 → L3 시스템 계약·실패 DOM 픽스처)를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 체크리스트를 `tests/reports/latest_report.md`와 `tests/reports/history.md`에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
 - **기술 스택**: Python 3.10+, `uv` (`uv.lock` 유지, 새 패키지는 `uv add`), MCP Python SDK **1.x FastMCP** (`mcp[cli]>=1.25,<2`), Playwright async API, Pillow + pillow-heif, imageio-ffmpeg, yt-dlp, (선택 CLI) `cloudflared` (Canva 썸네일 일회용 업로드 터널, `brew install cloudflared`).
 

@@ -166,6 +166,44 @@ def main() -> int:
             "1080x1080" in prompt and "후쿠오카 2박3일" in prompt and "FUKUOKA" in prompt and "60px" in prompt,
         )
 
+        # 3-1. 추천 3종·전체 7종 시각 비교 시트 렌더링(GPS 없음·결정적 캐시 해시) 및 last_plan.json 영구 저장
+        trio = thumbnail.recommend_style_candidates("맛집")
+        all7 = thumbnail.recommend_style_candidates("맛집", show_all=True)
+        check(
+            "recommend_style_candidates: 기본 3종·show_all=True 7종(1순위 추천 우선)",
+            len(trio) == 3
+            and len({s.style_id for s in trio}) == 3
+            and trio[0].style_id == "food_label_tape"
+            and len(all7) == 7
+            and all7[0].style_id == "food_label_tape",
+        )
+        sheet3_a = thumbnail.render_style_preview_sheet_sync(
+            good_img, trio, ["성수동 파스타", "웨이팅 꿀팁"], subtitle="주말 런치", badge_text="FOOD"
+        )
+        sheet3_b = thumbnail.render_style_preview_sheet_sync(
+            good_img, trio, ["성수동 파스타", "웨이팅 꿀팁"], subtitle="주말 런치", badge_text="FOOD"
+        )
+        sheet7 = thumbnail.render_style_preview_sheet_sync(
+            good_img, all7, ["성수동 파스타"], subtitle="주말 런치", badge_text="FOOD"
+        )
+        with Image.open(sheet3_a) as im3, Image.open(sheet7) as im7:
+            sz3, sz7 = im3.size, im7.size
+        check(
+            "시각 비교 시트 렌더링(3종·7종 JPEG·GPS 제거·동일 입력 결정적 경로 덮어쓰기)",
+            sheet3_a.is_file()
+            and sheet3_a == sheet3_b
+            and sheet7.is_file()
+            and sz3[0] > 1000
+            and sz7[1] > sz3[1]
+            and not media.has_gps(sheet3_a),
+            f"3종={sz3}, 7종={sz7}",
+        )
+        thumbnail.save_last_plan_sync(good_img)
+        check(
+            "last_plan.json 원자 저장 및 글 폴더 복원",
+            thumbnail.load_last_plan_folder_sync() == good_img.resolve().parent,
+        )
+
         # 4. 일회용 업로드용 JPEG GPS 제거 + EXIF 회전 보정 확인
         check("원본 테스트 이미지에 GPS EXIF 존재 확인", media.has_gps(good_img))
         clean_bytes = thumbnail.prepare_tunnel_jpeg_bytes(good_img)

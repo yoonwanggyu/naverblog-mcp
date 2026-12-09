@@ -24,6 +24,7 @@ async def scan_media(folder: str, recursive: bool = True, user_confirmed: bool =
     같은 장소 리뷰·내 글·최신 경향의 photo_layout을 보고 작성자가 가독성 있게 정합니다. 사진 수는 줄이지 않습니다.
 
     list_folders가 확인이 필요하다고 한 폴더는 사용자가 '맞다'고 답한 뒤 user_confirmed=true로만 읽을 수 있습니다.
+    완성 썸네일을 보관하는 '썸네일/' 하위 폴더는 본문 사진 재귀 스캔에서 자동 제외됩니다.
     이미지를 인식하지는 않습니다. 내용은 view_images로 직접 봐야 합니다.
     """
     p = media.check_allowed(folder)

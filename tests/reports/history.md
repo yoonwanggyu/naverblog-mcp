@@ -1,15 +1,200 @@
 # 무결성 검증 누적 이력 (`history.md`)
 
-코드 변경·장애 대응 때마다 **날짜·시간(KST) · 문제점(핵심 원인) · 해결 방법 · 테스트 진행 결과**를 최신순(맨 위)으로 누적 기록합니다.  
-방금 끝낸 작업 1건의 상세 결과와 사람이 직접 확인할 L4 체크리스트는 [`latest_report.md`](./latest_report.md)를 참고하세요.
+코드 변경과 실사용 장애 대응 기록을 **최신순(맨 위)**으로 정리한 문서입니다.  
+가로로 넘기지 않고 한눈에 읽을 수 있도록 **요약 목차 + 시간순 카드** 형식으로 관리합니다.  
+방금 끝낸 작업의 상세 결과와 사람이 직접 확인할 체크리스트는 [`latest_report.md`](./latest_report.md)에서 확인하세요.
+
+## 한눈에 보는 이력 요약
+
+| 일시 (KST) | 작업 내용 | 검증 상태 |
+|---|---|---|
+| `2026-12-09 14:03` | [썸네일 시각 비교 시트·최종 검토 강제·`썸네일/` 저장 통일 · `history.md` 개편](#2026-12-09-1403--썸네일-시각-비교-시트최종-검토-강제썸네일-저장-통일--이력-가독성-개편) | 자동 통과 · L4 대기 |
+| `2026-12-09 13:17` | [미사용 초대권 안전 안내 및 디너의여왕 순수 이미지 주소 배너 추출](#2026-12-09-1317--미사용-초대권-안전-안내-및-디너의여왕-순수-이미지-주소-배너-추출) | 자동 통과 · L4 대기 |
+| `2026-12-09 01:29` | [디너의여왕 배너 크래시 및 캔바 사진 업로드 429·DNS 실패 해결](#2026-12-09-0129--디너의여왕-배너-크래시-및-캔바-사진-업로드-429dns-실패-해결) | 자동 통과 · L4 6/7 통과 |
+| `2026-12-08 23:46` | [글 하단 같은 카테고리 추천 글 링크 자동 삽입](#2026-12-08-2346--글-하단-같은-카테고리-추천-글-링크-자동-삽입) | 자동 통과 · L4 통과 |
+| `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
+| `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
+| `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
 
 ---
 
-| 일시 (KST) | 문제점 (구체적 핵심) | 해결 방법 | 테스트 진행 결과 |
-|---|---|---|---|
-| **2026-12-09 13:17** | **[범용 미사용 초대권(`voucher_unused`) 게이트 + 클립보드 순수 이미지 URL 배너 추출]**<br>실제 디너의여왕 초대권(`/i/...` → `/i2/...`) DOM 점검에서 2가지 구조적 갭 발견:<br>① **사용처리 전(`체험 필요`) 배너 부재**: `초대권 사용처리` 전에는 페이지에 배너 DOM 자체가 없어 단순 `banner_not_found`만 반환되며, 비가역 버튼이므로 AI가 자동 클릭해서도 안 됨.<br>② **사용처리 후(`리뷰 필요`) 순수 이미지 URL 배너 누락**: `data-clipboard-target` 숨김 `<pre>` 안에 `<img...>` HTML이 아니라 **순수 이미지 URL**(`..._footer.jpg`)이 들어가 기존 `Tier 2`(`<img` 전용)가 수집하지 못했고, 인접 경고 PNG(`132×80`)·SVG(`70×59`) 오탐 위험도 존재. | ① `core/analysis/sponsor_banner.py`: 도메인 비종속 범용 정규식 2종(`unusedVoucherButtonRe` 버튼 텍스트 전체 앵커, `plainImageUrlRe` 확장자 기반 단일 패턴) 추가. `Tier 2`에서 클립보드 HTML 스니펫과 순수 이미지 URL(프로토콜 상대 URL 포함) 모두 수집하고 `tier1_button_wrap`보다 우선 배치, `tier1_button_wrap`에 `.svg`·최소 크기 미만 경고 아이콘 필터 적용. 배너 미발견 + 로그인 상태 + 미사용 초대권 버튼 감지 시 `status="voucher_unused"` · `action_required="STOP_AND_WAIT_FOR_USER_ACTION"` 반환.<br>② `tools/blog/fetch_sponsor_banner.py`: `voucher_unused` 시 비가역 버튼 자동 클릭 없이 `start_background_site_login([action_url])`로 이미 로그인된 초대권 창만 열어 사용자 직접 1클릭 대기(`skip_login=True` 시 창 미오픈 + `guide_ref` 가이드라인 연결). `CLAUDE.md`·`server.py`·`prompts/write.py`·3개 폴더 `README.md` 계약 동기화.<br>③ **Failure-First 픽스처 2종 및 테스트 보강**: `tests/fixtures/dinnerqueen_voucher_unused.html` · `dinnerqueen_post_use_banner.html` 추가, `fixture_replay_test`(5/7 FAIL → 7/7 PASS), `sponsor_banner_test`(비오탐 `'초대권 사용완료'`/`'이용권 사용내역'`·프로토콜 상대 URL·도구 레벨 창 오픈/`skip_login` 43/43), `mcp_contract_test`(19/19). | **PASS 15 / FAIL 0 / SKIP 1 (`live_readonly_smoke` `--live` 미지정)**<br>- `ruff`: PASS<br>- L1 단위: **5/5 PASS**<br>- L2 통합: **7/7 PASS** (`sponsor_banner_test` **43/43 PASS**)<br>- L3 `mcp_contract_test`: **19/19 PASS** (계약 5-1 `voucher_unused` 동기화 포함)<br>- L3 `fixture_replay_test`: **FAIL(5/7) → 7/7 PASS** (미사용 초대권 + 사용 후 순수 URL 배너·경고 PNG/SVG 차단)<br>- 상호 코드 리뷰: **Claude(`claude-opus-5-5`) Plan R1 REVISE → R2 APPROVE + Diff R1 REVISE(리포트·L4 경계 보완) → R2 검증 완료**<br>- L4 사람 확인: 신규 A-3(실제 디너의여왕 초대권 `voucher_unused` 창 오픈 및 사용 후 순수 이미지 URL 배너 추출·붙여넣기) 미검증 대기 (`latest_report.md` 참조) |
-| **2026-12-09 01:29** | **[L4 실사용 장애 2건 Failure-First 분석 및 수정 — 디너의여왕 범용 배너 크래시 · `cloudflared` 429/NXDOMAIN 실패]**<br>① **협찬 배너(`dinnerqueen.net/taste/1648730`) 3회 연속 실패**: (a) 광고·추적 서브리소스가 많은 실사이트에서 `install_ssrf_route()` DNS 대기 중 `page.unroute()`·브라우저 종료가 경합해 `Route.continue_: Route is already handled!`·`TargetClosedError`로 `fetch_sponsor_banner` 자체가 크래시(기존 Mock은 서브리소스 1~2개뿐이라 미재현). (b) 디너의여왕은 모집 공고가 아니라 선정 초대권 하단의 `스폰서 소스 코드 복사`(숨김 `<textarea>` + `data-clipboard-target`)로 배너를 제공하는데 기존 추출기가 `data-clipboard-*`·숨김 `<textarea>`·`<input type="hidden">`을 읽지 못했고 Tier 3이 `1×1` 픽셀을 `naturalWidth`로 오탐.<br>② **Canva 썸네일 업로드(`cloudflared`) 실패**: (a) 1차 기동 시 macOS DNS 전파 전 조기 `HEAD` 조회로 `NXDOMAIN` 네거티브 캐시 유발(25초 타임아웃). (b) 11초 뒤 2차 재호출 시 살아 있던 기존 터널을 닫고 새 Quick Tunnel을 바로 열다 Cloudflare `HTTP 429` 속도 제한에 걸림(기존 스모크는 1회만 실행해 미재현). (c) `max_gets=2` 과소 제한 및 조기 종료 시 `stderr` 에러 줄 유실. | ① `core/analysis/sponsor_banner.py`: `install_ssrf_route()`에 호스트별 DNS 캐시·`page.is_closed()`·`_safe_continue/_safe_abort` 예외 보호 + `page.unroute_all(behavior="ignoreErrors")` 적용. `Tier 2`에 범용 `data-clipboard-text`·`data-clipboard-target`·`data-copy`·`data-html` 및 숨김 `<textarea>`/`<input type="hidden">` 배너 HTML 추출 추가, `Tier 3` 실제 표시 크기(`rect.width/height`) 검사, 초대권 페이지 안내 문구 보강.<br>② `core/writing/thumbnail.py`: 로컬 DNS 조회 전 **Cloudflare `1.1.1.1` DoH**로 글로벌 A 레코드 전파 사전 확인, 동일 사진 재호출 시 기존 활성 터널 쿼터 초기화·TTL 연장 재사용(`reused=True`) + 429 시 4초 백오프 1회 재시도, `TUNNEL_TTL_SEC=120`·`TUNNEL_MAX_GETS=5` 상향, 요청 로깅 및 조기 종료 시 `stderr` 스레드 `join`.<br>③ **Failure-First 픽스처·회귀 테스트 추가**: `tests/fixtures/dinnerqueen_clip_banner.html`, `fixture_replay_test`(3/5 FAIL → 5/5 PASS), `thumbnail_flow_test` 터널 재사용(10/10 PASS), `live_readonly_smoke --live`에 실제 `dinnerqueen.net/taste/1648730` 무크래시 검증 추가. | **PASS 16 / FAIL 0 / SKIP 0 (실환경 `--live` 8/8 포함)**<br>- `ruff`: PASS<br>- L1 단위: **5/5 PASS**<br>- L2 통합: **7/7 PASS** (`thumbnail_flow_test` 10/10 — 터널 재사용 포함, `sponsor_banner_test` 39/39)<br>- L3 `mcp_contract_test`: **18/18 PASS**<br>- L3 `fixture_replay_test`: **FAIL(3/5) → 5/5 PASS** (강남맛집 탭 + 디너의여왕 초대권 숨김 `textarea` + 범용 `data-clipboard-text`)<br>- L3 `live_readonly_smoke --live`: **8/8 PASS** (체험단 6곳 + 실 `dinnerqueen.net` SSRF 무크래시 + 실 `cloudflared` 1.1.1.1 DoH 터널)<br>- 상호 코드 리뷰: **Claude(`claude-opus-5-5`) Diff Round 2 APPROVE**<br>- **L4 실사용 Sign-off (2026-12-09 02:17, 키테 글 기준 6/7 통과)**: B(Canva 썸네일 3/3 — `Canva 터널 GET 200 (1/5, 1050579 bytes)` 실업로드 확인)·C(하단 같은 카테고리 추천 링크 2/2 — `U+FE0F` 이모지·굵게·전문 대조·OG 카드·`saved` 확인)·A(강남맛집 배너·대표사진 배지·순서 확인) 완료, A-1(디너의여왕 선정 초대권 1건) 추후 확인 대기 |
-| **2026-12-08 23:46** | **[글 하단 같은 카테고리 추천 링크 자동 삽입 · 4대 교차 모듈 충돌 사전 차단 · Claude Diff 리뷰 결함 해소]**<br>① 기존 `my_post_links`는 '사용자 요청 시 · 다른 카테고리 1~2개' 규칙이었으나, 실제 발행 글(`224507617522`)처럼 **모든 글 하단에 같은 카테고리(도메인) 내 다른 글 1개**(0건 시 생략, `quote → 하단 banner → 고정 안내 text → link`)를 고정 문구·이모지(2·3줄 `**굵게**`)로 자동 삽입해야 함.<br>② 구현 전 정적 분석에서 **4가지 교차 모듈 충돌** 포착: `formatting.lint()` 한 줄 3+ 이모지·`U+FE0F` 오탐, `archive.overlap_warnings()` 연속 글 마무리 겹침 오탐, `draft_review.edit_report()` Gemini 모드 `unexplained` 저장 거부.<br>③ **Claude Diff Round 1 리뷰**에서 `my_post_links(topic=None)` 호출 시 다른 카테고리 최신 글이 `recommended_post`로 내려가는 누락 경로와 `'음식'`/`'국내여행'` 별칭 불일치 포착. | ① `core/writing/formatting.py`: `OWN_LINK_TOPIC_LABELS`·`own_link_intro_text(topic)`·정확한 4줄 한정 `is_own_link_intro_line()` 단일 원본 신설, `lint()`에서 고정 4줄만 예외 처리 + 링크 1개 고정·`quote→banner→text→link` 순서 경고 추가.<br>② `core/editor/archive.py` `_sentences()` 및 `core/writing/draft_review.py` `_lines()`에서 `is_own_link_intro_line()` 제외로 연속 글 겹침·Gemini 수정 거부 원천 차단.<br>③ `core/analysis/blog_reader.py`: `_TOPIC_ALIASES` + 0건 시 대체 없는 `filter_same_topic()` 추가. `tools/blog/my_post_links.py`: `_to_post()` 통합, `topic=None` 시 `recommended_post=None` 고정, `topic` 지정 시 같은 카테고리 최대 5후보·최신 1건·`intro_text` 반환.<br>④ `write_post.py`·`writing_rules.py`·`server.py`·`prompts/write.py`·`style/default.md`·`README.md`·`tools/blog/README.md` 7곳 계약 동기화 및 `latest_report.md`에 3개 기능(협찬 배너·Canva 썸네일·하단 추천 링크) 통합 L4 체크리스트 보존. | **PASS 15 / FAIL 0 / SKIP 1 (`--live` 미지정, 직전 커밋 7/7 검증 유지) + Claude Plan/Diff 리뷰 완료**<br>- `ruff`: PASS<br>- L1 단위: **5/5 PASS** (`formatting_test` 87/87, `archive_test` 20 포함)<br>- L2 통합: **7/7 PASS** (`place_blog_test` 49 — `topic` 필터·별칭·0건/미지정 `None` 포함)<br>- L3 `mcp_contract_test`: **18/18 PASS** (계약 11 하단 링크 6개 지점 동기화 포함)<br>- L3 `fixture_replay_test`: **3/3 PASS**<br>- 상호 코드 리뷰: **Claude(`claude-opus-5-5`) Plan R1 APPROVE + Diff R1 REVISE 반영 → Diff R2 최종 검증**<br>- L4 사람 확인: 3개 기능 통합 체크리스트 대기 (`latest_report.md` 참조) |
-| **2026-12-08 23:17** | **[Canva MCP + `cloudflared` 대표 썸네일 워크플로 구현 · 실환경 터널 타이밍 결함 사전 포착 · Claude 상호 리뷰 완료]**<br>① 사용자가 대표 이미지를 지정할 때 임의 생성 없이 2단계 확인 후 Canva MCP(사용자 로그인 계정)에서 편집 가능한 썸네일을 제작·가져오는 기능 신규 도입.<br>② 1차 L3 `--live` 스모크에서 `cloudflared`가 URL을 출력한 직후(4초)에 조기 조회하면 `NXDOMAIN`이 캐시되는 실환경 타이밍 결함을 사전 포착.<br>③ 코드 리뷰·마케팅 토의 프롬프트에 "억지 지적 금지 · 로컬/프로젝트 환경 한정 평가" 원칙 추가 및 아키텍처·요청 흐름도 2개 그림·`README.md`·`check_setup`·`CLAUDE.md` 동기화. | ① `core/writing/thumbnail.py` + `tools/blog/{plan_thumbnail,import_canva_thumbnail}.py` 추가(총 34개 도구): 주제별 7종 프리셋, `user_confirmed=False` 확인 게이트, GPS 제거 일회용 `cloudflared` 터널(90초·2GET·192비트 토큰·미설치 시 수동 드래그 폴백), Canva 공식 도메인·SSRF·리다이렉트·Pillow 검증 저장.<br>② `OneShotCloudflaredTunnel`이 `Registered tunnel connection` + DNS 전파 대기(4.5초) + 비쿼터 `HEAD 200` 자가 확인 후에만 URL을 반환하도록 수정.<br>③ `check_setup`·`server.py`·`prompts/write.py`·`style/default.md`·`CLAUDE.md`·`README.md`·전 폴더 `README.md`·2개 다이어그램 갱신, `thumbnail_test`(L1)·`thumbnail_flow_test`(L2)·`mcp_contract_test`(L3)·`live_readonly_smoke --live`(L3 `cloudflared` 실터널) 추가.<br>④ Claude(`claude-opus-5-5`) 상호 리뷰 Round 1 즉시 `APPROVE` (`blocking 0 · simplifications 0 · nits 1`: `*.canva.cn` 오류 메시지·docstring 일치 반영). | **PASS 16 / FAIL 0 / SKIP 0 + Claude Round 1 APPROVE**<br>- `ruff`: PASS<br>- L1 단위: **5/5 PASS** (`thumbnail_test` 14/14 포함)<br>- L2 통합: **7/7 PASS** (`thumbnail_flow_test` 9/9 포함)<br>- L3 `mcp_contract_test`: **17/17 PASS** (34개 도구·Canva 계약·보안 불변식·전 폴더 README)<br>- L3 `fixture_replay_test`: **3/3 PASS**<br>- L3 `live_readonly_smoke --live`: **FAIL(NXDOMAIN) → 7/7 PASS** (체험단 6곳 + 실 `cloudflared` HTTPS 터널 수신·404·프로세스 종료)<br>- 상호 코드 리뷰: **Claude(`claude-opus-5-5`) Round 1 APPROVE**<br>- L4 사람 확인: Claude Desktop 실사용 확인 대기 (`latest_report.md` 참조) |
-| **2026-12-07 23:34** | **[협찬 배너 탭 미추출 · MCP 계약 오해 수정]**<br>직전 Failure-First 검증(23:25)에서 L3 테스트로 재현된 2건의 실환경 결함 해소 필요:<br>① 비활성 `'캠페인가이드'` 탭(`display:none`) 내부 스폰서배너(`_sp/wgs.php?ctf=...`, 링크 없음) 미추출.<br>② `write_post`·`fetch_sponsor_banner`·`server.py`·`prompts/write.py`에 `banner_ref`의 클립보드 붙여넣기(원본 추적 URL 유지) 설명이 부족해 LLM이 로컬 업로드로 오해. | ① `core/analysis/sponsor_banner.py`: 보이는 배너 추출(Pass 1) 실패 시에만 모달·위젯을 제외한 **비활성 탭 패널 폴백 추출**(`tabFallback`)을 추가(외부 버튼 클릭 없음, SSRF·Pillow 검증 유지).<br>② `write_post.py`·`fetch_sponsor_banner.py`·`server.py`·`prompts/write.py`: `banner_ref`=`clipboard_paste`(원본 외부 추적 `img src` 유지) vs `path`=로컬 업로드 백업을 명확히 구분하고 타 브라우저 우회 금지를 계약으로 고정. | **PASS 14 / FAIL 0 / SKIP 0**<br>- `ruff`: PASS<br>- L1 단위: **4/4 PASS**<br>- L2 통합: **6/6 PASS** (`sponsor_banner` 39/39 포함)<br>- L3 `mcp_contract_test`: **FAIL → 13/13 PASS**<br>- L3 `fixture_replay_test`: **FAIL → 3/3 PASS**<br>- L3 `live_readonly_smoke --live`: **6/6 PASS** (6개 체험단 도달·가드 오탐 0건)<br>- L4 사람 확인: Claude Desktop 실사용 확인 대기 (`latest_report.md` 참조) |
-| **2026-12-07 23:25** | **[실사용 vs 테스트 괴리 — 협찬 배너 실패]**<br>기존 단위(L1)·가짜 Mock(L2) 테스트 10종은 모두 통과했으나, 실제 Claude Desktop 환경에서 강남맛집 배너 삽입이 실패함.<br>① **가짜 DOM과 실제 DOM 괴리**: 기존 mock HTML은 첫 화면에 바로 보이는 배너만 검증했으나, 실제 강남맛집 페이지는 비활성 `'캠페인가이드'` 탭(`display:none`) 안에 링크 없는 추적 이미지(`_sp/wgs.php?ctf=...`)가 들어 있어 `banner_not_found` 발생.<br>② **MCP 계약(도구 설명) 괴리**: 서버 코드는 `banner_ref`로 클립보드 붙여넣기(`clipboard_paste`, 외부 추적 URL 유지)를 지원하지만, `write_post`의 `banner_ref` 설명이 불명확해 Claude Desktop이 "로컬 파일 업로드만 지원(추적 URL 소실)"으로 오판하고 타 브라우저로 우회 시도.<br>③ **검증 근거 부재**: 단위·Mock 통과 외에 실환경 한계와 사람 확인(L4) 기록 체계가 없었음. | **1단계(Failure-First 구조 개편)**:<br>`tests/`를 V-모델 4계층(`unit/`·`integration/`·`system/`·`acceptance/`·`fixtures/`·`reports/`)으로 개편하고, `TESTING_POLICY.md`·`run_integrity.py` 신설.<br>실제 강남맛집 탭 구조를 익명화한 `tests/fixtures/gangnam_tab_banner.html`과 L3 계약/픽스처 테스트(`mcp_contract_test`, `fixture_replay_test`)를 먼저 작성해 **수정 전 코드에서 실패를 정확히 재현**함. | **Failure-First 재현 완료**<br>- L1 단위: **4/4 PASS**<br>- L2 통합: **6/6 PASS**<br>- L3 `mcp_contract_test`: **FAIL** (배너 계약 설명 누락 적발)<br>- L3 `fixture_replay_test`: **FAIL** (`status=banner_not_found` 재현 성공)<br>→ 기존 테스트가 못 잡던 실환경 장애 2건을 L3에서 정확히 포착 |
+## 2026-12-09 14:03 — 썸네일 시각 비교 시트·최종 검토 강제·`썸네일/` 저장 통일 · 이력 가독성 개편
+
+### 무엇이 문제였나요?
+1. **디자인을 말로만 설명해 선택이 어려움**: 썸네일을 만들기 전 "화이트 라벨 테이프", "소프트 베일 프레임"처럼 글로만 설명해서 내 사진 위에 어떤 느낌으로 나올지 상상하기 어려웠습니다.
+2. **캔바 제작 후 최종 검토 없이 바로 반영되는 일관성 부족**: 키테 글에서는 캔바 편집 링크를 먼저 보여 주고 사용자가 수정한 뒤 `"캔바 완료"`로 확인받았지만, 아실리아 글에서는 최종 검토를 묻지 않고 곧바로 글에 넣어 버렸습니다.
+3. **구글드라이브 썸네일 저장 여부 불일치**: 아실리아 글에서는 완성된 썸네일이 구글드라이브에 저장됐는데, 키테 글에서는 내부 캐시 폴더에만 남고 구글드라이브에는 저장되지 않았습니다.
+4. **이력 문서 가독성 및 문서 기준 정리 필요**: `history.md`가 넓은 4열 표로 되어 있어 GitHub에서 가로 스크롤과 줄바꿈 깨짐이 심했고, 코드 용어 위주라 한눈에 파악하기 어려웠습니다. 또한 문서마다 글 집필 주체(`Gemini 4 Neon`) 표기와 상호 코드 리뷰 시 상대 의견을 무조건 따르지 않는 원칙을 명확히 고정할 필요가 있었습니다.
+
+### 어떻게 고쳤나요?
+- **1단계(시각 예시 비교)**: 썸네일을 만들기 전 외부로 사진을 보내지 않고, 내 실제 대표사진에 추천 3종 레이아웃과 제안 문구를 입힌 비교 이미지를 로컬에서 만들어 **macOS 미리보기(Preview) 창으로 자동 표시**합니다. *(원하면 7종 전체 비교도 가능)*
+- **2단계(최종 검토 강제)**: 캔바에서 썸네일을 만든 뒤에는 반드시 작업을 멈추고 편집 링크를 보여 주도록 **코드 레벨 차단 장치**를 넣었습니다. 사용자가 직접 확인·수정하고 `"캔바 완료"`라고 답하기 전에는 썸네일을 내려받거나 글에 넣을 수 없습니다.
+- **3단계(구글드라이브 `썸네일/` 폴더 저장 통일)**: 완성된 썸네일은 매번 **해당 글의 구글드라이브 사진 폴더 안 `썸네일/` 하위 폴더**에 자동 저장되도록 통일했습니다. 나중에 같은 폴더를 다시 스캔해도 `썸네일/` 안의 파일은 일반 본문 사진으로 중복 수집되지 않게 막았습니다.
+- **문서·규약 정리**: 모든 주요 문서의 글 집필 주체를 **`Gemini 4 Neon` 고정**으로 통일하고(토의는 Claude와 함께, 최종 글 집필은 항상 Gemini 4 Neon), 상호 코드 리뷰 규약에 "상대 피드백을 무조건 따르지 않고 타당성을 직접 재검토한 뒤 꼭 필요한 것만 수정한다"는 원칙을 추가했습니다. `history.md`도 가로 스크롤 없는 세로 카드 형식으로 전면 개편했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: **PASS 15 · FAIL 0 · SKIP 1** (`--live` 미지정 — 썸네일 단위 17/17 · 썸네일 흐름 통합 13/13 · 계약 테스트 19/19 · 문법 검사 통과)
+- **상호 코드 리뷰**: Claude(`claude-opus-5-5`) Plan 2라운드 승인 · Diff 1라운드 즉시 승인 (`blocking 0`)
+- **사람 최종 확인(L4)**: 실제 Claude Desktop에서 미리보기 창 오픈 → 캔바 최종 검토 대기 → `썸네일/` 폴더 저장 흐름 확인 대기 (`latest_report.md` 참조)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- `core/writing/thumbnail.py`, `tools/blog/plan_thumbnail.py`, `tools/blog/import_canva_thumbnail.py`: 추천 3종·전체 7종 Pillow 비교 시트 렌더링, `HEADLESS=false` macOS `open -a Preview`, `last_plan.json` 폴더 기억, `user_approved_final=False` 기본 차단 게이트, `<글 폴더>/썸네일/` 자동 저장 통일
+- `common/media.py`, `tools/blog/scan_media.py`: 재귀 스캔 시 NFC 기준 `썸네일/` 하위 폴더 제외
+- `agents/peer_review/code_peer_review.md`, `agents/peer_review/scripts/peer_review.py`: 4-2절 Driver 독립 재검토 원칙 추가
+- `CLAUDE.md`, `README.md`, `agents/writing_discussion/write_method_discussion.md`, `style/default.md`, `server.py`, `prompts/write.py`, 폴더 `README.md`: `Gemini 4 Neon` 집필 주체 고정 및 3단계 썸네일 계약 동기화
+- `tests/unit/thumbnail_test.py`(17/17), `tests/integration/thumbnail_flow_test.py`(13/13), `tests/system/mcp_contract_test.py`(19/19)
+
+</details>
+
+---
+
+## 2026-12-09 13:17 — 미사용 초대권 안전 안내 및 디너의여왕 순수 이미지 주소 배너 추출
+
+### 무엇이 문제였나요?
+1. **사용처리 전 초대권 화면에는 배너가 아직 없음**: 디너의여왕 방문 초대권 화면을 직접 확인해 보니, 매장에서 `초대권 사용처리` 버튼을 누르기 전(`체험 필요` 상태)에는 페이지에 스폰서 배너가 아예 표시되지 않았습니다. 그렇다고 AI가 대신 버튼을 누르면 방문 전 체험권이 날아가는 사고가 납니다.
+2. **사용처리 후 배너 코드 형식 불일치**: 사용처리를 누른 뒤 나타나는 `스폰서배너 코드 복사` 버튼은 HTML 태그(`<img ...>`)가 아니라 **이미지 주소 한 줄**(`..._footer.jpg`)을 숨겨 두고 있었는데, 기존 추출기가 HTML 태그만 찾도록 되어 있어 배너를 놓쳤습니다. 바로 위에 있는 작은 경고 그림을 배너로 착각할 위험도 있었습니다.
+
+### 어떻게 고쳤나요?
+- **특정 사이트에 묶이지 않는 범용 규칙**으로 미사용 초대권/체험권 감지 기능을 추가했습니다. 배너가 없고 화면에 `초대권 사용처리`·`체험권 사용` 같은 버튼이 보이면, AI가 절대 자동 클릭하지 않고 **이미 로그인된 크롬 창에 초대권 화면을 띄워** "매장 방문을 마치셨나요? 직접 사용처리를 누른 뒤 완료라고 알려 주세요"라고 묻게 했습니다.
+- 복사 버튼이 가리키는 값이 HTML 태그뿐 아니라 **순수 이미지 주소 한 줄**이어도 배너로 정상 추출하고, 주변의 작은 경고 그림이나 키워드 복사 버튼은 오탐하지 않도록 우선순위와 크기·SVG 필터를 보강했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: 실환경 초대권 사용 전·후 화면을 본뜬 실패 재현 테스트 **5/7 실패 → 7/7 통과**, 전체 **15/15 통과**
+- **상호 코드 리뷰**: Claude(`claude-opus-5-5`) 설계 2라운드 승인 · 구현 2라운드 승인
+- **사람 최종 확인(L4)**: 실제 디너의여왕 초대권에서 사용처리 전 안내 및 사용 후 배너 추출·최상단 붙여넣기 확인 대기 (`latest_report.md` A-3)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- `core/analysis/sponsor_banner.py`, `tools/blog/fetch_sponsor_banner.py`: 범용 `unusedVoucherButtonRe`(전체 텍스트 앵커로 `'초대권 사용완료'`·`'이용권 사용내역'` 비오탐), `plainImageUrlRe`(확장자 기반 단일 패턴 + 프로토콜 상대 URL 지원), `status="voucher_unused"` 시 로그인된 Chrome 창 자동 오픈
+- `tests/fixtures/dinnerqueen_voucher_unused.html`, `dinnerqueen_post_use_banner.html`: 익명화 Failure-First 픽스처 2종
+- `tests/system/fixture_replay_test.py`(7/7), `tests/integration/sponsor_banner_test.py`(43/43), `tests/system/mcp_contract_test.py`(19/19)
+
+</details>
+
+---
+
+## 2026-12-09 01:29 — 디너의여왕 배너 크래시 및 캔바 사진 업로드 429·DNS 실패 해결
+
+### 무엇이 문제였나요?
+1. **실제 체험단 사이트에서 배너 수집이 3회 연속 오류로 중단**: 광고·추적 요청이 수십 개씩 뜨는 실제 체험단 페이지(디너의여왕 등)에서 보안 검사가 끝나기 전에 브라우저를 닫으며 내부 충돌이 대량 발생해 배너 수집 자체가 실패했습니다. 또한 여러 체험단 사이트가 쓰는 클립보드 복사 속성(`data-clipboard-*`)과 숨겨진 코드 영역을 읽지 못했습니다.
+2. **캔바에 내 로컬 사진을 올리는 임시 연결이 실패**: 임시 인터넷 연결(`cloudflared`)을 연 직후 너무 빨리 접속을 확인해 맥에 "없는 주소" 기록이 남아버렸고, 바로 다시 시도할 때 기존 정상 연결을 닫고 새 연결을 열려다 속도 제한(`429` 오류)에 걸려 실패했습니다.
+
+### 어떻게 고쳤나요?
+- **배너 수집 안정화**: 페이지 주소 검사 결과를 호스트별로 기억해 불필요한 반복 조회를 줄이고, 페이지를 닫을 때 남은 요청을 안전하게 정리해 크래시를 원천 차단했습니다. 또한 범용 클립보드 복사 속성과 숨겨진 코드 박스 추출을 추가하고, `1×1` 크기의 추적용 투명 픽셀은 배너로 착각하지 않게 막았습니다.
+- **캔바 사진 임시 연결 안정화**: 맥 로컬 주소 조회 전에 글로벌 DNS(`1.1.1.1`)로 연결 준비를 먼저 확인해 주소 캐시 오류를 없앴고, 같은 사진으로 다시 호출하면 이미 열려 있는 연결을 그대로 재사용(유효시간 120초·최대 5회 다운로드)해 속도 제한 오류를 막았습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: 실환경 읽기 스모크 포함 **16/16 전체 통과** (실패 재현 3/5 → 5/5 통과, 실환경 스모크 8/8 통과)
+- **상호 코드 리뷰**: Claude(`claude-opus-5-5`) 구현 2라운드 승인
+- **사람 최종 확인(L4)**: 실제 키테 협찬 글로 **6/7 항목 통과** 확인 (실제 내 1MB 사진 캔바 자동 업로드 성공 · 하단 추천 글 링크·이모지·굵게·임시저장 `saved` 확인 완료)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- `core/analysis/sponsor_banner.py`: 호스트별 DNS 캐시, `_safe_continue`/`_safe_abort`, `page.unroute_all(behavior="ignoreErrors")`, Tier 2 클립보드 속성·숨김 `<textarea>`/`<input type="hidden">` 추출, Tier 3 실제 표시 크기 검사
+- `core/writing/thumbnail.py`: Cloudflare `1.1.1.1` DoH 사전 확인, 활성 터널 재사용(`refresh_ttl`), 429 4초 백오프 1회 재시도, `TUNNEL_TTL_SEC=120`·`TUNNEL_MAX_GETS=5`
+- `tests/fixtures/dinnerqueen_clip_banner.html`, `fixture_replay_test`(5/5), `thumbnail_flow_test`(10/10), `live_readonly_smoke --live`(8/8)
+
+</details>
+
+---
+
+## 2026-12-08 23:46 — 글 하단 같은 카테고리 추천 글 링크 자동 삽입
+
+### 무엇이 문제였나요?
+- 독자가 글을 다 읽은 뒤 내 블로그의 다른 글까지 이어서 클릭하도록, **모든 글 맨 아래에 같은 주제(맛집·카페·여행 등)의 내 다른 글 1개**를 고정 안내 문구와 함께 자동으로 넣고 싶었습니다.
+- 그런데 고정 안내 문구에 이모지와 굵은 글씨가 들어가고 매 글마다 반복되다 보니, 기존 글 검사기들이 이를 "이모지 과다", "이전 글과 문장 겹침", "허용되지 않은 임의 수정"으로 오해해 저장을 막는 충돌이 예상됐습니다.
+
+### 어떻게 고쳤나요?
+- 같은 카테고리의 내 발행글 1개만 골라 추천하고(해당 주제 글이 아직 0건이면 생략, 다른 주제로 대체 금지), 글 끝에 **`마무리 상자 → (하단 배너가 있으면 배너) → 고정 안내 4줄 → 추천 글 링크 1개`** 순서로 자동 배치하게 했습니다.
+- 정확히 그 고정 안내 4줄에 한해서만 이모지 경고·이전 글 겹침 검사·원고 수정 범위 검사에서 예외 처리해 다른 본문 검사 기준은 전혀 느슨해지지 않게 지켰습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: 전체 **15/15 통과** (문장·형식 단위 87/87 · 겹침 검사 20/20 · 블로그 링크 통합 49/49 · 계약 18/18)
+- **상호 코드 리뷰**: Claude(`claude-opus-5-5`) 설계 1라운드 승인 · 구현 2라운드 승인
+- **사람 최종 확인(L4)**: 실제 네이버 블로그 임시저장 글에서 이모지·굵게·링크 카드 정상 표시 확인 완료 (`2026-12-09 02:17`)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- `core/writing/formatting.py`, `core/editor/archive.py`, `core/writing/draft_review.py`: `own_link_intro_text`·`is_own_link_intro_line` 단일 원본 및 고정 4줄 한정 예외
+- `core/analysis/blog_reader.py`, `tools/blog/my_post_links.py`: 같은 주제 필터·별칭(`음식`/`국내여행`)·`topic=None` 시 `recommended_post=None` 고정
+- `write_post.py`, `writing_rules.py`, `server.py`, `prompts/write.py`, `style/default.md`, `README.md` 7곳 계약 동기화
+
+</details>
+
+---
+
+## 2026-12-08 23:17 — Canva 연동 대표 썸네일 제작 기능 신규 도입
+
+### 무엇이 문제였나요?
+- 대표 이미지를 지정했을 때 사용자가 직접 수정할 수 있는 고화질 블로그 썸네일을 **Canva 계정에서 바로 제작해 블로그 대표사진에 반영**하는 기능이 필요했습니다.
+- 실환경 테스트 중 임시 업로드 연결(`cloudflared`)이 주소를 띄운 직후 너무 빨리 접속하면 일시적으로 주소를 못 찾는 타이밍 문제도 사전에 발견했습니다.
+
+### 어떻게 고쳤나요?
+- 주제별 7종 썸네일 스타일 프리셋과 2단계 확인 흐름(임의 제작 금지)을 도입하고, 위치정보(GPS)를 지운 대표사진을 일회용 암호화 주소로 Canva에 전달한 뒤 Canva 공식 주소에서 내려받은 완성본만 보안 검사 후 저장하도록 구현했습니다.
+- 연결 준비 완료 신호를 확인하고 잠시 대기한 뒤 주소를 넘겨주도록 타이밍을 보강해 실환경 테스트를 통과시켰습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: 실환경 읽기 스모크 포함 **16/16 전체 통과** (썸네일 단위 14/14 · 통합 9/9 · 실환경 터널 스모크 7/7)
+- **상호 코드 리뷰**: Claude(`claude-opus-5-5`) 1라운드 즉시 승인
+- **사람 최종 확인(L4)**: 실제 Canva 계정에서 내 사진 기반 썸네일 제작·수정·블로그 대표사진 반영 확인 완료 (`2026-12-09 02:17`)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- `core/writing/thumbnail.py`, `tools/blog/plan_thumbnail.py`, `tools/blog/import_canva_thumbnail.py` 신규 추가(총 34개 도구)
+- Canva 공식 도메인(`*.canva.com`, `*.canva-static.com`, `*.canva.cn`) 화이트리스트·SSRF 차단·Pillow 검증·GPS 제거
+- `README.md`·`CLAUDE.md`·아키텍처/흐름도 그림 2종·`check_setup` 동기화
+
+</details>
+
+---
+
+## 2026-12-07 23:34 — 강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강
+
+### 무엇이 문제였나요?
+- 실제 강남맛집 캠페인 페이지는 처음 열었을 때 숨겨져 있는 `'캠페인가이드'` 탭 안에 협찬 배너가 들어 있어, 기존 추출기가 배너를 찾지 못했습니다.
+- 또한 서버 코드에는 외부 추적 주소를 그대로 유지해 붙여넣는 기능이 있었지만, AI에게 주는 도구 설명이 부족해 AI가 "파일 업로드만 가능하다"고 오해했습니다.
+
+### 어떻게 고쳤나요?
+- 첫 화면에서 배너를 못 찾았을 때만(모달 팝업·사이드바 위젯은 제외하고) **숨겨진 탭 안의 스폰서 배너까지 안전하게 읽어 오도록** 보강했습니다.
+- 도구 설명과 작업 지침에 *"배너 참조를 쓰면 클립보드 붙여넣기로 외부 추적 주소를 그대로 유지한다"*는 내용을 명확히 적고 자동 계약 테스트로 고정했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: 실환경 스모크 포함 **14/14 전체 통과** (실패 재현 테스트 실패 → 3/3 통과, 계약 테스트 실패 → 13/13 통과)
+- **사람 최종 확인(L4)**: 실제 강남맛집 협찬 글 임시저장 시 배너 표시·대표사진 배지 유지 확인 완료 (`2026-12-09 02:17`)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- `core/analysis/sponsor_banner.py`: 비활성 탭 패널 폴백 추출(`tabFallback`, 외부 버튼 클릭 없음)
+- `write_post.py`, `fetch_sponsor_banner.py`, `server.py`, `prompts/write.py`: 클립보드 붙여넣기·외부 추적 URL 유지 계약 고정
+
+</details>
+
+---
+
+## 2026-12-07 23:25 — 실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축
+
+### 무엇이 문제였나요?
+- 기존 단위·가짜 화면(Mock) 테스트 10종이 모두 통과했는데도, 실제 Claude Desktop에서 강남맛집 협찬 배너를 넣으려다 실패하는 괴리가 발생했습니다.
+- 가짜 화면이 실제 사이트의 숨김 탭 구조를 반영하지 못했고, 도구 설명 오해를 잡는 계약 테스트나 사람 확인 기록 체계도 없었습니다.
+
+### 어떻게 고쳤나요?
+- 테스트 구조를 **V-모델 4계층(단위 → 통합 → 시스템 계약·실패 화면 재현 → 사람 최종 확인)**으로 개편하고, 모든 테스트를 한 번에 돌리는 실행기와 검증 리포트(`latest_report.md` · `history.md`)를 신설했습니다.
+- 실제 강남맛집 실패 화면을 익명화한 재현 테스트를 먼저 만들어 **수정 전 코드에서 실패가 정확히 재현되는지(Failure-First)** 확인했습니다.
+
+### 검증 및 테스트 결과
+- **실패 재현 확인 완료**: 단위 4/4 · 통합 6/6 통과 상태에서 시스템 계약 테스트와 실패 화면 재현 테스트가 정확히 실패를 포착(이후 23:34 작업에서 모두 통과로 전환)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- `tests/TESTING_POLICY.md`, `tests/run_integrity.py`, `tests/fixtures/gangnam_tab_banner.html` 신설
+- `tests/system/mcp_contract_test.py`, `tests/system/fixture_replay_test.py`, `tests/system/live_readonly_smoke.py` 신설
+
+</details>

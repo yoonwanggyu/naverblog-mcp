@@ -15,8 +15,8 @@
 - `scan_media.py`: 폴더 내 사진·영상 목록, EXIF 촬영시각순 정렬, 묶음(`photo_groups`)·카메라 컷(`camera_groups`) 메타데이터 추출
 - `view_images.py`: 사진을 긴 변 기본 1024px로 축소해 최대 10장씩 Claude에게 `Image`로 전달
 - `extract_video_frames.py`: 영상에서 대표 프레임을 추출해 `Image`로 전달
-- `plan_thumbnail.py`: 대표 이미지 지정 시 2단계 확인 게이트(`user_confirmed=False` 제안 → 승인 후 `True` 일회용 `cloudflared` 업로드 주소와 Canva MCP 디자인 브리프 반환)
-- `import_canva_thumbnail.py`: 사용자가 Canva에서 확인·수정한 최종본의 `export-design` URL을 공식 도메인·SSRF·Pillow 검증 후 로컬 캐시에 저장하고 미리보기 반환
+- `plan_thumbnail.py`: 대표 이미지 지정 시 1단계(`user_confirmed=False`)에서 실제 대표사진 기반 추천 3종 시각 비교 시트를 생성·macOS 미리보기로 띄워 문구·스타일을 확인받고, 승인 후 2단계(`user_confirmed=True`)에서 일회용 `cloudflared` 업로드 주소와 Canva MCP 디자인 브리프 반환
+- `import_canva_thumbnail.py`: 사용자가 Canva 편집 링크에서 직접 확인·수정 후 `'캔바 완료'`를 알린 뒤에만(`user_approved_final=True` 강제 게이트) `export-design` URL을 공식 도메인·SSRF·Pillow 검증해 로컬 캐시 및 해당 글 Google Drive 폴더 내 `썸네일/` 하위 폴더에 자동 저장 통일
 
 ### 장소 · 리뷰 · 협찬 · 리서치 (6개)
 - `find_place.py`: 네이버 지도에서 장소 검색 및 사진 GPS 좌표 거리 대조(`place_block` 반환)

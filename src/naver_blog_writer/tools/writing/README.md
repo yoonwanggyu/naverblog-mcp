@@ -1,6 +1,6 @@
-# `tools/writing/` — Claude ↔ Gemini 토의 · 집필 파이프라인 MCP 도구 (7개)
+# `tools/writing/` — Claude ↔ Gemini 4 Neon 토의 · 집필 파이프라인 MCP 도구 (7개)
 
-`DRAFT_WRITER=gemini` 모드에서 자료 묶음(`packet_id`)을 확정하고, Claude와 Gemini가 마케팅·구성 토의 → 1차 집필 → 수정 토의 → 2차 집필을 비동기 수행하도록 연결하는 MCP 도구 폴더입니다.
+`DRAFT_WRITER=gemini` 모드에서 자료 묶음(`packet_id`)을 확정하고, Claude와 **Gemini 4 Neon**이 마케팅·구성 토의 → **Gemini 4 Neon 1차 단독 집필** → 수정 토의 → **Gemini 4 Neon 2차 단독 집필**을 비동기 수행하도록 연결하는 MCP 도구 폴더입니다(토의는 공동 진행, 원고 집필 주체는 항상 Gemini 4 Neon 고정).
 
 ## 파일 목록 (파일 1개 = 도구 1개)
 

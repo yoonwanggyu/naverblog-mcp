@@ -23,9 +23,11 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -33,7 +35,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from naver_blog_writer import config
 from naver_blog_writer.common import media
@@ -59,6 +61,13 @@ _DOH_URL = "https://cloudflare-dns.com/dns-query?name={host}&type=A"
 
 # Canva 공식 내보내기 호스트 화이트리스트 (HTTPS 전용)
 ALLOWED_CANVA_BASE_DOMAINS = frozenset({"canva.com", "canva-static.com", "canva.cn"})
+
+THUMBNAIL_SUBFOLDER_NAME = "썸네일"
+_MACOS_KR_FONT = Path("/System/Library/Fonts/AppleSDGothicNeo.ttc")
+_FALLBACK_KR_FONTS = (
+    Path("/Library/Fonts/Arial Unicode.ttf"),
+    Path("/System/Library/Fonts/Supplemental/AppleGothic.ttf"),
+)
 
 # ---------------------------------------------------------------- 주제별 7종 썸네일 스타일 프리셋
 
@@ -227,6 +236,353 @@ def validate_thumbnail_inputs(
     return checked, clean_lines, clean_sub, clean_badge
 
 
+_TOPIC_STYLE_TRIO: dict[str, tuple[str, str, str]] = {
+    "맛집": ("food_label_tape", "food_bold_typo", "magazine_poster"),
+    "음식": ("food_label_tape", "food_bold_typo", "magazine_poster"),
+    "카페": ("cafe_minimal_frame", "wedding_soft_veil", "food_label_tape"),
+    "여행": ("travel_editorial", "food_bold_typo", "cafe_minimal_frame"),
+    "국내여행": ("travel_editorial", "food_bold_typo", "cafe_minimal_frame"),
+    "해외여행": ("travel_editorial", "food_bold_typo", "cafe_minimal_frame"),
+    "데이트": ("date_collage_grid", "travel_editorial", "cafe_minimal_frame"),
+    "쇼핑": ("magazine_poster", "food_label_tape", "cafe_minimal_frame"),
+    "결혼준비": ("wedding_soft_veil", "cafe_minimal_frame", "magazine_poster"),
+    "취업준비": ("wedding_soft_veil", "cafe_minimal_frame", "magazine_poster"),
+    "일상": ("wedding_soft_veil", "cafe_minimal_frame", "magazine_poster"),
+}
+
+
+def recommend_style_candidates(
+    topic: str,
+    style_id: str | None = None,
+    is_collection: bool = False,
+    show_all: bool = False,
+) -> list[ThumbnailStyle]:
+    """주제에 맞는 추천 스타일 3종(또는 전체 7종)을 1순위 추천부터 순서대로 반환합니다."""
+    primary = resolve_style(topic, style_id=style_id, is_collection=is_collection)
+    if show_all:
+        return [primary, *[s for s in THUMBNAIL_STYLES if s.style_id != primary.style_id]]
+    trio_ids: tuple[str, str, str] = ("food_label_tape", "food_bold_typo", "magazine_poster")
+    if is_collection:
+        trio_ids = ("date_collage_grid", "travel_editorial", "magazine_poster")
+    else:
+        norm = (topic or "").strip()
+        if norm in _TOPIC_STYLE_TRIO:
+            trio_ids = _TOPIC_STYLE_TRIO[norm]
+        else:
+            for kw, ids in _TOPIC_STYLE_TRIO.items():
+                if kw in norm:
+                    trio_ids = ids
+                    break
+    picked: list[ThumbnailStyle] = [primary]
+    for sid in trio_ids:
+        st = STYLE_BY_ID[sid]
+        if st.style_id != primary.style_id and len(picked) < 3:
+            picked.append(st)
+    for st in THUMBNAIL_STYLES:
+        if len(picked) >= 3:
+            break
+        if all(x.style_id != st.style_id for x in picked):
+            picked.append(st)
+    return picked
+
+
+def _load_korean_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """macOS 기본 한글 고딕 폰트를 우선 로드하고, 비-macOS 환경에서는 기본 폰트로 안전 폴백합니다."""
+    if _MACOS_KR_FONT.is_file():
+        indices = (6, 5, 4, 0) if bold else (0, 1, 2)
+        for idx in indices:
+            try:
+                return ImageFont.truetype(str(_MACOS_KR_FONT), size=size, index=idx)
+            except Exception:
+                continue
+    for fp in _FALLBACK_KR_FONTS:
+        if fp.is_file():
+            try:
+                return ImageFont.truetype(str(fp), size=size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def _square_crop(im: Image.Image, size: int) -> Image.Image:
+    im = ImageOps.exif_transpose(im)
+    if im.mode != "RGB":
+        im = im.convert("RGB")
+    w, h = im.size
+    side = min(w, h)
+    left = (w - side) // 2
+    top = (h - side) // 2
+    return im.crop((left, top, left + side, top + side)).resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _apply_bottom_scrim(im: Image.Image, start_ratio: float = 0.52, max_alpha: int = 185) -> Image.Image:
+    w, h = im.size
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    y0 = int(h * start_ratio)
+    span = max(1, h - y0)
+    for y in range(y0, h):
+        alpha = int(max_alpha * ((y - y0) / span) ** 1.15)
+        od.line([(0, y), (w, y)], fill=(15, 15, 18, alpha))
+    return Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
+
+
+def _render_style_tile(
+    base_sq: Image.Image,
+    style: ThumbnailStyle,
+    title_lines: list[str],
+    subtitle: str,
+    badge_text: str,
+) -> Image.Image:
+    """실제 대표사진 정방형 타일(520x520) 위에 스타일별 시각 목업을 렌더링합니다."""
+    size = base_sq.size[0]
+    f_title = _load_korean_font(34, bold=True)
+    f_title_sm = _load_korean_font(30, bold=True)
+    f_sub = _load_korean_font(19, bold=False)
+    f_badge = _load_korean_font(17, bold=True)
+    sid = style.style_id
+    lines = title_lines[:2] or ["블로그 썸네일"]
+    sub = subtitle or "직접 다녀온 솔직 후기"
+    badge = badge_text or (style.recommended_topics[0].upper() if style.recommended_topics else "REVIEW")
+
+    if sid == "food_label_tape":
+        tile = _apply_bottom_scrim(base_sq.copy(), start_ratio=0.62, max_alpha=120)
+        d = ImageDraw.Draw(tile)
+        y = size - 195
+        for ln in lines:
+            bbox = d.textbbox((0, 0), ln, font=f_title)
+            tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+            d.rounded_rectangle([26, y, min(size - 26, 26 + tw + 26), y + th + 18], radius=6, fill=(255, 255, 255))
+            d.text((39, y + 7), ln, fill=(24, 24, 28), font=f_title)
+            y += th + 26
+        d.text((30, min(size - 56, y + 6)), sub, fill=(255, 255, 255), font=f_sub)
+        d.line([(30, size - 22), (size - 30, size - 22)], fill=(255, 255, 255), width=2)
+        return tile
+
+    if sid == "food_bold_typo":
+        tile = _apply_bottom_scrim(base_sq.copy(), start_ratio=0.48, max_alpha=205)
+        d = ImageDraw.Draw(tile)
+        y = size - 180
+        if badge:
+            bb = d.textbbox((0, 0), badge, font=f_badge)
+            bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+            d.rounded_rectangle([30, y - bh - 22, 30 + bw + 22, y - 8], radius=12, fill=(235, 95, 55))
+            d.text((41, y - bh - 16), badge, fill=(255, 255, 255), font=f_badge)
+        for ln in lines:
+            d.text((32, y + 2), ln, fill=(0, 0, 0), font=f_title)
+            d.text((30, y), ln, fill=(255, 255, 255), font=f_title)
+            y += 46
+        d.text((30, min(size - 38, y + 6)), sub, fill=(230, 230, 235), font=f_sub)
+        return tile
+
+    if sid == "travel_editorial":
+        tile = _apply_bottom_scrim(base_sq.copy(), start_ratio=0.45, max_alpha=215)
+        d = ImageDraw.Draw(tile)
+        bb = d.textbbox((0, 0), badge, font=f_badge)
+        bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+        d.rounded_rectangle([30, size - 222, 30 + bw + 24, size - 222 + bh + 14], radius=6, fill=(28, 138, 148))
+        d.text((42, size - 216), badge, fill=(255, 255, 255), font=f_badge)
+        y = size - 172
+        for idx, ln in enumerate(lines):
+            color = (255, 255, 255) if idx == 0 else (255, 226, 132)
+            d.text((30, y), ln, fill=color, font=f_title)
+            y += 45
+        d.line([(30, size - 62), (size - 30, size - 62)], fill=(220, 225, 230), width=1)
+        d.text((30, size - 48), sub, fill=(235, 240, 245), font=f_sub)
+        return tile
+
+    if sid == "cafe_minimal_frame":
+        tile = Image.new("RGB", (size, size), (247, 243, 236))
+        inner = base_sq.resize((size - 56, int(size * 0.60)), Image.Resampling.LANCZOS)
+        tile.paste(inner, (28, 28))
+        d = ImageDraw.Draw(tile)
+        bb = d.textbbox((0, 0), badge, font=f_badge)
+        bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+        d.rounded_rectangle([42, 42, 42 + bw + 22, 42 + bh + 12], radius=12, fill=(116, 86, 62))
+        d.text((53, 47), badge, fill=(255, 255, 255), font=f_badge)
+        y = int(size * 0.60) + 46
+        for ln in lines:
+            d.text((32, y), ln, fill=(42, 36, 32), font=f_title_sm)
+            y += 40
+        d.text((32, min(size - 34, y + 6)), sub, fill=(120, 108, 96), font=f_sub)
+        return tile
+
+    if sid == "wedding_soft_veil":
+        veil = Image.new("RGBA", (size, size), (250, 245, 238, 160))
+        tile = Image.alpha_composite(base_sq.convert("RGBA"), veil).convert("RGB")
+        d = ImageDraw.Draw(tile)
+        d.rounded_rectangle([26, 26, size - 26, size - 26], radius=18, outline=(186, 134, 112), width=3)
+        y = size // 2 - 58
+        for ln in lines:
+            bb = d.textbbox((0, 0), ln, font=f_title)
+            tw = bb[2] - bb[0]
+            d.text(((size - tw) // 2, y), ln, fill=(52, 38, 32), font=f_title)
+            y += 46
+        sb = d.textbbox((0, 0), sub, font=f_sub)
+        sw, sh = sb[2] - sb[0], sb[3] - sb[1]
+        px0 = max(40, (size - sw) // 2 - 18)
+        px1 = min(size - 40, (size + sw) // 2 + 18)
+        d.rounded_rectangle([px0, y + 12, px1, y + 12 + sh + 16], radius=16, fill=(255, 255, 255), outline=(210, 178, 160), width=1)
+        d.text(((size - sw) // 2, y + 19), sub, fill=(92, 68, 56), font=f_sub)
+        return tile
+
+    if sid == "date_collage_grid":
+        tile = base_sq.copy().convert("RGBA")
+        box = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(box)
+        bd.rounded_rectangle([38, size // 2 - 74, size - 38, size // 2 + 64], radius=16, fill=(255, 255, 255, 215))
+        bd.rectangle([0, size - 62, size, size], fill=(255, 255, 255, 235))
+        tile = Image.alpha_composite(tile, box).convert("RGB")
+        d = ImageDraw.Draw(tile)
+        y = size // 2 - 54
+        for ln in lines:
+            bb = d.textbbox((0, 0), ln, font=f_title_sm)
+            tw = bb[2] - bb[0]
+            d.text(((size - tw) // 2, y), ln, fill=(32, 32, 38), font=f_title_sm)
+            y += 42
+        pills = [f"#{badge}", f"#{sub[:10]}"] if sub else [f"#{badge}"]
+        px = 28
+        for pill in pills:
+            pb = d.textbbox((0, 0), pill, font=f_badge)
+            pw, ph = pb[2] - pb[0], pb[3] - pb[1]
+            d.rounded_rectangle([px, size - 46, min(size - 20, px + pw + 22), size - 46 + ph + 12], radius=14, fill=(242, 234, 248))
+            d.text((px + 11, size - 41), pill, fill=(94, 58, 128), font=f_badge)
+            px += pw + 32
+        return tile
+
+    # magazine_poster
+    tile = base_sq.copy()
+    d = ImageDraw.Draw(tile)
+    d.rectangle([0, 0, 44, size], fill=(122, 30, 58))
+    d.rectangle([44, size - 156, size, size], fill=(24, 24, 30))
+    d.text((58, 22), badge, fill=(255, 255, 255), font=f_badge)
+    y = size - 140
+    for idx, ln in enumerate(lines):
+        color = (255, 255, 255) if idx == 0 else (245, 206, 122)
+        d.text((62, y), ln, fill=color, font=f_title_sm)
+        y += 42
+    d.text((62, size - 42), sub, fill=(208, 208, 216), font=f_sub)
+    return tile
+
+
+def render_style_preview_sheet_sync(
+    source_path: Path,
+    styles: list[ThumbnailStyle],
+    title_lines: list[str],
+    subtitle: str = "",
+    badge_text: str = "",
+) -> Path:
+    """사용자의 실제 대표사진에 후보 스타일(3종 또는 7종)을 입힌 비교 시트 JPEG를 원자적으로 생성합니다."""
+    tile_size = 520
+    pad = 26
+    card_top = 48
+    header_h = 84
+    cols = 3 if len(styles) <= 3 else 4
+    rows = (len(styles) + cols - 1) // cols
+
+    sheet_w = pad + cols * (tile_size + pad)
+    sheet_h = header_h + rows * (tile_size + card_top + pad) + pad
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (246, 247, 250))
+    draw = ImageDraw.Draw(sheet)
+
+    f_hdr = _load_korean_font(26, bold=True)
+    f_hdr_sub = _load_korean_font(16, bold=False)
+    f_card = _load_korean_font(21, bold=True)
+
+    draw.text((pad, 16), "썸네일 스타일 예시 비교 (내 대표사진 기준 · 번호로 골라 주세요)", fill=(24, 26, 32), font=f_hdr)
+    draw.text(
+        (pad, 52),
+        "배치·분위기를 고르는 미리보기입니다. 선택하시면 Canva에서 실제 고화질로 제작하고 최종 검토를 요청드립니다.",
+        fill=(96, 102, 114),
+        font=f_hdr_sub,
+    )
+
+    with Image.open(source_path) as raw_im:
+        base_sq = _square_crop(raw_im, tile_size)
+
+    for idx, st in enumerate(styles):
+        r, c = divmod(idx, cols)
+        x = pad + c * (tile_size + pad)
+        y = header_h + r * (tile_size + card_top + pad)
+        label = f"{idx + 1}안 (추천) · {st.name}" if idx == 0 else f"{idx + 1}안 · {st.name}"
+        pill_fill = (35, 96, 210) if idx == 0 else (64, 70, 82)
+        draw.rounded_rectangle([x, y, x + tile_size, y + card_top - 8], radius=10, fill=pill_fill)
+        draw.text((x + 16, y + 9), label, fill=(255, 255, 255), font=f_card)
+        tile = _render_style_tile(base_sq, st, title_lines, subtitle, badge_text)
+        sheet.paste(tile, (x, y + card_top))
+        draw.rectangle([x, y + card_top, x + tile_size - 1, y + card_top + tile_size - 1], outline=(210, 214, 222), width=2)
+
+    buf = io.BytesIO()
+    sheet.save(buf, format="JPEG", quality=88)  # EXIF 미전달로 GPS 완전 제거
+    jpg_bytes = buf.getvalue()
+
+    stat = source_path.stat()
+    key_payload = json.dumps(
+        {
+            "src": str(source_path.resolve()),
+            "mtime": stat.st_mtime_ns,
+            "styles": [s.style_id for s in styles],
+            "title_lines": title_lines,
+            "subtitle": subtitle,
+            "badge_text": badge_text,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    ).encode("utf-8")
+    digest = hashlib.sha256(key_payload).hexdigest()[:16]
+    dest = thumbnail_cache_dir() / f"preview_{digest}.jpg"
+    _atomic_write_bytes(dest, jpg_bytes)
+    return dest
+
+
+def open_preview_in_macos_sync(preview_path: Path) -> bool:
+    """실사용(HEADLESS=false) macOS 환경에서 비교 시트를 미리보기(Preview) 앱으로 엽니다."""
+    if config.HEADLESS or sys.platform != "darwin" or not preview_path.is_file():
+        return False
+    try:
+        subprocess.Popen(
+            ["open", "-a", "Preview", str(preview_path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except Exception as e:
+        log.warning("썸네일 미리보기 창 열기 실패(%s): %s", preview_path, e)
+        return False
+
+
+def _last_plan_file() -> Path:
+    return thumbnail_cache_dir() / "last_plan.json"
+
+
+def save_last_plan_sync(source_path: Path) -> None:
+    """최근 썸네일 기획 대상의 글 폴더(Google Drive 폴더)를 원자적으로 기록합니다(재시작 후에도 저장 위치 통일)."""
+    resolved = source_path.resolve()
+    payload = {
+        "source_path": str(resolved),
+        "source_folder": str(resolved.parent),
+        "updated_at": time.time(),
+    }
+    _atomic_write_bytes(_last_plan_file(), json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def load_last_plan_folder_sync() -> Path | None:
+    """직전 plan_thumbnail이 기록한 글 폴더 경로를 반환합니다(없거나 손상 시 None)."""
+    fp = _last_plan_file()
+    if not fp.is_file():
+        return None
+    try:
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        raw = str(data.get("source_folder") or "").strip()
+        if not raw:
+            return None
+        p = Path(raw).expanduser().resolve()
+        return p if p.is_dir() else None
+    except Exception:
+        return None
+
+
 def build_thumbnail_proposal(
     *,
     source_path: Path,
@@ -235,8 +591,22 @@ def build_thumbnail_proposal(
     title_lines: list[str],
     subtitle: str,
     badge_text: str,
+    candidate_styles: list[ThumbnailStyle] | None = None,
+    preview_sheet_path: Path | None = None,
+    preview_opened: bool = False,
 ) -> dict[str, Any]:
-    """user_confirmed=False일 때 사용자에게 되묻기용 썸네일 시안 제안서를 구성합니다."""
+    """user_confirmed=False일 때 사용자에게 시각 예시 시트와 함께 되묻기용 썸네일 시안 제안서를 구성합니다."""
+    shown = candidate_styles or [style]
+    numbered_candidates = [
+        {
+            "option_no": idx + 1,
+            "is_recommended": idx == 0,
+            "style_id": s.style_id,
+            "name": s.name,
+            "summary": s.summary,
+        }
+        for idx, s in enumerate(shown)
+    ]
     alternatives = [
         {"style_id": s.style_id, "name": s.name, "summary": s.summary}
         for s in THUMBNAIL_STYLES
@@ -245,6 +615,16 @@ def build_thumbnail_proposal(
     title_preview = " / ".join(title_lines)
     badge_part = f" · 뱃지 '{badge_text}'" if badge_text else ""
     sub_part = f" · 서브 '{subtitle}'" if subtitle else ""
+    option_summary = ", ".join(f"{c['option_no']}안 {c['name']}" for c in numbered_candidates)
+    preview_note = (
+        f"실제 대표사진에 적용한 {len(numbered_candidates)}종 예시 비교 시트를 macOS 미리보기(Preview) 창으로 띄워 두었습니다({option_summary}). "
+        if preview_opened
+        else (
+            f"실제 대표사진에 적용한 {len(numbered_candidates)}종 예시 비교 시트를 생성했습니다({preview_sheet_path}). "
+            if preview_sheet_path
+            else ""
+        )
+    )
     return {
         "status": "needs_confirmation",
         "action_required": "STOP_AND_ASK_USER_CONFIRMATION",
@@ -255,6 +635,9 @@ def build_thumbnail_proposal(
             "name": style.name,
             "summary": style.summary,
         },
+        "candidate_styles": numbered_candidates,
+        "preview_sheet_path": str(preview_sheet_path) if preview_sheet_path else None,
+        "preview_opened": preview_opened,
         "proposed_copy": {
             "title_lines": title_lines,
             "subtitle": subtitle,
@@ -263,9 +646,11 @@ def build_thumbnail_proposal(
         "alternative_styles": alternatives,
         "message": (
             f"대표 이미지({source_path.name})로 썸네일을 만들기 전 사용자 확인이 필요합니다. "
-            f"임의로 제작하지 말고 아래 제안안을 사용자에게 보여 주고 문구나 디자인 수정 여부를 되물으세요: "
-            f"추천 스타일 [{style.name}({style.style_id})], 메인 '{title_preview}'{sub_part}{badge_part}. "
-            "사용자가 승인(또는 문구·스타일 수정 지시)하면 plan_thumbnail(..., user_confirmed=True)로 진행합니다."
+            + preview_note
+            + f"임의로 제작하지 말고 아래 제안안과 번호별 예시({option_summary})를 보여 준 뒤 문구와 몇 번 스타일로 진행할지 되물으세요: "
+            + f"1안 추천 [{style.name}({style.style_id})], 메인 '{title_preview}'{sub_part}{badge_part}. "
+            + "(다른 스타일도 보고 싶다면 show_all_styles=True로 7종 전체 비교 시트를 열 수 있습니다.) "
+            + "사용자가 번호·문구를 확정하면 plan_thumbnail(..., user_confirmed=True)로 진행합니다."
         ),
     }
 
@@ -834,15 +1219,33 @@ def download_canva_thumbnail_sync(export_url: str, save_to_folder: str | None = 
     _atomic_write_bytes(dest, clean_jpg)
 
     saved_copy: str | None = None
+    target_folder: Path | None = None
     if save_to_folder and save_to_folder.strip():
         folder = media.check_allowed(save_to_folder)
         if not folder.is_dir():
             raise ValueError(f"save_to_folder는 허용된 폴더 경로여야 합니다: {folder}")
-        copy_dest = folder / f"canva_thumbnail_{digest[:8]}.jpg"
+        target_folder = folder
+    else:
+        planned = load_last_plan_folder_sync()
+        if planned is not None:
+            try:
+                checked_planned = media.check_allowed(planned)
+                if checked_planned.is_dir():
+                    target_folder = checked_planned
+            except Exception as e:
+                log.warning("직전 plan_thumbnail 글 폴더(%s) 접근 불가 — 캐시만 저장: %s", planned, e)
+
+    if target_folder is not None:
+        if unicodedata.normalize("NFC", target_folder.name) == THUMBNAIL_SUBFOLDER_NAME:
+            thumb_dir = target_folder
+        else:
+            thumb_dir = target_folder / THUMBNAIL_SUBFOLDER_NAME
+            thumb_dir.mkdir(parents=True, exist_ok=True)
+        copy_dest = thumb_dir / f"canva_thumbnail_{digest[:8]}.jpg"
         _atomic_write_bytes(copy_dest, clean_jpg)
         saved_copy = str(copy_dest)
 
-    log.info("Canva 썸네일 저장 완료: %s (%dx%d)", dest, width, height)
+    log.info("Canva 썸네일 저장 완료: cache=%s, drive_copy=%s (%dx%d)", dest, saved_copy, width, height)
     return {
         "thumbnail_path": str(dest),
         "saved_copy_path": saved_copy,

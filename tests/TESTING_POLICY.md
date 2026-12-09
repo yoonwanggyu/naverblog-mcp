@@ -70,8 +70,8 @@ BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report
 테스트 통과 후 반드시 [`tests/reports/`](./reports/README.md) 아래 2개 파일을 갱신합니다.
 1. **[`tests/reports/latest_report.md`](./reports/latest_report.md)** (최신 1건 상세 대시보드):
    - 초보자도 1분 안에 이해할 수 있는 쉬운 말로 **① 이번 변경 요약, ② 자동 테스트 결과표(L1~L3), ③ 핵심 불변식 점검표, ④ Mock이라서 아직 확인 못 한 한계(솔직한 경계), ⑤ 사람이 Claude Desktop에서 직접 확인할 L4 체크리스트**를 적습니다.
-2. **[`tests/reports/history.md`](./reports/history.md)** (핵심 이력 누적 표):
-   - 맨 위(최신순)에 **날짜·시간(KST) + 문제점(구체적 핵심) + 해결 방법 + 테스트 진행 결과**를 간결하고 체계적으로 1행 추가합니다.
+2. **[`tests/reports/history.md`](./reports/history.md)** (핵심 이력 누적 타임라인):
+   - 상단 짧은 3열 요약 목차(일시 한 줄 고정·작업 한 줄·상태)와 본문 최신순 세로 카드(`## YYYY-MM-DD HH:MM — 쉬운 제목`)로 **무엇이 문제였는지 · 어떻게 고쳤는지 · 테스트 결과**를 초보자도 이해하기 쉬운 말로 적고, 코드 파일명·세부 수치는 `<details>` 접기 영역에 분리합니다.
 
 ### Step 5. 상호 코드 리뷰 (또는 Fallback 자체 점검)
 - `agents/peer_review/code_peer_review.md`에 따라 반대편 에이전트의 Plan/Diff 리뷰를 거칩니다.

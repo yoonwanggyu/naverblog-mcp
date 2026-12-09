@@ -149,6 +149,7 @@ async def run() -> int:
         config.DRAFT_WRITER = "claude"
         config.READ_OTHER_BLOGS = False
         config.READ_YOUTUBE = False
+        config.HEADLESS = True
         config.ensure_dirs()
         blog_reader.save_cache({"blog_id": "testblog", "synced_ts": time.time(), "posts": []})
 
@@ -170,11 +171,37 @@ async def run() -> int:
                 user_confirmed=False,
             )
         check(
-            "1단계 plan_thumbnail(user_confirmed=False): 확인 요청 반환 및 터널 미기동",
+            "1단계 plan_thumbnail(user_confirmed=False): 3종 비교 시트 생성·HEADLESS 미오픈·터널 미기동",
             step1["status"] == "needs_confirmation"
             and step1["action_required"] == "STOP_AND_ASK_USER_CONFIRMATION"
             and not tunnel_called
-            and step1["recommended_style"]["style_id"] == "food_label_tape",
+            and step1["recommended_style"]["style_id"] == "food_label_tape"
+            and len(step1["candidate_styles"]) == 3
+            and bool(step1["preview_sheet_path"])
+            and Path(step1["preview_sheet_path"]).is_file()
+            and step1["preview_opened"] is False,
+        )
+
+        # 1-1. HEADLESS=False일 때 macOS Preview(open -a Preview) 호출 및 show_all_styles=True(7종) 확인
+        opened_cmds: list[list[str]] = []
+        with patch.object(config, "HEADLESS", False), \
+                patch.object(thumbnail.sys, "platform", "darwin"), \
+                patch.object(thumbnail.subprocess, "Popen", side_effect=lambda cmd, **kw: opened_cmds.append(list(cmd))):
+            step1_all = await plan_thumbnail(
+                source_path=str(cover_src),
+                title_lines=["성수동 파스타 맛집"],
+                topic="맛집",
+                user_confirmed=False,
+                show_all_styles=True,
+            )
+        check(
+            "1단계 실사용(HEADLESS=False) macOS 미리보기(Preview) 자동 오픈 및 7종 전체 비교 시트",
+            step1_all["preview_opened"] is True
+            and len(step1_all["candidate_styles"]) == 7
+            and len(opened_cmds) == 1
+            and opened_cmds[0][:3] == ["open", "-a", "Preview"]
+            and opened_cmds[0][3] == step1_all["preview_sheet_path"],
+            str(opened_cmds),
         )
 
         # 2. plan_thumbnail(user_confirmed=True): cloudflared 모의 성공 시 브리프·로그인 안내 확인
@@ -324,26 +351,58 @@ async def run() -> int:
 
         try:
             gref = (await get_style_guide(topic="맛집", refresh=False))["writing_ref"]
+
+            # 5-0. user_approved_final=False(기본) 호출 시 다운로드 없이 최종 검토 게이트 차단
+            gate_res = await import_canva_thumbnail(f"{mock_canva.base_url}/redirect-ok", guide_ref=gref)
+            gate_meta = json.loads(gate_res[0])
+            check(
+                "import_canva_thumbnail(user_approved_final=False) 최종 검토 미승인 차단(STOP_AND_WAIT_FOR_CANVA_REVIEW)",
+                len(gate_res) == 1
+                and gate_meta["status"] == "needs_user_review"
+                and gate_meta["action_required"] == "STOP_AND_WAIT_FOR_CANVA_REVIEW",
+            )
+
+            # 5-1. user_approved_final=True + save_to_folder 미지정 → last_plan.json 기반 <글 폴더>/썸네일/ 자동 저장 통일
             with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
                 res_list = await import_canva_thumbnail(
                     f"{mock_canva.base_url}/redirect-ok",
                     guide_ref=gref,
-                    save_to_folder=str(post_folder),
+                    user_approved_final=True,
                 )
             meta = json.loads(res_list[0])
             thumb_path = Path(meta["thumbnail_path"])
             saved_copy = Path(meta["saved_copy_path"])
+            expected_thumb_dir = (post_folder / "썸네일").resolve()
             check(
-                "import_canva_thumbnail 정상 다운로드·원자 저장·GPS 제거·미리보기 Image·guide_ref 연결",
+                "import_canva_thumbnail(user_approved_final=True) 자동 <글 폴더>/썸네일/ 저장·GPS 제거·guide_ref 연결",
                 meta["status"] == "ok"
                 and thumb_path.is_file()
                 and saved_copy.is_file()
+                and saved_copy.parent.resolve() == expected_thumb_dir
                 and not media.has_gps(thumb_path)
                 and meta["width"] == 1080
                 and meta["height"] == 1080
                 and len(res_list) == 2
                 and len(writing_sources.collection(gref).images) == 1,
-                f"path={thumb_path.name}, copy={saved_copy.name}",
+                f"path={thumb_path.name}, copy={saved_copy.parent.name}/{saved_copy.name}",
+            )
+
+            # 5-2. '썸네일/' 폴더를 직접 넘겨도 썸네일/썸네일 이중 중첩 방지 + scan_folder 재귀 스캔 제외 확인
+            with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
+                res_nested = await import_canva_thumbnail(
+                    f"{mock_canva.base_url}/good.jpg",
+                    save_to_folder=str(expected_thumb_dir),
+                    user_approved_final=True,
+                )
+            nested_copy = Path(json.loads(res_nested[0])["saved_copy_path"])
+            scanned_again = media.scan_folder(post_folder, recursive=True)
+            scanned_names = [Path(it["path"]).name for it in scanned_again]
+            check(
+                "'썸네일/' 이중 중첩 방지 및 scan_folder 재귀 스캔 시 '썸네일/' 하위 폴더 제외",
+                nested_copy.parent.resolve() == expected_thumb_dir
+                and len(scanned_again) == 3
+                and all("canva_thumbnail_" not in nm for nm in scanned_names),
+                f"nested_parent={nested_copy.parent.name}, scanned={scanned_names}",
             )
 
             # 302 -> SSRF 메타데이터 IP, 302 -> 외부 도메인, 리다이렉트 루프, HTML 응답, 크기 초과 차단
@@ -352,7 +411,7 @@ async def run() -> int:
             with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
                 for ap in attack_paths:
                     try:
-                        await import_canva_thumbnail(f"{mock_canva.base_url}{ap}")
+                        await import_canva_thumbnail(f"{mock_canva.base_url}{ap}", user_approved_final=True)
                         attacks_blocked = False
                     except ValueError:
                         pass
@@ -362,7 +421,11 @@ async def run() -> int:
             outside_save_blocked = False
             with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
                 try:
-                    await import_canva_thumbnail(f"{mock_canva.base_url}/good.jpg", save_to_folder=str(outside_dir))
+                    await import_canva_thumbnail(
+                        f"{mock_canva.base_url}/good.jpg",
+                        save_to_folder=str(outside_dir),
+                        user_approved_final=True,
+                    )
                 except media.MediaAccessError:
                     outside_save_blocked = True
             check("import_canva_thumbnail: MEDIA_ROOTS 외부 save_to_folder 차단", outside_save_blocked)

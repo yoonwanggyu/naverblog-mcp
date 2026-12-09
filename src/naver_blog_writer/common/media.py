@@ -265,6 +265,9 @@ def scan_folder(folder: Path, recursive: bool = False) -> list[dict[str, Any]]:
     for p in sorted(folder.glob(pattern)):
         if not p.is_file() or p.name.startswith("."):
             continue
+        # 완성 썸네일 보관용 '썸네일/' 하위 폴더는 본문 사진 재귀 스캔에서 제외(macOS NFD/NFC 정규화)
+        if any(unicodedata.normalize("NFC", part) == "썸네일" for part in p.relative_to(folder).parts[:-1]):
+            continue
         ext = p.suffix.lower()
         if ext in IMAGE_EXT:
             item = {"path": str(p), "kind": "image", "size_kb": round(p.stat().st_size / 1024)}
