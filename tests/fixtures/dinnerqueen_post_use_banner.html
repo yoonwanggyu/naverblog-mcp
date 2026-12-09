@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>체험단 - [서울 강남] 샘플 스튜디오 강남점 초대권</title>
+</head>
+<body>
+  <header>
+    <a href="/mypage">마이페이지</a>
+    <a href="/logout">로그아웃</a>
+  </header>
+  <main>
+    <section class="qz-inv-review__content">
+      <p>체험하고 쓰신 리뷰는 7일 내로 아래에 등록해 주세요.</p>
+      <div class="keyword-box">
+        <strong>필수 키워드</strong>
+        <button type="button" class="keyword-copy" data-clipboard-target="#MainKeyword">키워드 복사</button>
+        <pre id="MainKeyword" style="display:none">강남체험샘플스튜디오</pre>
+      </div>
+      <article class="qz-inv-review__content__button">
+        <a href="/invite2/review/demo123" title="리뷰 등록하기">쓴 리뷰 등록하기</a>
+        <div class="qz-wrap qz-row">
+          <article class="warning-title">
+            <h5><strong><span>잠깐!</span>, 혹시 <span>스폰서배너 등록</span>하셨나요?</strong></h5>
+            <span class="img-wrap">
+              <img src="{{BASE}}/static/warning.svg" alt="스폰서배너 등록 알림" class="character" width="70" height="59">
+              <img src="{{BASE}}/static/warning.png" alt="스폰서배너 등록 알림" class="banner-image" width="132" height="80">
+            </span>
+          </article>
+          <div class="qz-col pc8">
+            <div class="qz-wrap layer-blue">
+              <div class="qz-col pc6">
+                <strong>지금 바로 붙여쓰기!</strong>
+                <button type="button" class="qz-sponsor__header__copy" data-clipboard-target="#sponcerBannerCode">스폰서배너 코드 복사</button>
+                <pre id="sponcerBannerCode" style="display:none">{{BASE}}/reviews/image/999001_footer.jpg</pre>
+              </div>
+              <div class="qz-col pc6">
+                <p>배너 등록이 어렵다면?</p>
+                <a href="/reviews/blog_review/999001">배너 등록 가이드 보기</a>
+              </div>
+            </div>
+          </div>
+          <div class="qz-col pc4">
+            <p>이메일을 못 받았다면?</p>
+            <button type="button" onclick="sendReviewGuide()">이메일 다시 받기</button>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

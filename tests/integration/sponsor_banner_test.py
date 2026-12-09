@@ -205,6 +205,41 @@ class MockCampaignHandler(http.server.BaseHTTPRequestHandler):
             </body></html>"""
             self._send(200, html_body.encode("utf-8"))
             return
+        if self.path == "/voucher-unused":
+            html_body = """<!doctype html><html><head><title>샘플 초대권</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <h1>샘플 체험단 방문 초대권</h1>
+              <p>제공 내역: 2인 세트 체험권</p>
+              <p>리뷰어 미션: 사진 10장 이상</p>
+              <button type="button" onclick="do_use()">초대권 사용처리</button>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/voucher-used-false-positive":
+            html_body = """<!doctype html><html><head><title>체험 완료 페이지</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <h1>샘플 체험단</h1>
+              <p>가이드라인: 방문 후 작성해 주세요.</p>
+              <button type="button">초대권 사용완료</button>
+              <a href="/history">이용권 사용내역</a>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/clipboard-proto-rel":
+            proto_rel = f"//127.0.0.1:{self.server.server_port}/banner.png"
+            html_body = f"""<!doctype html><html><head><title>프로토콜 상대 배너</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <section>
+                <p>스폰서 배너를 본문 최상단에 넣어 주세요.</p>
+                <button type="button" data-clipboard-target="#bannerUrl">스폰서배너 코드 복사</button>
+                <pre id="bannerUrl" style="display:none">{proto_rel}</pre>
+              </section>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
         self._send(404, b"not found")
 
 
@@ -759,6 +794,56 @@ async def main() -> int:
                 and res_b_fetch.get("campaign_title") == "OAUTH_SESSION_OK",
                 f"login={res_b_login.get('status')}, fetch={res_b_fetch.get('status') if isinstance(res_b_fetch, dict) else res_b_fetch}",
             )
+
+        # 5-9. 범용 미사용 초대권 게이트(voucher_unused) 창 오픈·skip_login 우회·비오탐·프로토콜 상대 URL 검증
+        async with orig_browser_session(headless=True) as (v_ctx, v_page):
+            r_fp = await sb.fetch_campaign_banner(v_ctx, v_page, f"{BASE}/voucher-used-false-positive")
+            r_proto = await sb.fetch_campaign_banner(v_ctx, v_page, f"{BASE}/clipboard-proto-rel")
+        check(
+            "미사용 초대권 비오탐('초대권 사용완료'·'이용권 사용내역' → banner_not_found)",
+            r_fp.get("status") == "banner_not_found" and r_fp.get("action_required") is None,
+            f"status={r_fp.get('status')}, action={r_fp.get('action_required')}",
+        )
+        check(
+            "클립보드 순수 이미지 URL 프로토콜 상대 경로(//host/banner.png) urljoin·SSRF 추출",
+            r_proto.get("status") == "ok"
+            and (r_proto.get("banner") or {}).get("image_url") == f"{BASE}/banner.png"
+            and (r_proto.get("banner") or {}).get("link_url") is None,
+            str(r_proto.get("banner"))[:120],
+        )
+
+        opened_urls: list[list[str]] = []
+
+        def _fake_open_action(urls: list[str], timeout_sec: int = 300) -> dict:
+            opened_urls.append(list(urls))
+            return {"status": "opened", "message": "ok"}
+
+        with patch.object(browser_mod, "start_background_site_login", side_effect=_fake_open_action):
+            r_v_tool = await tool_mod.fetch_sponsor_banner(f"{BASE}/voucher-unused")
+        check(
+            "fetch_sponsor_banner 미사용 초대권(voucher_unused) → 초대권 창 오픈 및 사용자 직접 사용처리 대기",
+            isinstance(r_v_tool, dict)
+            and r_v_tool.get("status") == "voucher_unused"
+            and r_v_tool.get("action_required") == "STOP_AND_WAIT_FOR_USER_ACTION"
+            and r_v_tool.get("action_window_opened") is True
+            and opened_urls == [[f"{BASE}/voucher-unused"]],
+            f"opened={opened_urls}, res={str(r_v_tool)[:120]}",
+        )
+        opened_urls.clear()
+        v_guide_ref = writing_sources.remember("guide", {"guide": "가이드", "topic": "맛집", "read_other_blogs": False})
+        with patch.object(browser_mod, "start_background_site_login", side_effect=_fake_open_action):
+            r_v_skip = await tool_mod.fetch_sponsor_banner(
+                f"{BASE}/voucher-unused", guide_ref=v_guide_ref, skip_login=True
+            )
+        v_ev = writing_sources.collection(v_guide_ref).evidence
+        check(
+            "fetch_sponsor_banner 미사용 초대권 skip_login=True → 창 미오픈 + guide_ref 가이드라인 연결",
+            isinstance(r_v_skip, dict)
+            and r_v_skip.get("status") == "voucher_unused"
+            and opened_urls == []
+            and any("2인 세트 체험권" in (e.get("guidelines") or "") for e in v_ev),
+            f"opened={opened_urls}, ev_len={len(v_ev)}",
+        )
 
     # 6. 캐시 TTL 만료 정리 검증
     exp_ref = sb.save_banner_cache_sync({"image_url": "https://example.com/a.png"})

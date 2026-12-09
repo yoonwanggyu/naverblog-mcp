@@ -39,6 +39,16 @@ _buf = io.BytesIO()
 Image.new("RGB", (200, 60), (250, 140, 50)).save(_buf, format="PNG")
 BANNER_PNG = _buf.getvalue()
 
+_warn_buf = io.BytesIO()
+Image.new("RGB", (132, 80), (230, 230, 230)).save(_warn_buf, format="PNG")
+WARNING_PNG = _warn_buf.getvalue()
+
+_dq_buf = io.BytesIO()
+Image.new("RGB", (311, 97), (255, 240, 220)).save(_dq_buf, format="JPEG")
+FOOTER_JPG = _dq_buf.getvalue()
+
+WARNING_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="70" height="59"><rect width="70" height="59" fill="#ddd"/></svg>'
+
 results: list[tuple[str, bool, str]] = []
 
 
@@ -63,6 +73,15 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/_sp/wgs.php") or self.path.startswith("/dq-sponsor/banner.png") or self.path == "/wrong-widget.png":
             self._send(200, BANNER_PNG, "image/png")
             return
+        if self.path == "/reviews/image/999001_footer.jpg":
+            self._send(200, FOOTER_JPG, "image/jpeg")
+            return
+        if self.path == "/static/warning.png":
+            self._send(200, WARNING_PNG, "image/png")
+            return
+        if self.path == "/static/warning.svg":
+            self._send(200, WARNING_SVG, "image/svg+xml")
+            return
         if self.path.startswith("/slow-pixel"):
             time.sleep(0.35)
             self._send(200, BANNER_PNG, "image/png")
@@ -73,6 +92,14 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/dinnerqueen-invitation":
             raw = (FIXTURES_DIR / "dinnerqueen_clip_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/dinnerqueen-voucher-unused":
+            raw = (FIXTURES_DIR / "dinnerqueen_voucher_unused.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/dinnerqueen-post-use":
+            raw = (FIXTURES_DIR / "dinnerqueen_post_use_banner.html").read_text(encoding="utf-8")
             self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
             return
         if self.path == "/generic-clipboard-attr":
@@ -167,6 +194,31 @@ async def main() -> int:
         and gen_banner.get("link_url") == f"{BASE}/go/gen"
         and gen_banner.get("position_hint") == "bottom",
         f"status={gen_res.get('status')}, banner={gen_banner}",
+    )
+
+    # 6~7. 실환경 초대권 사용처리 전(voucher_unused) 및 사용처리 후(순수 이미지 URL + 경고 이미지 공존)
+    with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_loopback):
+        async with browser_session(headless=True) as (ctx, page):
+            unused_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/dinnerqueen-voucher-unused")
+            post_use_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/dinnerqueen-post-use")
+    check(
+        "실패 재현 픽스처 6: 미사용 초대권('초대권 사용처리' 버튼·배너 없음) → voucher_unused 감지 및 가이드라인 확보",
+        unused_res.get("status") == "voucher_unused"
+        and unused_res.get("needs_login") is False
+        and unused_res.get("action_required") == "STOP_AND_WAIT_FOR_USER_ACTION"
+        and unused_res.get("voucher_button_text") == "초대권 사용처리"
+        and "60분 체험권" in (unused_res.get("guidelines_summary") or ""),
+        f"status={unused_res.get('status')}, action={unused_res.get('action_required')}, btn={unused_res.get('voucher_button_text')}",
+    )
+    post_banner = post_use_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 7: 사용처리 후 숨김 <pre> 순수 이미지 URL 배너 추출 및 경고 PNG/SVG·키워드 오탐 0건",
+        post_use_res.get("status") == "ok"
+        and post_banner.get("image_url") == f"{BASE}/reviews/image/999001_footer.jpg"
+        and post_banner.get("link_url") is None
+        and post_banner.get("position_hint") == "top"
+        and "warning" not in str(post_banner),
+        f"status={post_use_res.get('status')}, banner={post_banner}",
     )
 
     failed = [n for n, ok, _ in results if not ok]

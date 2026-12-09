@@ -22,7 +22,7 @@
 - `find_place.py`: 네이버 지도에서 장소 검색 및 사진 GPS 좌표 거리 대조(`place_block` 반환)
 - `place_reviews.py`: 같은 장소 최신 블로그 리뷰 10편 분석(차별점 `less_covered`·사실 후보·감상 샘플)
 - `sponsor_reviews.py`: 협찬 사이트·플랫폼을 언급한 공개 블로그 5편의 구성·표기 패턴 분석
-- `fetch_sponsor_banner.py`: 사용자가 직접 제공한 협찬 체험단 캠페인 URL 1건에서 배너(`banner_ref`)·가이드라인 수집(비로그인 시 로그인 창 자동 오픈 및 중단, 세션 쿠키 영구화 포함)
+- `fetch_sponsor_banner.py`: 사용자가 직접 제공한 협찬 체험단 캠페인 URL 1건에서 배너(`banner_ref`)·가이드라인 수집(비로그인 시 로그인 창 자동 오픈 및 중단, 미사용 초대권 감지 시 초대권 창 오픈 및 사용자 직접 사용처리 대기, 세션 쿠키 영구화 포함)
 - `load_research.py`: 저장된 웹 리서치 노트(`사람 글쓰기`, `네이버 AI 브리핑` 등) 조회 및 30일 경과 여부 확인
 - `save_research.py`: 웹 리서치 결과를 노트로 원자적 저장
 

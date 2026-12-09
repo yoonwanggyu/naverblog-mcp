@@ -81,6 +81,13 @@ def main() -> int:
         and ("클립보드" in prompt_text or "추적" in prompt_text or "원본" in prompt_text),
         "prompts/write.py 점검",
     )
+    check(
+        "계약 5-1: 미사용 초대권(voucher_unused · STOP_AND_WAIT_FOR_USER_ACTION) 2단계 확인 계약 동기화",
+        ("voucher_unused" in fetch_banner_doc and "STOP_AND_WAIT_FOR_USER_ACTION" in fetch_banner_doc)
+        and ("voucher_unused" in instructions and "STOP_AND_WAIT_FOR_USER_ACTION" in instructions)
+        and ("voucher_unused" in prompt_text and "STOP_AND_WAIT_FOR_USER_ACTION" in prompt_text),
+        "fetch_sponsor_banner.__doc__ · INSTRUCTIONS · /write 동기화 점검",
+    )
 
     # 2. 전체 34개 MCP 도구 & 3개 프롬프트 등록·규약 일치
     tool_files = sorted(p for p in (SRC / "tools").rglob("*.py") if p.name != "__init__.py")

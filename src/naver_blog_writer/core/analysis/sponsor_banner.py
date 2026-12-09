@@ -91,6 +91,8 @@ _DOM_EXTRACT_CONFIG: dict[str, Any] = {
     "copyButtonRe": r"(?:배너|스폰서|공정위|협찬|제공|대가성|통계코드|소스\s*코드).*(?:복사|copy)|배너\s*복사",
     "plainCopyButtonRe": r"^(?:복사|복사하기|copy)$",
     "sponsorSectionRe": r"(?:공정위|협찬\s*배너|스폰서\s*배너|스폰서\s*소스|경제적\s*이해관계|체험단\s*배너|대가성\s*라벨|통계코드|본문.*붙여넣기|disclosure|sponsor.?banner)",
+    "unusedVoucherButtonRe": r"^\s*(?:초대권|체험권|방문권|이용권)\s*사용(?:처리|하기)?\s*$",
+    "plainImageUrlRe": r"^(?:https?://|/)[^\s<>\"']+\.(?:jpe?g|png|gif|webp)(?:[?#][^\s<>\"']*)?$",
     "excludeTextRe": r"(?:위젯|widget|레퍼럴|추천\s*링크|사이드바|블로그\s*스킨)",
     "excludeCopyContextRe": r"(?:키워드|해시태그|주소|매장\s*정보|위젯|widget|레퍼럴|추천\s*링크)",
     "excludeIdClassRe": r"(?:widget|referral|head_banner|main_banner|top_banner|promo|ad_banner|slick-slider|swiper)",
@@ -430,6 +432,9 @@ _EXTRACT_DOM_JS = """
   const copyRe = new RegExp(cfg.copyButtonRe, 'i');
   const plainCopyRe = new RegExp(cfg.plainCopyButtonRe, 'i');
   const sponsorRe = new RegExp(cfg.sponsorSectionRe, 'i');
+  const unusedVoucherRe = new RegExp(cfg.unusedVoucherButtonRe, 'i');
+  const plainImgUrlRe = new RegExp(cfg.plainImageUrlRe, 'i');
+  const svgUrlRe = /\\.svg(?:[?#]|$)/i;
   const excludeTextRe = new RegExp(cfg.excludeTextRe, 'i');
   const excludeCopyCtxRe = new RegExp(cfg.excludeCopyContextRe, 'i');
   const excludeIdClassRe = new RegExp(cfg.excludeIdClassRe, 'i');
@@ -533,17 +538,26 @@ _EXTRACT_DOM_JS = """
       });
     }
     if (wrap && !isExcluded(wrap)) {
+      // 복사 버튼 주변의 경고·장식 아이콘(.svg·최소 크기 미만) 오탐을 차단하고 실제 배너 후보만 수집
       for (const img of wrap.querySelectorAll('img')) {
         if (!isVisible(img)) continue;
+        const src = (img.currentSrc || img.src || img.getAttribute('data-src') || '').trim();
+        if (!src || svgUrlRe.test(src)) continue;
+        const rect = img.getBoundingClientRect();
+        const rw = Math.round(rect.width) || img.naturalWidth || 0;
+        const rh = Math.round(rect.height) || img.naturalHeight || 0;
+        if ((rw > 0 && rw < cfg.minWidth) || (rh > 0 && rh < cfg.minHeight)) continue;
         const rec = imgRecord(img, wtxt, 'tier1_button_wrap');
         if (rec) tier1.push(rec);
       }
     }
   }
 
-  // Tier 2: HTML 코드 박스(<textarea>, <code>, <pre>, <input>) 및 범용 clipboard.js 복사 속성(data-clipboard-text / data-clipboard-target)
+  // Tier 2: HTML 코드 박스(<textarea>, <code>, <pre>, <input>) 및 범용 clipboard.js 복사 속성(HTML 스니펫 + 순수 이미지 URL)
   const tier2Snippets = [];
+  const tier2ClipboardUrls = [];
   const seenSnippets = new Set();
+  const seenClipUrls = new Set();
   const pushSnippet = (rawVal, hintText) => {
     const val = (rawVal || '').trim();
     if (!/<img\\b/i.test(val)) return;
@@ -554,17 +568,36 @@ _EXTRACT_DOM_JS = """
       hint: (hintText || '').replace(/\\s+/g, ' ').slice(0, 220),
     });
   };
-  // 2-A: 복사 버튼의 data-clipboard-text / data-clipboard-target / data-copy / data-html 속성 (디너의여왕 초대권 등 범용 체험단)
+  const pushPlainUrl = (rawVal, hintText) => {
+    const val = (rawVal || '').trim();
+    if (!val || /<img\\b/i.test(val) || !plainImgUrlRe.test(val)) return;
+    if (seenClipUrls.has(val)) return;
+    seenClipUrls.add(val);
+    tier2ClipboardUrls.push({
+      tier: 'tier2_clipboard_url',
+      image_url: val,
+      link_url: '',
+      alt_text: '',
+      width: 0,
+      height: 0,
+      hint: (hintText || '').replace(/\\s+/g, ' ').slice(0, 220),
+    });
+  };
+  // 2-A: 복사 버튼의 data-clipboard-text / data-clipboard-target / data-copy / data-html 속성 (범용 체험단)
   for (const btn of document.querySelectorAll('[data-clipboard-text], [data-clipboard-target], [data-copy], [data-html]')) {
     if (isExcluded(btn)) continue;
     const btxt = (btn.textContent || btn.value || '').trim();
     const wrap = btn.closest(containerSel) || btn.parentElement;
     const wtxt = wrap ? (wrap.textContent || '').replace(/\\s+/g, ' ').trim() : btxt;
     if (excludeTextRe.test(wtxt) && !sponsorRe.test(wtxt)) continue;
+    const allowPlainUrl = copyRe.test(btxt) || (sponsorRe.test(wtxt) && !excludeCopyCtxRe.test(wtxt));
     const ds = btn.dataset || {};
     for (const direct of [ds.clipboardText, ds.copy, ds.html]) {
-      if (direct && /<img\\b/i.test(direct)) {
+      if (!direct) continue;
+      if (/<img\\b/i.test(direct)) {
         pushSnippet(direct, wtxt || btxt);
+      } else if (allowPlainUrl) {
+        pushPlainUrl(direct, wtxt || btxt);
       }
     }
     const targetSel = (ds.clipboardTarget || '').trim();
@@ -575,6 +608,8 @@ _EXTRACT_DOM_JS = """
           const tval = (tgt.value !== undefined && tgt.value !== '' ? tgt.value : (tgt.textContent || '')).trim();
           if (/<img\\b/i.test(tval)) {
             pushSnippet(tval, wtxt || btxt);
+          } else if (allowPlainUrl) {
+            pushPlainUrl(tval, wtxt || btxt);
           }
         }
       } catch (e) {}
@@ -694,6 +729,15 @@ _EXTRACT_DOM_JS = """
     const t = (el.innerText || '').trim();
     return /^(로그아웃|마이페이지|내\\s*캠페인)$/.test(t);
   });
+  let unusedVoucherButton = '';
+  for (const el of document.querySelectorAll('button, input[type="button"], a')) {
+    if (!isVisible(el) || isExcluded(el)) continue;
+    const t = (el.innerText || el.value || '').trim();
+    if (t && unusedVoucherRe.test(t)) {
+      unusedVoucherButton = t;
+      break;
+    }
+  }
 
   return {
     finalUrl: location.href,
@@ -703,8 +747,10 @@ _EXTRACT_DOM_JS = """
     hasPasswordInput,
     loginLinkVisible,
     logoutLinkVisible,
+    unusedVoucherButton,
     tier1,
     tier2Snippets,
+    tier2ClipboardUrls,
     tier3,
     tabFallback,
   };
@@ -751,9 +797,18 @@ async def _pick_valid_banner(dom: dict[str, Any], base_url: str) -> dict[str, An
             if (item.get("width") or 0) > (prev.get("width") or 0):
                 prev["width"], prev["height"] = item.get("width", 0), item.get("height", 0)
 
-    candidates: list[dict[str, Any]] = list(tier1_merged.values())
+    tier1_explicit: list[dict[str, Any]] = []
+    tier1_wrap: list[dict[str, Any]] = []
+    for item in tier1_merged.values():
+        if item.get("tier") == "tier1_button_wrap":
+            tier1_wrap.append(item)
+        else:
+            tier1_explicit.append(item)
 
-    # Tier 2: HTML 코드 박스 스니펫 파싱
+    # 우선순위: 명시적 래퍼/dataset → 클립보드 HTML 스니펫·순수 이미지 URL → 복사 버튼 인접 이미지 → Tier 3 → 비활성 탭
+    candidates: list[dict[str, Any]] = list(tier1_explicit)
+
+    # Tier 2: HTML 코드 박스 스니펫 및 클립보드 순수 이미지 URL
     for box in dom.get("tier2Snippets") or []:
         parsed = parse_banner_snippet_html(box.get("snippet") or "", base_url)
         if parsed:
@@ -766,6 +821,17 @@ async def _pick_valid_banner(dom: dict[str, Any], base_url: str) -> dict[str, An
                 "height": 0,
                 "hint": box.get("hint") or "",
             })
+    for item in dom.get("tier2ClipboardUrls") or []:
+        raw_img = (item.get("image_url") or "").strip()
+        if not raw_img:
+            continue
+        candidates.append({
+            **item,
+            "image_url": urljoin(base_url, raw_img),
+            "link_url": "",
+        })
+
+    candidates.extend(tier1_wrap)
 
     # Tier 3: 협찬/공정위 섹션 DOM
     for item in dom.get("tier3") or []:
@@ -913,6 +979,24 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
                     "fetch_sponsor_banner를 다시 호출하세요."
                 ),
             }
+        unused_btn = (dom.get("unusedVoucherButton") or "").strip()
+        if unused_btn:
+            return {
+                "status": "voucher_unused",
+                "needs_login": False,
+                "action_required": "STOP_AND_WAIT_FOR_USER_ACTION",
+                "platform_host": host,
+                "campaign_title": title,
+                "action_url": final_url,
+                "voucher_button_text": unused_btn,
+                "banner": None,
+                "guidelines_summary": guidelines,
+                "message": (
+                    f"{host} 캠페인 가이드라인은 읽었지만, 현재 페이지가 미사용 초대권/체험권 상태('{unused_btn}' 버튼 표시)라 "
+                    "스폰서 배너가 아직 생성되지 않았습니다. 이미 매장 체험을 마치셨다면 사용자가 직접 사용처리를 누른 뒤 "
+                    "같은 URL로 fetch_sponsor_banner를 다시 호출하세요(방문 전이라면 절대 미리 누르지 마세요)."
+                ),
+            }
         return {
             "status": "banner_not_found",
             "needs_login": False,
@@ -922,7 +1006,7 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
             "guidelines_summary": guidelines,
             "message": (
                 f"{host} 캠페인 가이드라인은 읽었지만 이 페이지(모집 공고 등)에는 협찬 배너가 없습니다. "
-                "디너의여왕 초대권처럼 배너가 '선정 초대권 / 마이페이지 > 선정된 캠페인 > 리뷰 등록·가이드' 페이지에 따로 있다면 "
+                "배너가 '마이페이지 > 선정된 캠페인 > 초대권(사용처리 후 하단) / 배너 등록 가이드' 또는 당첨 안내 메일에 따로 있다면 "
                 "그 페이지 주소를 알려 주시면 바로 자동 추출합니다(또는 배너 이미지 파일 path + link_url 직접 지정 가능)."
             ),
         }
