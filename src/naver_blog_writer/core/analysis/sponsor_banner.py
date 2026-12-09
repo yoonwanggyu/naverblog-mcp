@@ -1058,8 +1058,9 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
         "guidelines_summary": guidelines,
         "placement_guide": (
             "write_post 호출 시 sponsored(텍스트 협찬 표기)는 반드시 그대로 채우고, "
+            "이미지 파일명('_footer' 등)에 현혹되지 말고 반드시 position_hint에 따라 배치하세요: "
             "position_hint='top'이면 blocks[0](sponsored 직후)에, 'bottom'이면 마무리 상자(quote) 뒤에 "
-            f"Block(type='banner', banner_ref='{banner_ref}')을 배치하세요. "
+            f"Block(type='banner', banner_ref='{banner_ref}')을 배치해야 합니다(위치 불일치 시 write_post가 저장을 거부합니다). "
             "HEADLESS=false(기본)에서는 로컬 파일 업로드가 아니라 클립보드 HTML 붙여넣기(clipboard_paste)로 "
             "원본 외부 추적 img src와 링크를 그대로 유지해 삽입합니다."
         ),

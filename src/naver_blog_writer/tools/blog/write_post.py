@@ -282,6 +282,7 @@ async def _resolve_banners(blocks: list[Block]) -> dict[int, dict]:
                 "image_url": image_url,
                 "link_url": link_url,
                 "alt_text": (b.alt_text or rec.get("alt_text") or "").strip(),
+                "position_hint": (rec.get("position_hint") or "").strip().lower(),
                 "image_path": None,
             }
             if config.HEADLESS:
@@ -309,9 +310,39 @@ async def _resolve_banners(blocks: list[Block]) -> dict[int, dict]:
                 "image_url": None,
                 "link_url": link_url,
                 "alt_text": (b.alt_text or "").strip(),
+                "position_hint": "",
                 "image_path": prepared,
             }
     return out
+
+
+def _banner_position_errors(blocks: list[Block], banners: dict[int, dict]) -> list[str]:
+    """banner_ref의 캠페인 position_hint('top'/'bottom')와 실제 블록 배치 위치가 어긋난 경우를 차단합니다."""
+    errors: list[str] = []
+    last_quote = max((i for i, b in enumerate(blocks) if b.type == "quote"), default=-1)
+    for idx, bn in sorted(banners.items()):
+        if not bn.get("banner_ref"):
+            continue
+        hint = (bn.get("position_hint") or "").strip().lower()
+        if hint == "top":
+            if not all(blocks[k].type == "banner" for k in range(idx)):
+                errors.append(
+                    f"협찬 배너({bn['banner_ref']})는 캠페인 안내 기준 최상단(position_hint='top') 배치 대상이지만 "
+                    f"현재 {idx + 1}번 블록에 있습니다. 이미지 파일명('_footer' 등)에 현혹되지 말고 "
+                    "blocks[0](sponsored 직후)에 배치하세요."
+                )
+        elif hint == "bottom":
+            if last_quote >= 0:
+                ok_bottom = idx > last_quote
+            else:
+                ok_bottom = all(b.type in ("banner", "text", "link", "divider") for b in blocks[idx + 1 :])
+            if not ok_bottom:
+                target_note = "마무리 상자(quote) 뒤" if last_quote >= 0 else "글 맨 끝"
+                errors.append(
+                    f"협찬 배너({bn['banner_ref']})는 캠페인 안내 기준 하단(position_hint='bottom') 배치 대상이지만 "
+                    f"현재 {idx + 1}번 블록에 있습니다. {target_note}에 배치하세요."
+                )
+    return errors
 
 
 async def write_post(
@@ -344,8 +375,8 @@ async def write_post(
       본문은 TEXT_ALIGN(기본 가운데) 정렬로 들어갑니다.
     - subtitle은 인용구로(style로 모양 선택, 기본 세로선), divider는 구분선으로, place는 지도 첨부로 들어갑니다. place는 find_place의 place_block(place_id 포함)을 그대로 씁니다.
     - quote는 글 맨 끝 마무리 상자입니다(말풍선, 포스트잇, 프레임). 추천 상황 한 줄과 댓글, 공감, 이웃추가 같은 참여 문구를 2~4줄로 씁니다.
-    - link는 사용자가 요청할 때만 마무리 상자 뒤에 1~2개 넣는 내 블로그 다른 글 카드입니다(my_post_links의 url). 바로 앞 text에
-      "다른 주제도 궁금하시면" 같은 부드러운 한 줄을 둡니다. 주소 줄 아래에 지도처럼 미리보기 카드가 들어갑니다.
+    - link는 모든 글 하단에 같은 카테고리(도메인) 내 내 블로그 다른 발행글 1개를 붙이는 카드입니다(my_post_links의 url, 0건이면 생략). 바로 앞 text에
+      my_post_links의 intro_text(고정 4줄)를 그대로 둡니다. 주소 줄 아래에 지도처럼 미리보기 카드가 들어갑니다.
     - 사진과 영상은 scan_media의 order(촬영 시각) 순서대로 넣습니다. 첫 사진(대표 사진)만 예외입니다.
       사진 수는 스스로 줄이지 않습니다(흐린 사진, 거의 같은 사진, 개인정보 사진만 빼고 보고). 서버에 장수 제한은 없습니다.
     - gallery는 사진 여러 장을 한 블록으로 넣습니다. layout은 strip(나란히 2~3장, 개별 사진을 옆으로 붙여 크기 조절 가능)과 slide(슬라이드, 4장 이상) 중(콜라주는 쓰지 않음)
@@ -430,8 +461,11 @@ async def write_post(
         raise ValueError("협찬 글 제목에 '내돈내산'을 쓸 수 없습니다(법적 표기 위반). 협찬 표기는 본문 첫 블록(sponsored)에 둡니다.")
     if formatting.tags_over_limit(tags):
         raise ValueError(f"네이버 블로그 태그는 최대 {formatting.TAG_MAX}개까지입니다(현재 {len(tags or [])}개). 10~30개 사이로 맞춰 주세요.")
-    # 만료·잘못된 banner_ref나 비허용 link_url은 백그라운드 접수 전에 즉시 거부합니다.
-    await _resolve_banners(blocks)
+    # 만료·잘못된 banner_ref나 비허용 link_url, position_hint 위치 불일치는 백그라운드 접수 전에 즉시 거부합니다.
+    resolved_banners = await _resolve_banners(blocks)
+    banner_pos_errors = _banner_position_errors(blocks, resolved_banners)
+    if banner_pos_errors:
+        raise ValueError(" ".join(banner_pos_errors))
     used = history.drafts_today()
     if used >= config.DAILY_DRAFT_LIMIT:
         raise RuntimeError(f"오늘 임시저장 {used}건으로 하루 한도({config.DAILY_DRAFT_LIMIT}건)에 도달했습니다.")
@@ -476,7 +510,11 @@ async def _process(title: str, blocks: list[Block], tags: list[str] | None, main
     sponsor_paras = formatting.to_paragraphs(sponsored, keep=True) if sponsored else []
     dumped = [b.model_dump() for b in blocks]
     effective_kw = (main_keyword or "").strip() or formatting.infer_keyword(title, dumped)
-    warnings = formatting.lint(title, dumped, tags, sponsored, main_keyword=effective_kw) + order_warnings
+    warnings = (
+        formatting.lint(title, dumped, tags, sponsored, main_keyword=effective_kw)
+        + order_warnings
+        + _banner_position_errors(blocks, banners)
+    )
     to_fill = formatting.count_placeholders(title, dumped)
     subtitles = [formatting.clean_line(b.text or "") for b in blocks if b.type == "subtitle"]
     body_text = "\n".join(

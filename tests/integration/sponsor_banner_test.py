@@ -845,6 +845,101 @@ async def main() -> int:
             f"opened={opened_urls}, ev_len={len(v_ev)}",
         )
 
+        # 5-10. write_post 배너 position_hint 위치 불일치 코드 가드(파일명 _footer 착시 포함)
+        from naver_blog_writer.tools.blog import write_post as wp_mod
+
+        top_ref = sb.save_banner_cache_sync(
+            {
+                "image_url": f"{BASE}/reviews/image/1648730_footer.jpg",
+                "link_url": None,
+                "alt_text": "",
+                "position_hint": "top",
+                "cached_image_path": r_4blog["banner"]["cached_image_path"],
+            }
+        )
+        bot_ref = sb.save_banner_cache_sync(
+            {
+                "image_url": f"{BASE}/banner.png",
+                "link_url": f"{BASE}/sponsor-landing",
+                "alt_text": "하단 배너",
+                "position_hint": "bottom",
+                "cached_image_path": r_4blog["banner"]["cached_image_path"],
+            }
+        )
+        nohint_ref = sb.save_banner_cache_sync(
+            {
+                "image_url": f"{BASE}/banner.png",
+                "link_url": None,
+                "alt_text": "",
+                "cached_image_path": r_4blog["banner"]["cached_image_path"],
+            }
+        )
+        sample_quote = wp_mod.Block(type="quote", style="quotation_bubble", text="방문 추천해요\n공감과 댓글 부탁해요")
+        sample_body = wp_mod.Block(type="text", text="본문 내용이에요 :)")
+
+        # top 배너를 quote 뒤에 잘못 배치 → 오류 감지
+        bad_top_blocks = [sample_body, sample_quote, wp_mod.Block(type="banner", banner_ref=top_ref)]
+        bad_top_errs = wp_mod._banner_position_errors(bad_top_blocks, await wp_mod._resolve_banners(bad_top_blocks))
+        # top 배너를 blocks[0] 또는 연속 상단에 정상 배치 → 통과
+        ok_top_blocks = [
+            wp_mod.Block(type="banner", banner_ref=top_ref),
+            wp_mod.Block(type="banner", banner_ref=top_ref),
+            sample_body,
+            sample_quote,
+        ]
+        ok_top_errs = wp_mod._banner_position_errors(ok_top_blocks, await wp_mod._resolve_banners(ok_top_blocks))
+        # bottom 배너를 blocks[0]에 잘못 배치 → 오류 감지, quote 뒤 / quote 없는 글 끝 → 통과
+        bad_bot_blocks = [wp_mod.Block(type="banner", banner_ref=bot_ref), sample_body, sample_quote]
+        bad_bot_errs = wp_mod._banner_position_errors(bad_bot_blocks, await wp_mod._resolve_banners(bad_bot_blocks))
+        ok_bot_blocks = [sample_body, sample_quote, wp_mod.Block(type="banner", banner_ref=bot_ref)]
+        ok_bot_errs = wp_mod._banner_position_errors(ok_bot_blocks, await wp_mod._resolve_banners(ok_bot_blocks))
+        ok_bot_no_quote = [sample_body, wp_mod.Block(type="banner", banner_ref=bot_ref)]
+        ok_bot_nq_errs = wp_mod._banner_position_errors(ok_bot_no_quote, await wp_mod._resolve_banners(ok_bot_no_quote))
+        # position_hint 없는 구형/수동 캐시는 건너뜀
+        nohint_blocks = [sample_body, sample_quote, wp_mod.Block(type="banner", banner_ref=nohint_ref)]
+        nohint_errs = wp_mod._banner_position_errors(nohint_blocks, await wp_mod._resolve_banners(nohint_blocks))
+
+        check(
+            "배너 position_hint 위치 가드(top 하단 오배치 차단 · blocks[0] 허용 · bottom 상단 차단 · quote 없음/미기재 호환)",
+            bool(bad_top_errs)
+            and "position_hint='top'" in bad_top_errs[0]
+            and not ok_top_errs
+            and bool(bad_bot_errs)
+            and not ok_bot_errs
+            and not ok_bot_nq_errs
+            and not nohint_errs,
+            f"bad_top={len(bad_top_errs)}, ok_top={len(ok_top_errs)}, bad_bot={len(bad_bot_errs)}",
+        )
+
+        # write_post(dry_run=True) 경고 노출 + write_post(dry_run=False) ValueError 저장 거부 확인
+        from naver_blog_writer.core.analysis import blog_reader
+
+        blog_reader.save_cache({"blog_id": "testblog", "synced_ts": time.time(), "posts": []})
+        dry_out = await wp_mod.write_post(
+            title="🍜 FOOD.zip | 청담 다이어트 체험단 방문 후기",
+            blocks=bad_top_blocks,
+            sponsored="본 포스팅은 체험단을 통해 제공받아 작성했습니다.",
+            dry_run=True,
+        )
+        dry_meta = json.loads(dry_out[1])
+        check(
+            "write_post(dry_run=True) top 배너 하단 오배치 시 lint_warnings 경고 노출",
+            any("position_hint='top'" in w for w in dry_meta.get("lint_warnings", [])),
+            str(dry_meta.get("lint_warnings", []))[:120],
+        )
+        top_rejected = False
+        with patch.object(config, "DAILY_DRAFT_LIMIT", 0):
+            try:
+                await wp_mod.write_post(
+                    title="🍜 FOOD.zip | 청담 다이어트 체험단 방문 후기",
+                    blocks=bad_top_blocks,
+                    sponsored="본 포스팅은 체험단을 통해 제공받아 작성했습니다.",
+                    dry_run=False,
+                )
+            except ValueError as e:
+                top_rejected = "position_hint='top'" in str(e) and "blocks[0]" in str(e)
+        check("write_post(dry_run=False) top 배너 하단 오배치 시 ValueError 저장 거부", top_rejected)
+
     # 6. 캐시 TTL 만료 정리 검증
     exp_ref = sb.save_banner_cache_sync({"image_url": "https://example.com/a.png"})
     exp_file = sb.banner_cache_dir() / f"{exp_ref}.json"

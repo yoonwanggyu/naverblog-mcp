@@ -8,20 +8,21 @@
 ---
 
 ## 1. 이번 작업 한눈에 보기 (무엇을 왜 고쳤나요?)
-- **Canva 썸네일 3단계 통일(시각 예시 비교 · 최종 검토 강제 · `썸네일/` 폴더 저장) + 문서·이력 체계 개편**:
-  1. **1단계 시각 예시 비교 (`plan_thumbnail(user_confirmed=False)`)**: 글로만 디자인을 설명해 선택이 어렵던 문제를 해결하기 위해, 외부 전송 없이 로컬에서 내 실제 대표사진에 추천 3종(요청 시 7종 전체) 레이아웃과 제안 문구를 입힌 비교 시트 이미지를 만들어 **macOS 미리보기(Preview) 창으로 자동 표시**합니다.
-  2. **2단계 최종 검토 코드 강제 (`import_canva_thumbnail(user_approved_final=False)`)**: 아실리아 글에서 최종 검토 없이 썸네일이 바로 반영되던 문제를 막기 위해, `user_approved_final=False`(기본값) 호출을 서버 코드에서 자동 거부(`STOP_AND_WAIT_FOR_CANVA_REVIEW`)합니다. 반드시 Canva 편집 링크를 먼저 보여 주고 사용자가 `"캔바 완료"`로 승인한 다음 턴에만 가져옵니다.
-  3. **3단계 구글드라이브 `썸네일/` 하위 폴더 저장 통일 + 재스캔 제외**: `plan_thumbnail`이 글 폴더를 `last_plan.json`에 기록해 두고, `import_canva_thumbnail` 실행 시 매번 **해당 글의 구글드라이브 폴더 안 `썸네일/` 하위 폴더**에 사본을 자동 저장합니다. `scan_media` 재귀 스캔 시 `썸네일/` 하위 폴더는 본문 사진에서 자동 제외해 중복 배치를 막았습니다.
-  4. **문서 기준 고정 및 `history.md` 가독성 개편**: 모든 주요 `.md`의 글 집필 주체를 **`Gemini 4 Neon` 고정**(토의는 Claude와 공동, 글 집필은 항상 Gemini 4 Neon)으로 통일하고, 상호 코드 리뷰 규약(`code_peer_review.md`)에 Driver 독립 재검토 원칙(맹목적 수용 금지)을 추가했습니다. `history.md`는 가로 스크롤 없는 요약 목차 + 세로 타임라인 카드와 쉬운 설명으로 전면 개편했습니다.
-- **L4 테스트 현황 (3개 기능 통합 추적 — 6/9 완료 · 신규 3건 미검증)**: **C(하단 같은 카테고리 추천 링크 2/2)**·**A-1/A-2(강남맛집 배너 추출·임시저장·배지·순서)**·**B-1(설치 점검)** 통과 완료, **A-3(디너의여왕 초대권 게이트·순수 URL 추출)** 1건과 이번에 개편한 **B-2(내 사진 3종 시각 비교 시트 macOS 미리보기 오픈)**·**B-3(Canva 최종 검토 대기 후 `썸네일/` 폴더 자동 저장 통일)** 2건은 실제 Claude Desktop L4 확인 대기(`[ ]`) 상태입니다.
-- **상호 코드 리뷰 상태**: **Claude(`claude-opus-5-5`) Plan Round 1 독립 재검토(`scan_media` `썸네일/` 제외 수용 · `run_integrity.py` 미수정 유지) → Plan Round 2 `APPROVE` → Diff Round 1 즉시 `APPROVE` (`blocking 0`)**
+- **실사용 L4 7/8 통과(A-3 부분 확인) 반영 + 협찬 배너 위치(`position_hint`) 불일치 코드 가드 추가**:
+  1. **원인 (실사용 아실리아 청담점 로그 포착)**: `fetch_sponsor_banner`가 디너의여왕 배너(`1648730_footer.jpg`)와 `position_hint="top"`(최상단 필수)을 정확히 추출해 넘겼지만, 이미지 파일명의 `_footer` 이름 착시로 Claude가 배너를 글 맨 끝(`35번 블록`)에 배치했고 기존 `write_post`에는 위치 불일치를 막는 코드 가드가 없었습니다.
+  2. **해결**:
+     - `write_post.py`: `_resolve_banners()`에 `position_hint`를 포함하고 `_banner_position_errors()`를 추가해, 캠페인 안내가 최상단(`top`)인데 `blocks[0]`이 아닌 곳에 두거나 하단(`bottom`)인데 마무리 상자 뒤(또는 글 끝)가 아닌 곳에 두면 **`dry_run` 경고 + 실제 저장(`dry_run=False`) 시 `ValueError` 즉시 거부**하도록 고정했습니다. *(별도 정리: `write_post.__doc__`의 구식 `link` 설명 1줄도 현재 계약과 동기화)*
+     - `sponsor_banner.py`: `placement_guide`에 파일명(`_footer` 등)에 현혹되지 말고 `position_hint`대로 배치하라는 안내를 보강했습니다.
+     - `sponsor_banner_test.py`: `_footer.jpg` 파일명의 `top` 배너 하단 오배치 차단(`dry_run` 경고 + `dry_run=False` `ValueError`), `blocks[0]`/연속 상단 허용, `bottom` 상단 오배치 차단, `quote` 없음·`position_hint` 미기재 캐시 호환까지 회귀 테스트(`46/46`) 추가.
+- **L4 테스트 현황 (3개 기능 통합 추적 — 7/8 통과 · 1건 부분 확인)**: **B(Canva 3단계 썸네일 3/3)**·**C(하단 같은 카테고리 추천 링크 2/2)**·**A-1/A-2(강남맛집 배너 추출·임시저장·배지·순서)** 실사용 L4 확인 완료 (`2026-12-09 14:35` 아실리아 청담점 로그: `Canva 터널 GET 200 (1/5, 583393 bytes)` · `아실리아_청담점(26.12.08)/썸네일/canva_thumbnail_326d59c3.jpg` 저장 · `임시저장 결과: saved`). **A-3(디너의여왕 초대권)**은 사용처리 후 배너 추출·임시저장까지 확인됐으나, 미사용 초대권 창 오픈(`voucher_unused`)과 이번 위치 가드 적용 후 **최상단 자동 배치** 2가지는 다음 체험단 진행 시 최종 확인 대기(`[ ]`)로 정직하게 남겨 둡니다.
+- **상호 코드 리뷰 상태**: **Claude(`claude-opus-5-5`) Plan Round 2 `APPROVE` + Diff Round 1·2 지적(L4 A-3 부분 확인 경계 통일 · `dry_run=True` 경고 테스트 추가 · `46/46` 수치 일치) 전부 반영 완료**
 
 ---
 
 ## 2. 자동 검증 결과 (정적 검사 + L1 ~ L3)
 
 <!-- AUTO_RESULTS_START -->
-- **실행 일시**: 2026-12-09 14:03 KST | **기준 커밋**: `39bcfab` | **전체 판정**: **PASS (L1~L3 통과)**
+- **실행 일시**: 2026-12-09 15:04 KST | **기준 커밋**: `6a5cf20` | **전체 판정**: **PASS (L1~L3 통과)**
 
 | 단계 | 테스트 항목 | 역할 (쉽게 보기) | 결과 | 소요 · 요약 |
 |---|---|---|---|---|
@@ -29,17 +30,17 @@
 | L1·단위 | `formatting_test` | 본문 정리·제목·협찬·배너 위치·AI 티·draft_review | **PASS** | 0.2s · 87/87 통과 |
 | L1·단위 | `archive_test` | 겹침 경고·치명 분류·수정 범위 | **PASS** | 0.1s · 20개 항목 통과 |
 | L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.6s · 35개 항목 통과 |
-| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 2.3s · peer_review_test: 10항목 모두 통과 |
+| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 2.4s · peer_review_test: 10항목 모두 통과 |
 | L1·단위 | `thumbnail_test` | 썸네일 7종 스타일·GPS 제거·Canva 공식 도메인·SSRF 차단 | **PASS** | 0.1s · 17/17 통과 |
-| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.5s · 47/47 통과 |
+| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.6s · 47/47 통과 |
 | L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·도구 순서 | **PASS** | 4.6s · 8개 항목 통과 |
-| L2·통합 | `thumbnail_flow_test` | 썸네일 2단계 확인·일회용 서버·Canva 다운로드·write_post 연동 | **PASS** | 1.6s · 13/13 통과 |
-| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·협찬·경향 분석 | **PASS** | 10.6s · 49개 항목 통과 |
-| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 44.3s · 43/43 통과 |
+| L2·통합 | `thumbnail_flow_test` | 썸네일 2단계 확인·일회용 서버·Canva 다운로드·write_post 연동 | **PASS** | 1.5s · 13/13 통과 |
+| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·협찬·경향 분석 | **PASS** | 10.5s · 49개 항목 통과 |
+| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 44.0s · 46/46 통과 |
 | L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 99.1s · 텍스트 검증 1회 통과 |
-| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.9s · 3개 항목 통과 |
+| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 11.0s · 3개 항목 통과 |
 | L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 0.4s · 19/19 통과 |
-| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 11.1s · 7/7 통과 |
+| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 11.2s · 7/7 통과 |
 | L3·시스템 | `live_readonly_smoke` | 실환경 읽기 전용 사이트 도달성·가드 오탐 점검 | **SKIP** | --live 미지정(선택 실행) |
 <!-- AUTO_RESULTS_END -->
 
@@ -51,7 +52,7 @@
 - [x] **대표 썸네일 3단계 확인 게이트 · 시각 비교 시트 · `썸네일/` 저장 통일**: `plan_thumbnail(user_confirmed=False)`에서는 터널을 열지 않고 실제 사진 기반 3종/7종 시각 비교 시트를 생성해 확인받고, `import_canva_thumbnail(user_approved_final=False)`는 사용자 Canva 최종 확인(`'캔바 완료'`) 전 다운로드를 코드로 거부하며, 승인 후에는 `<글 폴더>/썸네일/` 하위 폴더에 자동 저장하고 `scan_media` 재귀 스캔에서 제외함 (`thumbnail_test` 17/17, `thumbnail_flow_test` 13/13, `mcp_contract_test` 19/19)
 - [x] **일회용 `cloudflared` 업로드 보안·재사용·정리**: GPS/EXIF 제거, 192비트 난수 토큰, 오경로 404, `HEAD` 쿼터 비소모, 최대 5회 GET 후 410·자동 종료, 120초 TTL·1.1.1.1 DoH 전파 확인·동일 사진 재사용(429 방지)·`atexit` 프로세스 정리, 미설치 시 수동 드래그 폴백 (`thumbnail_test`, `thumbnail_flow_test`, `live_readonly_smoke --live` 8/8)
 - [x] **Canva 내보내기 SSRF·도메인 화이트리스트 차단**: `https://` + `*.canva.com` / `*.canva-static.com` / `*.canva.cn` 외 전면 거부, DNS 리바인딩·302 리다이렉트 사설/메타데이터 IP(`169.254.169.254`) 차단, 10MiB 상한, Pillow 검증·GPS 제거·원자적 저장 (`thumbnail_test`, `thumbnail_flow_test`, `mcp_contract_test`)
-- [x] **협찬 배너 범용 추출·미사용 초대권 안전 게이트·라우트 무크래시**: 비활성 탭·`data-clipboard-*`(HTML 스니펫 + 순수 이미지 URL)·숨김 `<textarea>`/`<input type="hidden">` 범용 추출, 1×1 픽셀·위젯·경고 PNG/SVG·키워드 오탐 차단, 미사용 초대권 시 비가역 버튼 자동 클릭 금지(`voucher_unused` 창 오픈 후 사용자 직접 클릭), 다량 서브리소스 `unroute_all(ignoreErrors)` 무크래시 (`fixture_replay_test` 7/7, `sponsor_banner_test` 43/43, `mcp_contract_test` 19/19)
+- [x] **협찬 배너 범용 추출·위치 가드·미사용 초대권 안전 게이트·라우트 무크래시**: 비활성 탭·`data-clipboard-*`(HTML 스니펫 + 순수 이미지 URL)·숨김 `<textarea>`/`<input type="hidden">` 범용 추출, `position_hint`(`top`/`bottom`) 위치 불일치 시 `write_post` 경고·저장 거부(`_footer` 파일명 착시 차단), 1×1 픽셀·위젯·경고 PNG/SVG·키워드 오탐 차단, 미사용 초대권 자동 클릭 금지, 다량 서브리소스 `unroute_all(ignoreErrors)` 무크래시 (`fixture_replay_test` 7/7, `sponsor_banner_test` 46/46, `mcp_contract_test` 19/19)
 - [x] **비밀번호·쿠키·경로·구조 무결성**: 비밀번호·쿠키 미저장, `MEDIA_ROOTS` 외부 차단, 전 폴더 `README.md` 존재, `print()` 금지, `common/`·`mcp` 계층 격리 (`sponsor_banner_test`, `thumbnail_test`, `mcp_contract_test`)
 
 ---
@@ -67,15 +68,15 @@
 ## 5. 사람이 직접 확인할 통합 체크리스트 (L4 인수 테스트 · 3개 기능 일괄 점검)
 아래 **3개 기능**(A·B·C)을 Claude Desktop **재시작**(`⌘Q` 후 재실행) 뒤 한 번에 점검하고 완료된 항목을 `[x]`로 표시해 주세요.
 
-### A. 협찬 배너 (강남맛집·디너의여왕 등 모든 체험단 범용 추출 · 미사용 초대권 게이트 · 외부 URL 유지) — *강남맛집 L4 완료 · 디너의여왕 초대권 1건 미검증*
+### A. 협찬 배너 (강남맛집·디너의여왕 등 모든 체험단 범용 추출 · 미사용 초대권 게이트 · 위치 가드) — *2/3 완료 · A-3 부분 확인*
 - [x] **강남맛집 무크래시·배너 추출 및 배너 없는 페이지 안내 확인**: 강남맛집 등 캠페인 URL 전달 시 `Route is already handled` 오류 없이 가이드라인과 배너(`banner_ref`)가 수집되고, 모집 공고처럼 배너가 없는 페이지면 가이드라인과 초대권/마이페이지 위치 안내가 출력되는가?
 - [x] **네이버 에디터 임시저장 배너 표시·대표사진 배지·순서 확인**: `write_post`로 임시저장한 글을 실제 네이버 에디터에서 열었을 때 배너 이미지가 정상 표시되고 대표사진(`대표`) 배지를 뺏지 않았으며(선택: 개발자도구에서 `img src` 원본 추적 주소 유지), 하단 배너가 있는 경우 `마무리 상자 → 하단 배너 → 추천 링크` 순서로 들어갔는가?
-- [ ] **미사용 초대권(`voucher_unused`) 게이트 및 사용처리 후 순수 이미지 URL 배너 추출 확인 *(미검증 — 신규)***: 디너의여왕 등 미사용 초대권 URL을 전달했을 때 자동 클릭 없이 `voucher_unused` 안내와 초대권 Chrome 창이 열리고, 사용자가 직접 `초대권 사용처리`를 누른 뒤 같은 URL(`/i/...` 또는 `/i2/...`)로 재호출하면 숨김 `<pre>`의 순수 이미지 URL 배너(`..._footer.jpg` 등)가 자동 추출되어 네이버 에디터 최상단에 정상 삽입되는가?
+- [ ] **미사용 초대권(`voucher_unused`) 게이트 및 사용처리 후 최상단 순수 이미지 URL 배너 삽입 확인 *(부분 확인 — 사용 후 추출·저장 통과 / 미사용 창 오픈·가드 적용 후 최상단 자동 배치 재확인 대기)***: 디너의여왕 등 미사용 초대권 URL을 전달했을 때 자동 클릭 없이 `voucher_unused` 안내와 초대권 Chrome 창이 열리고, 사용자가 직접 `초대권 사용처리`를 누른 뒤 같은 URL(`/i/...` 또는 `/i2/...`)로 재호출하면 숨김 `<pre>`의 순수 이미지 URL 배너(`..._footer.jpg` 등)가 자동 추출되어 네이버 에디터 **최상단**에 정상 삽입되는가?
 
-### B. Canva MCP + `cloudflared` 대표 썸네일 (3단계 확인 · 시각 비교 시트 · `썸네일/` 저장 통일) — *기본 연동 완료 · 신규 2건 미검증*
+### B. Canva MCP + `cloudflared` 대표 썸네일 (3단계 확인 · 시각 비교 시트 · `썸네일/` 저장 통일) — *L4 통과 완료 (3/3)*
 - [x] 새 대화에서 “설치 점검해줘”(`check_setup`) 실행 시 `Canva 썸네일 업로드(cloudflared)`가 `/opt/homebrew/bin/cloudflared`로 표시되는가?
-- [ ] **1단계 시각 비교 시트 & macOS 미리보기(Preview) 자동 오픈 확인 *(미검증 — 개편)***: 대표 이미지를 지정했을 때 Claude가 임의로 만들지 않고 `plan_thumbnail(user_confirmed=False)`로 내 실제 대표사진에 추천 3종 레이아웃을 입힌 비교 시트를 macOS 미리보기 창으로 자동 띄워 번호·문구 선택을 받는가? *(필요 시 7종 전체 보기 포함)*
-- [ ] **2·3단계 Canva 최종 검토 대기 & `썸네일/` 하위 폴더 저장 통일 확인 *(미검증 — 개편)***: 승인 후 `plan_thumbnail(user_confirmed=True)`로 Canva에 썸네일을 만든 직후 Claude가 임의로 반영하지 않고 **반드시 Canva 편집 링크를 보여 주며 멈추는가**? 사용자가 수정 후 `"캔바 완료"`라고 답했을 때만 `import_canva_thumbnail(..., user_approved_final=True)`로 가져와 **해당 글 구글드라이브 폴더 안 `썸네일/` 하위 폴더**에 자동 저장되고 `write_post` 첫 대표사진에 반영되는가?
+- [x] **1단계 시각 비교 시트 & macOS 미리보기(Preview) 자동 오픈 확인**: 대표 이미지를 지정했을 때 Claude가 임의로 만들지 않고 `plan_thumbnail(user_confirmed=False)`로 내 실제 대표사진에 추천 3종 레이아웃을 입힌 비교 시트를 macOS 미리보기 창으로 자동 띄워 번호·문구 선택을 받는가? *(필요 시 7종 전체 보기 포함)*
+- [x] **2·3단계 Canva 최종 검토 대기 & `썸네일/` 하위 폴더 저장 통일 확인**: 승인 후 `plan_thumbnail(user_confirmed=True)`로 Canva에 썸네일을 만든 직후 Claude가 임의로 반영하지 않고 **반드시 Canva 편집 링크를 보여 주며 멈추는가**? 사용자가 수정 후 `"캔바 완료"`라고 답했을 때만 `import_canva_thumbnail(..., user_approved_final=True)`로 가져와 **해당 글 구글드라이브 폴더 안 `썸네일/` 하위 폴더**에 자동 저장되고 `write_post` 첫 대표사진에 반영되는가?
 
 ### C. 글 하단 같은 카테고리 추천 글 링크 자동 삽입 — *L4 통과 완료 (2/2)*
 - [x] 블로그 글 작성 시 별도 요청 없이도 Claude가 `my_post_links(topic=글 주제, guide_ref=writing_ref)`를 호출해 **같은 카테고리의 내 다른 발행글 1개**만 고르는가(같은 카테고리 글이 0건인 새 주제는 링크 생략)?
