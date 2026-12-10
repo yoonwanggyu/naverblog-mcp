@@ -11,7 +11,7 @@
 - `editorial_council.py`: Claude ↔ Gemini 토의 상태 머신(`plan`·`revision` 2R, `youtube` 3R, 텍스트 전용)
 - `gemini_writer.py`: **Gemini 4 Neon** 1·2차 백그라운드 단독 집필 및 응답 JSON 블록 조립
 - `draft_review.py`: Gemini 4 Neon 원고 치명/경미 자동 분류 및 Claude 수정 범위(`critical_edits`) 검증
-- `thumbnail.py`: 네이버 블로그 주제별 7종 썸네일 스타일 추천·실제 대표사진 기반 3종/7종 시각 비교 시트 렌더링 및 macOS 미리보기 오픈·Canva 1080×1080 브리프·`cloudflared` 일회용 GPS 제거 HTTPS 업로드 터널(미설치 시 수동 드래그 폴백)·Canva 공식 도메인 화이트리스트·SSRF·Pillow 검증 및 해당 글 폴더 내 `썸네일/` 하위 폴더 자동 저장 통일
+- `thumbnail.py`: 구글 드라이브 예시 기반 선호 17종(`ref_05`~`ref_41`) + 요소 조합 오리지널 12종(`remix_*`) 카탈로그·6안(선호 4 + 조합 2, 폴더 사진 자동 선별 분할 1안 포함) 추천·`style_history.json` 자동 로테이션 및 `reroll` 재추천·다중 폰트/조합형 시각 비교 시트 렌더링 및 macOS 미리보기 오픈·Canva 1080×1080 브리프·`cloudflared` 일회용 GPS 제거 HTTPS 업로드 터널(확인된 분할 배경 1장 합성 포함, 미설치 시 수동 드래그 폴백)·Canva 공식 도메인 화이트리스트·SSRF·Pillow 검증 및 해당 글 폴더 내 `썸네일/` 하위 폴더 자동 저장 통일
 
 ## 이 폴더만의 세부 규칙
 - `writing_rules.py`의 판단 우선순위나 작성 지침을 바꾸면 `style/default.md`, `server.py` `INSTRUCTIONS`, `prompts/write.py`를 반드시 함께 동기화합니다.

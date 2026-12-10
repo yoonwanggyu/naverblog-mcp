@@ -111,10 +111,12 @@ def main() -> int:
     import_thumb_doc = import_canva_thumbnail.import_canva_thumbnail.__doc__ or ""
     default_style_md = (REPO_ROOT / "style" / "default.md").read_text(encoding="utf-8")
     check(
-        "계약 8: plan_thumbnail docstring에 3단계 확인(시각 비교 시트·user_confirmed=False)·Canva 로그인·최종 검토 대기 명시",
+        "계약 8: plan_thumbnail docstring에 6안(선호4+조합2·분할1)·reroll·split_source_paths 전달·Canva 로그인·최종 검토 명시",
         ("user_confirmed=False" in plan_thumb_doc)
         and ("STOP_AND_ASK_USER_CONFIRMATION" in plan_thumb_doc)
         and ("비교 시트" in plan_thumb_doc and "미리보기" in plan_thumb_doc)
+        and ("6안" in plan_thumb_doc and "reroll=True" in plan_thumb_doc)
+        and ("split_source_paths" in plan_thumb_doc and "extra_source_paths" in plan_thumb_doc)
         and ("로그인" in plan_thumb_doc and "커넥터" in plan_thumb_doc)
         and ("캔바 완료" in plan_thumb_doc and "user_approved_final=True" in plan_thumb_doc),
         "plan_thumbnail.__doc__ 점검",
@@ -130,13 +132,17 @@ def main() -> int:
         "import_canva_thumbnail.__doc__ 점검",
     )
     check(
-        "계약 10: server.INSTRUCTIONS·/write·style/default.md에 3단계 썸네일(비교 시트·최종 검토·썸네일/ 저장) 동기화",
+        "계약 10: server.INSTRUCTIONS·/write·style/default.md에 6안(선호4+조합2·분할1·reroll)·최종 검토·썸네일/ 저장 동기화",
         ("plan_thumbnail" in instructions and "import_canva_thumbnail" in instructions and "Canva MCP" in instructions
-         and "Artifacts" in instructions and "user_approved_final=true" in instructions and "썸네일/" in instructions and "비교 시트" in instructions)
+         and "Artifacts" in instructions and "user_approved_final=true" in instructions and "썸네일/" in instructions
+         and "비교 시트" in instructions and "6안" in instructions and "reroll=true" in instructions
+         and "extra_source_paths" in instructions)
         and ("plan_thumbnail" in prompt_text and "import_canva_thumbnail" in prompt_text and "Canva MCP" in prompt_text
-             and "user_approved_final=true" in prompt_text and "썸네일/" in prompt_text and "비교 시트" in prompt_text)
+             and "user_approved_final=true" in prompt_text and "썸네일/" in prompt_text and "비교 시트" in prompt_text
+             and "6안" in prompt_text and "reroll=true" in prompt_text and "extra_source_paths" in prompt_text)
         and ("plan_thumbnail" in default_style_md and "import_canva_thumbnail" in default_style_md
-             and "user_approved_final=true" in default_style_md and "썸네일/" in default_style_md),
+             and "user_approved_final=true" in default_style_md and "썸네일/" in default_style_md
+             and "6안" in default_style_md and "reroll=true" in default_style_md),
         "INSTRUCTIONS · /write · default.md 동기화 점검",
     )
 

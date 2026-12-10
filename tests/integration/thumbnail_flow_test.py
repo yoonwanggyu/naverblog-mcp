@@ -1,4 +1,4 @@
-"""L2 통합 테스트: Canva MCP 썸네일 2단계 확인·일회용 서버·안전 다운로드·write_post·check_setup 연동.
+"""L2 통합 테스트: 6안(선호 4+조합 2·분할 1) 썸네일 기획·리롤·Stage 2 분할 사진 명시 강제·일회용 서버·안전 다운로드·write_post 연동.
 
 로컬 HTTP 서버와 격리된 임시 NBW_HOME/MEDIA_ROOTS를 사용해 외부 네트워크 없이 전체 썸네일 흐름을 검증합니다.
 """
@@ -117,7 +117,9 @@ async def run() -> int:
         media_dir = root / "media"
         outside_dir = root / "outside"
         post_folder = media_dir / "성수파스타(26.12.01)"
+        solo_folder = media_dir / "단독사진(26.12.02)"
         post_folder.mkdir(parents=True)
+        solo_folder.mkdir(parents=True)
         outside_dir.mkdir(parents=True)
 
         os.environ.update(
@@ -156,10 +158,13 @@ async def run() -> int:
         cover_src = post_folder / "IMG_20261201_120000.jpg"
         photo_2 = post_folder / "IMG_20261201_120500.jpg"
         photo_3 = post_folder / "IMG_20261201_121000.jpg"
-        for idx, p in enumerate((cover_src, photo_2, photo_3)):
-            Image.new("RGB", (600, 600), (80 + idx * 40, 120, 160)).save(p, format="JPEG")
+        photo_4 = post_folder / "IMG_20261201_121500.jpg"
+        for idx, p in enumerate((cover_src, photo_2, photo_3, photo_4)):
+            Image.new("RGB", (600, 600), (60 + idx * 45, 110, 155)).save(p, format="JPEG")
+        solo_img = solo_folder / "ONLY_ONE.jpg"
+        Image.new("RGB", (600, 600), (140, 100, 80)).save(solo_img, format="JPEG")
 
-        # 1. plan_thumbnail(user_confirmed=False): 임의 생성 금지 & 터널 미실행 확인
+        # 1. plan_thumbnail(user_confirmed=False): 6안(선호 4+조합 2·분할 1)·보조 사진 자동 수집·터널 미기동
         tunnel_called = []
         with patch.object(thumbnail, "start_oneshot_photo_tunnel_sync", side_effect=lambda *a, **kw: tunnel_called.append(1)):
             step1 = await plan_thumbnail(
@@ -170,19 +175,59 @@ async def run() -> int:
                 badge_text="성수",
                 user_confirmed=False,
             )
+        cands1 = step1["candidate_styles"]
+        ids1 = [c["style_id"] for c in cands1]
         check(
-            "1단계 plan_thumbnail(user_confirmed=False): 3종 비교 시트 생성·HEADLESS 미오픈·터널 미기동",
+            "1단계 plan_thumbnail(user_confirmed=False): 6안(선호4+조합2·분할1)·split_source_paths·터널 미기동",
             step1["status"] == "needs_confirmation"
             and step1["action_required"] == "STOP_AND_ASK_USER_CONFIRMATION"
             and not tunnel_called
-            and step1["recommended_style"]["style_id"] == "food_label_tape"
-            and len(step1["candidate_styles"]) == 3
+            and len(cands1) == 6
+            and sum(1 for c in cands1 if c["tier"] == "preferred") == 4
+            and sum(1 for c in cands1 if c["tier"] == "remix") == 2
+            and sum(1 for c in cands1 if c["needs_multi_photos"]) == 1
+            and len(step1["split_source_paths"]) == 3
             and bool(step1["preview_sheet_path"])
             and Path(step1["preview_sheet_path"]).is_file()
             and step1["preview_opened"] is False,
+            f"ids1={ids1}",
         )
 
-        # 1-1. HEADLESS=False일 때 macOS Preview(open -a Preview) 호출 및 show_all_styles=True(7종) 확인
+        # 1-1. reroll=True 재추천: 직전 6안 제외 + 여전히 선호 4 + 조합 2 + 분할 1
+        step1_r2 = await plan_thumbnail(
+            source_path=str(cover_src),
+            title_lines=["성수동 파스타 맛집", "주말 런치 웨이팅 팁"],
+            topic="맛집",
+            reroll=True,
+            user_confirmed=False,
+        )
+        cands2 = step1_r2["candidate_styles"]
+        ids2 = [c["style_id"] for c in cands2]
+        check(
+            "1단계 reroll=True('다른 디자인 추천해 줘'): 직전 6안 완전 제외 + 선호4+조합2·분할1 유지",
+            len(cands2) == 6
+            and not (set(ids1) & set(ids2))
+            and sum(1 for c in cands2 if c["tier"] == "preferred") == 4
+            and sum(1 for c in cands2 if c["tier"] == "remix") == 2
+            and sum(1 for c in cands2 if c["needs_multi_photos"]) == 1,
+            f"ids2={ids2}",
+        )
+
+        # 1-2. 사진이 1장뿐인 폴더 → 분할 0, 단일 6안 안전 폴백
+        step1_solo = await plan_thumbnail(
+            source_path=str(solo_img),
+            title_lines=["단독 사진 후기"],
+            topic="카페",
+            user_confirmed=False,
+        )
+        check(
+            "단일 사진 폴더 폴백: 분할 없이 단일 6안(선호4+조합2) 및 split_source_paths=[]",
+            len(step1_solo["candidate_styles"]) == 6
+            and all(not c["needs_multi_photos"] for c in step1_solo["candidate_styles"])
+            and step1_solo["split_source_paths"] == [],
+        )
+
+        # 1-3. HEADLESS=False일 때 macOS Preview 자동 오픈 및 show_all_styles=True(선호 17종 전체) 확인
         opened_cmds: list[list[str]] = []
         with patch.object(config, "HEADLESS", False), \
                 patch.object(thumbnail.sys, "platform", "darwin"), \
@@ -195,40 +240,87 @@ async def run() -> int:
                 show_all_styles=True,
             )
         check(
-            "1단계 실사용(HEADLESS=False) macOS 미리보기(Preview) 자동 오픈 및 7종 전체 비교 시트",
+            "1단계 실사용(HEADLESS=False) macOS 미리보기(Preview) 자동 오픈 및 선호 17종 전체 시트",
             step1_all["preview_opened"] is True
-            and len(step1_all["candidate_styles"]) == 7
+            and len(step1_all["candidate_styles"]) == 17
             and len(opened_cmds) == 1
             and opened_cmds[0][:3] == ["open", "-a", "Preview"]
             and opened_cmds[0][3] == step1_all["preview_sheet_path"],
             str(opened_cmds),
         )
 
-        # 2. plan_thumbnail(user_confirmed=True): cloudflared 모의 성공 시 브리프·로그인 안내 확인
-        fake_tunnel = {
+        # 2. Stage 2 분할 시안 확정 시 extra_source_paths 누락 차단 (자동 재수집 금지 검증)
+        missing_extra_blocked = False
+        try:
+            await plan_thumbnail(
+                source_path=str(cover_src),
+                title_lines=["성수동 파스타 맛집"],
+                topic="맛집",
+                style_id="ref_41",
+                user_confirmed=True,
+            )
+        except ValueError:
+            missing_extra_blocked = True
+        check("2단계 분할 시안(ref_41) 확정 시 extra_source_paths 미명시 ValueError 차단(재수집 금지)", missing_extra_blocked)
+
+        # 2-1. Stage 2 분할 시안 정상 확정(extra_source_paths 명시 + custom_design_note + recent_confirmed 기록)
+        fake_split_tunnel = {
             "tunnel_mode": "cloudflared_oneshot",
-            "upload_url": "https://demo-abc.trycloudflare.com/secret_token.jpg",
+            "upload_url": "https://demo-split.trycloudflare.com/secret_split.jpg",
             "cloudflared_installed": True,
-            "ttl_sec": 90,
-            "max_gets": 2,
+            "composed_split": True,
+            "ttl_sec": 120,
+            "max_gets": 5,
             "note": "ok",
         }
-        with patch.object(thumbnail, "start_oneshot_photo_tunnel_sync", return_value=fake_tunnel):
-            step2 = await plan_thumbnail(
+        tunnel_args: list[dict] = []
+
+        def _capture_tunnel(sp, **kw):
+            tunnel_args.append({"source_path": sp, **kw})
+            return fake_split_tunnel
+
+        with patch.object(thumbnail, "start_oneshot_photo_tunnel_sync", side_effect=_capture_tunnel):
+            step2_split = await plan_thumbnail(
                 source_path=str(cover_src),
                 title_lines=["성수동 파스타 맛집", "주말 런치 웨이팅 팁"],
                 topic="맛집",
+                style_id="41",
+                extra_source_paths=step1["split_source_paths"],
+                custom_design_note="글자 간격을 넉넉하게",
                 user_confirmed=True,
             )
-        steps_text = "\n".join(step2["canva_steps"])
+        steps_text = "\n".join(step2_split["canva_steps"])
+        hist_after = thumbnail.load_style_history_sync()
         check(
-            "2단계 plan_thumbnail(user_confirmed=True): Canva MCP 브리프·아티팩트 금지·로그인 안내 반환",
-            step2["status"] == "ready_for_canva"
-            and step2["tunnel"]["upload_url"] == fake_tunnel["upload_url"]
-            and "upload-asset-from-url" in steps_text
+            "2단계 분할 시안 정상 확정: Canva 브리프·custom_design_note·split 배경 터널·recent_confirmed 기록",
+            step2_split["status"] == "ready_for_canva"
+            and step2_split["style"]["style_id"] == "ref_41"
+            and len(step2_split["split_source_paths"]) == 3
+            and tunnel_args
+            and tunnel_args[0]["layout_mode"] == "split_4"
+            and len(tunnel_args[0]["extra_paths"]) == 3
+            and "글자 간격을 넉넉하게" in step2_split["canva_prompt"]
+            and "4장 사진" in step2_split["canva_prompt"]
             and "아티팩트 생성 금지" in steps_text
             and "커넥터(Connectors)" in steps_text
-            and "import_canva_thumbnail" in steps_text,
+            and hist_after["recent_confirmed"][0] == "ref_41",
+        )
+
+        with patch.object(thumbnail, "start_oneshot_photo_tunnel_sync", side_effect=_capture_tunnel):
+            step2_inset = await plan_thumbnail(
+                source_path=str(cover_src),
+                title_lines=["성수동 파스타 맛집"],
+                topic="맛집",
+                style_id="remix_inset_italic",
+                extra_source_paths=step1["split_source_paths"],
+                user_confirmed=True,
+            )
+        check(
+            "2단계 원형 인셋(inset_circle) 확정 시 실제 합성 2장 기준(보조 1장·'2장 사진') 일치",
+            len(step2_inset["split_source_paths"]) == 1
+            and "2장 사진" in step2_inset["canva_prompt"]
+            and len(tunnel_args[-1]["extra_paths"]) == 1,
+            f"extra_cnt={len(step2_inset['split_source_paths'])}",
         )
 
         # 3. cloudflared 미설치 시 graceful manual_drag 폴백
@@ -237,6 +329,7 @@ async def run() -> int:
                 source_path=str(cover_src),
                 title_lines=["성수동 파스타"],
                 topic="맛집",
+                style_id="ref_31",
                 user_confirmed=True,
             )
         check(
@@ -247,31 +340,27 @@ async def run() -> int:
             and "brew install cloudflared" in step2_fb["tunnel"]["note"],
         )
 
-        # 4. OneShotImageServer 실제 HTTP 동작: 잘못된 토큰 404, HEAD 쿼터 비소모, GET 2회 200, 3회 410
+        # 4. OneShotImageServer 실제 HTTP 동작
         jpg_bytes = thumbnail.prepare_tunnel_jpeg_bytes(cover_src)
         exhausted = threading.Event()
         srv = thumbnail.OneShotImageServer(jpg_bytes, max_gets=2, on_exhausted=exhausted.set)
         try:
-            # 잘못된 경로 -> 404
             got_404 = False
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/wrong.jpg", timeout=5)
             except urllib.error.HTTPError as e:
                 got_404 = e.code == 404
 
-            # HEAD -> 200 (get_count 증가 안 함)
             head_req = urllib.request.Request(srv.local_url, method="HEAD")
             with urllib.request.urlopen(head_req, timeout=5) as hresp:
                 head_ok = hresp.status == 200 and hresp.headers.get("Content-Type") == "image/jpeg"
             after_head_count = srv.get_count
 
-            # GET 1회, 2회 -> 200 동일 바이트
             with urllib.request.urlopen(srv.local_url, timeout=5) as r1:
                 g1 = r1.read()
             with urllib.request.urlopen(srv.local_url, timeout=5) as r2:
                 g2 = r2.read()
 
-            # GET 3회 -> 410 Gone
             got_410 = False
             try:
                 urllib.request.urlopen(srv.local_url, timeout=5)
@@ -286,15 +375,15 @@ async def run() -> int:
         finally:
             srv.close()
 
-        # 4-1. 동일 사진 재호출 시 기존 활성 터널 재사용 (Cloudflare 429 속도 제한 원천 차단)
-        spawn_count = []
+        # 4-1. 동일 구성 재호출 시 기존 터널 재사용, 보조 사진/레이아웃이 다르면 새 터널 시작
+        spawn_keys: list[str] = []
 
         class _FakeAliveTunnel:
             def __init__(self, image_bytes, cf_bin, ttl_sec=120, source_key=""):
-                spawn_count.append(source_key)
+                spawn_keys.append(source_key)
                 self.source_key = source_key
                 self.ttl_sec = ttl_sec
-                self.public_base_url = "https://reuse-demo.trycloudflare.com"
+                self.public_base_url = f"https://reuse-{len(spawn_keys)}.trycloudflare.com"
                 self.server = type(
                     "_S",
                     (),
@@ -305,7 +394,6 @@ async def run() -> int:
                     },
                 )()
                 self._closed = False
-                self._refreshed = 0
 
             @property
             def upload_url(self) -> str:
@@ -317,7 +405,6 @@ async def run() -> int:
             def refresh_ttl(self, ttl_sec: int) -> bool:
                 if self._closed:
                     return False
-                self._refreshed += 1
                 self.server.reset_quota()
                 return True
 
@@ -327,20 +414,22 @@ async def run() -> int:
         thumbnail.close_active_tunnel()
         with patch.object(thumbnail, "find_cloudflared", return_value="/opt/homebrew/bin/cloudflared"), \
                 patch.object(thumbnail, "OneShotCloudflaredTunnel", _FakeAliveTunnel):
-            t1 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src)
-            t2 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src)
-            t3 = thumbnail.start_oneshot_photo_tunnel_sync(photo_2)
+            t1 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_2, photo_3], layout_mode="split_4")
+            t2 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_3, photo_2], layout_mode="split_4")
+            t3 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_2, photo_4], layout_mode="split_4")
+            t4 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, layout_mode="full")
         thumbnail.close_active_tunnel()
         check(
-            "동일 사진 재호출 시 기존 cloudflared 터널 재사용(429 방지)·다른 사진은 새 터널 시작",
-            len(spawn_count) == 2
+            "터널 재사용 키 격리: 동일 분할 조합 재사용 · 다른 보조사진/단일모드는 새 터널 시작",
+            len(spawn_keys) == 3
             and t1["upload_url"] == t2["upload_url"]
             and t2.get("reused") is True
-            and t3.get("reused") is not True,
-            f"spawns={len(spawn_count)}, t2_reused={t2.get('reused')}",
+            and t3.get("reused") is not True
+            and t4.get("reused") is not True,
+            f"spawns={len(spawn_keys)}",
         )
 
-        # 5. import_canva_thumbnail 통합 검증 (로컬 Mock Canva 서버 + 실제 SSRF/화이트리스트 유지)
+        # 5. import_canva_thumbnail 통합 검증
         mock_canva = _MockCanvaServer(_make_png_with_gps())
         real_validate = thumbnail.validate_canva_export_url_sync
 
@@ -352,17 +441,15 @@ async def run() -> int:
         try:
             gref = (await get_style_guide(topic="맛집", refresh=False))["writing_ref"]
 
-            # 5-0. user_approved_final=False(기본) 호출 시 다운로드 없이 최종 검토 게이트 차단
             gate_res = await import_canva_thumbnail(f"{mock_canva.base_url}/redirect-ok", guide_ref=gref)
             gate_meta = json.loads(gate_res[0])
             check(
-                "import_canva_thumbnail(user_approved_final=False) 최종 검토 미승인 차단(STOP_AND_WAIT_FOR_CANVA_REVIEW)",
+                "import_canva_thumbnail(user_approved_final=False) 최종 검토 미승인 차단",
                 len(gate_res) == 1
                 and gate_meta["status"] == "needs_user_review"
                 and gate_meta["action_required"] == "STOP_AND_WAIT_FOR_CANVA_REVIEW",
             )
 
-            # 5-1. user_approved_final=True + save_to_folder 미지정 → last_plan.json 기반 <글 폴더>/썸네일/ 자동 저장 통일
             with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
                 res_list = await import_canva_thumbnail(
                     f"{mock_canva.base_url}/redirect-ok",
@@ -387,7 +474,6 @@ async def run() -> int:
                 f"path={thumb_path.name}, copy={saved_copy.parent.name}/{saved_copy.name}",
             )
 
-            # 5-2. '썸네일/' 폴더를 직접 넘겨도 썸네일/썸네일 이중 중첩 방지 + scan_folder 재귀 스캔 제외 확인
             with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
                 res_nested = await import_canva_thumbnail(
                     f"{mock_canva.base_url}/good.jpg",
@@ -400,12 +486,11 @@ async def run() -> int:
             check(
                 "'썸네일/' 이중 중첩 방지 및 scan_folder 재귀 스캔 시 '썸네일/' 하위 폴더 제외",
                 nested_copy.parent.resolve() == expected_thumb_dir
-                and len(scanned_again) == 3
+                and len(scanned_again) == 4
                 and all("canva_thumbnail_" not in nm for nm in scanned_names),
-                f"nested_parent={nested_copy.parent.name}, scanned={scanned_names}",
+                f"nested_parent={nested_copy.parent.name}, scanned={len(scanned_again)}",
             )
 
-            # 302 -> SSRF 메타데이터 IP, 302 -> 외부 도메인, 리다이렉트 루프, HTML 응답, 크기 초과 차단
             attack_paths = ["/redirect-ssrf", "/redirect-evil", "/redirect-loop", "/bad-html", "/too-big"]
             attacks_blocked = True
             with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
@@ -417,7 +502,6 @@ async def run() -> int:
                         pass
             check("import_canva_thumbnail: 302 SSRF·외부도메인·루프·비이미지 HTML·10MiB 초과 전면 차단", attacks_blocked)
 
-            # save_to_folder 외부 경로 차단
             outside_save_blocked = False
             with patch.object(thumbnail, "validate_canva_export_url_sync", side_effect=_allow_only_local_mock):
                 try:
@@ -467,10 +551,10 @@ async def run() -> int:
             and not order_warns
             and len(img_blocks) == 3
             and Path(img_blocks[0]["file"]).resolve() == thumb_path.resolve(),
-            f"images={len(img_blocks)}, first={Path(img_blocks[0]['file']).name if img_blocks else None}, order_warns={order_warns}",
+            f"images={len(img_blocks)}, first={Path(img_blocks[0]['file']).name if img_blocks else None}",
         )
 
-        # 7. check_setup(check_browser=False) cloudflared 진단 항목(설치/미설치 모두 ok=True)
+        # 7. check_setup(check_browser=False) cloudflared 진단 항목
         with patch.object(thumbnail, "find_cloudflared", return_value="/opt/homebrew/bin/cloudflared"):
             cs_on = await check_setup(check_browser=False)
             it_on = {c["item"]: c for c in cs_on["checks"]}
