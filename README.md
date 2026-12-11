@@ -51,9 +51,9 @@ naverblog-mcp/
 
 ![Claude Desktop의 메인 에이전트가 로컬 MCP 서버로 Google Drive 사진·영상, Chrome 네이버 자료, 웹 리서치(사람 문체·네이버 AI 브리핑 인용), YouTube 채널 /videos 전략을 수집하고, Gemini와 상호 토의(글쓰기 2R·유튜브 3R) 및 Map 압축을 거치며, 원격 Canva MCP(OAuth)와 일회용 cloudflared 업로드·검증 저장으로 대표 썸네일을 제작하는 아키텍처](./docs/images/claude-gemini-architecture.png)
 
-- **핵심 역할 분리**: `Claude Desktop`은 자료 수집·전략 판단·Canva 썸네일 지시·최종 검증을, `로컬 MCP 서버`는 파일·브라우저 제어와 안전 가드·썸네일 비교 시트/터널을, **`Gemini 4 Neon`(`agy` ACP)**은 공동 기획·요약 압축·**고정 원고 집필(1·2차)**을, `Canva MCP`는 사용자 Canva 계정의 대표 썸네일 제작·편집을 맡습니다.
+- **핵심 역할 분리**: `Claude Desktop`은 자료 수집·전략 판단·Canva 썸네일 지시·최종 검증을, `로컬 MCP 서버`는 파일·브라우저 제어와 안전 가드·썸네일 비교 시트/터널을, **Gemini 4 Neon**(`agy` ACP)은 공동 기획·요약 압축·**1·2차 고정 원고 집필**을, `Canva MCP`는 사용자 Canva 계정의 대표 썸네일 제작·편집을 맡습니다.
 - **로컬 stdio MCP + 전용 Chrome 프로필**: 비밀번호를 코드나 파일에 저장하지 않고, 사용자가 직접 로그인한 Chrome 프로필만 재사용해 계정 보안과 실제 에디터 호환성을 확보했습니다.
-- **Canva MCP 썸네일 연동(3단계 확인 · 저장 통일)**: 대표 이미지를 지정하면 ① 로컬에서 실제 내 사진에 추천 3종 레이아웃을 입힌 비교 시트를 macOS 미리보기로 보여 주고 문구·스타일을 고르게 한 뒤, ② `cloudflared` 일회용 HTTPS 터널(120초·최대 5회 GET·GPS 제거·동일 사진 재사용)로 Canva에 제작해 **반드시 사용자 최종 검토('캔바 완료')**를 받으며, ③ 확정된 `export-design` URL만 공식 도메인·SSRF·Pillow 검증 후 **해당 글 Google Drive 폴더의 `썸네일/` 하위 폴더**에 자동 저장합니다(`cloudflared` 미설치 시 수동 드래그 폴백).
+- **Canva MCP 썸네일 연동(3단계 확인 · 저장 통일)**: 대표 이미지를 지정하면 ① 로컬에서 실제 내 사진에 추천 6안 레이아웃을 입힌 비교 시트를 macOS 미리보기로 보여 주고 문구·스타일을 고르게 한 뒤, ② `cloudflared` 일회용 HTTPS 터널(120초·최대 5회 GET·GPS 제거·동일 사진 재사용)로 Canva에 제작해 반드시 **사용자 최종 검토**('캔바 완료')를 받으며, ③ 확정된 `export-design` URL만 공식 도메인·SSRF·Pillow 검증 후 **해당 글 Google Drive 폴더의 `썸네일/` 하위 폴더**에 자동 저장합니다(`cloudflared` 미설치 시 수동 드래그 폴백).
 - **왜 비동기 접수(ID 반환 + 10초 폴링)를 쓰는가**: Claude Desktop의 80초 도구 응답 제한을 넘지 않으면서, 토의·원고 생성·임시저장 진행 상황을 안정적으로 추적하기 위해서입니다.
 
 ---
@@ -167,6 +167,28 @@ naverblog-mcp/
 </details>
 
 > 전체 도구의 상세 설명과 계층별 규칙은 [`tools/README.md`](./src/naver_blog_writer/tools/README.md)와 각 하위 폴더(`blog/`·`writing/`·`youtube/`·`system/`)의 `README.md`에서 확인할 수 있습니다.
+
+---
+
+## AI 에이전트 설계 철학 (Single / Multi-Agent Orchestration)
+
+무조건 에이전트 수를 늘리는 멀티에이전트는 **조정 비용**(Coordination Tax)과 **암묵적 결정 충돌**(문체 혼용·중복 서술·브라우저 충돌)을 키웁니다. 이 프로젝트는 과제의 성격(결정론적 실행 vs 읽기·압축 vs 단일 쓰기 vs 독립 검증)에 따라 **단일 에이전트·격리 멀티에이전트·룰 베이스 코드**의 경계를 명확히 설계했습니다.
+
+![좌측 실사용 런타임 오케스트레이션(Input → Claude Desktop Orchestrator → 결정론적 도구 28개·컨텍스트 격리 토의/압축·Single Writer → 코드 계약 검증 + Human-in-the-Loop → Result)과 우측 별도 분리된 개발·유지보수 단계(Driver 1명 ↔ Clean-Context 독립 리뷰어)를 보여 주는 AI 에이전트 오케스트레이션 다이어그램](./docs/images/agent-orchestration-architecture.png)
+
+### 구간별 구조 선택 근거 (왜 나누고 왜 합쳤는가?)
+
+| 구간 | 적용 구조 | 담당 주체 · 코드 근거 | 설계 이유 |
+|---|---|---|---|
+| **파일·미디어·크롤링·썸네일 시트·저장** | **결정론적 코드** (LLM 0) | 34개 도구 중 **28개** (`media`, `place_reviews`, `thumbnail`, `editor`) | 규칙으로 정확히 처리할 일에 LLM을 붙이지 않아 토큰 낭비와 오류 증폭을 원천 차단합니다. |
+| **네이버 브라우저 조작** | **단일 직렬 실행** | [`browser.py`](./src/naver_blog_writer/core/editor/browser.py) (`asyncio.Lock`) | 영구 Chrome 프로필·에디터 상태 변경은 순차 과제이므로 병렬화를 금지하고 발행 버튼을 이중 차단합니다. |
+| **전략 토의 · 대량 자막 압축** | **컨텍스트 격리** (Context Isolation) | [`editorial_council.py`](./src/naver_blog_writer/core/writing/editorial_council.py) · [`sync_job.py`](./src/naver_blog_writer/youtube/sync_job.py) · [`agy_acp.py`](./src/naver_blog_writer/common/agy_acp.py) | 매 호출 새 임시 세션·도구 권한 전면 차단(`deny: *`)으로 메인 대화창 오염 없이 합의서(`AgreedPlan`)와 180자 구조화 요약만 회수합니다. |
+| **블로그 본문 집필** | **단일 작성자 고정** (Single Writer) | [`gemini_writer.py`](./src/naver_blog_writer/core/writing/gemini_writer.py) (`Gemini 4 Neon`) | 서론·본론·결론을 병렬 분할하지 않고 1명이 확정 `Packet`으로 통째 집필해 문체·호흡·사진 배치의 암묵적 결정 충돌을 없앱니다. |
+| **원고 품질·표절 검증** | **기계적 코드 계약** | [`formatting.py`](./src/naver_blog_writer/core/writing/formatting.py) · [`archive.py`](./src/naver_blog_writer/core/editor/archive.py) · [`draft_review.py`](./src/naver_blog_writer/core/writing/draft_review.py) | LLM 자기점검에 의존하지 않고 85% 표절·메타 문구·협찬 누락·`critical_edits`를 서버 코드로 강제합니다. |
+| **개발 단계 코드 리뷰** | **Driver + Clean-Context Reviewer** | [`code_peer_review.md`](./agents/peer_review/code_peer_review.md) · [`peer_review.py`](./agents/peer_review/scripts/peer_review.py) | 구현자(Driver 1명)의 대화 히스토리를 차단하고, 읽기 전용 새 세션의 Reviewer가 `git diff`와 `CLAUDE.md`만 보고 객관 판정합니다(최대 2R). |
+
+- **실사용 런타임이 메인 오케스트레이션**: 사용자가 글쓰기를 요청(`Input`)하면 메인 오케스트레이터(`Claude Desktop`)가 결정론적 도구 28개, 도구 차단 격리 세션의 토의·압축(Gemini), **Single Writer**(Gemini)를 지휘한 뒤 코드 계약 검증과 사람 승인 게이트를 거쳐 임시저장(`Result`)을 마칩니다.
+- **개발 단계는 별도 엔지니어링 워크플로**: 우측 패널의 코드 수정·리뷰는 블로그 글 작성 시 실행되는 것이 아니라 **코드를 개발·유지보수할 때만** 동작하는 독립 흐름입니다. 구현자(Driver 1명)의 대화 맥락을 끊은 **Clean-Context Reviewer**가 `git diff`와 `CLAUDE.md`만 보고 객관 판정하며, Driver가 최종 타당성을 재검토해 과잉 수정과 무한 루프를 막습니다.
 
 ---
 
