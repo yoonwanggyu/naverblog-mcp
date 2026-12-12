@@ -5,8 +5,8 @@
 > **핵심 규약 (나만의 테스트 프롬프트)**: 모든 에이전트와 개발자는 작업 전후로 반드시 [`TESTING_POLICY.md`](./TESTING_POLICY.md)를 따릅니다.
 
 ## 폴더 구조 (V-모델 4계층)
-- [`unit/`](./unit/README.md) **(L1 단위, 5종)**: 외부 의존 없이 순수 로직·포맷·린트·겹침·폴더/EXIF·피어리뷰 CLI·썸네일 규칙/SSRF 검증
-- [`integration/`](./integration/README.md) **(L2 통합, 7종)**: 로컬 mock 서버·가짜 에디터·Chrome 세션·stdio MCP·OAuth 쿠키 영구화·Canva 썸네일 연동 검증
+- [`unit/`](./unit/README.md) **(L1 단위, 6종)**: 외부 의존 없이 순수 로직·포맷·린트·겹침·폴더/EXIF·피어리뷰 CLI·썸네일 규칙/SSRF·네이버 키워드 검증
+- [`integration/`](./integration/README.md) **(L2 통합, 8종)**: 로컬 mock 서버·가짜 에디터·Chrome 세션·stdio MCP·OAuth 쿠키 영구화·Canva 썸네일·네이버 키워드 검색 연동 검증
 - [`system/`](./system/README.md) **(L3 시스템·무결성, 3종)**: MCP 도구 설명·지침 계약 검증, 실환경 실패 DOM 픽스처 재현, `--live` 읽기 전용 스모크
 - [`acceptance/`](./acceptance/README.md) **(L4 인수)**: 사람이 Claude Desktop에서 최종 확인하는 체크리스트 템플릿 및 수동 라이브 테스트
 - [`fixtures/`](./fixtures/README.md): 실환경 장애에서 개인정보·토큰을 제거해 만든 익명화 DOM 스냅샷 저장소

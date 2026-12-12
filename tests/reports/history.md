@@ -8,6 +8,7 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
+| `2026-12-12 23:55` | [네이버 키워드 10~15개 사전 검색(AI 브리핑·블로그 탭 상위 10개) 및 초안·`fill` 고도화](#2026-12-12-2355--네이버-키워드-1015개-사전-검색ai-브리핑블로그-탭-상위-10개-및-초안fill-고도화) | 자동 통과 · L4 확인 대기 |
 | `2026-12-10 20:45` | [썸네일 6안(선호 17종 중 4 + 조합 2 · 분할 1)·리롤 추천 엔진 개편](#2026-12-10-2045--썸네일-6안선호-17종-중-4--조합-2--분할-1리롤-추천-엔진-개편) | 자동 통과 · L4 확인 대기 |
 | `2026-12-09 15:04` | [협찬 배너 상단·하단 위치 불일치 자동 차단 가드 추가](#2026-12-09-1504--협찬-배너-상단하단-위치-불일치-자동-차단-가드-추가) | 자동 통과 · L4 7/8 통과 |
 | `2026-12-09 14:03` | [썸네일 시각 비교 시트·최종 검토 강제·`썸네일/` 저장 통일 · `history.md` 개편](#2026-12-09-1403--썸네일-시각-비교-시트최종-검토-강제썸네일-저장-통일--이력-가독성-개편) | 자동 통과 · L4 통과 |
@@ -17,6 +18,58 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-12 23:55 — 네이버 키워드 10~15개 사전 검색(AI 브리핑·블로그 탭 상위 10개) 및 초안·`fill` 고도화
+
+### 무엇이 문제였나요?
+- 기존 글 분석 4종(내 글 5 + 경향 10 + 같은 장소 리뷰 10 + 협찬 5)은 문체·포맷·차별화 중심이라, 바뀐 네이버 검색(통합검색 AI 브리핑 인용 + 블로그 탭 상위노출 어순)에 맞춰 글을 쓰기 전에 후보 키워드를 실제 네이버에 검색·검증하는 단계가 없었습니다.
+- 또한 기존 초안 본문에 `"매장 외관 모습이에요"`, `"메뉴판이에요"` 같은 사진 캡션형 중계 문장이 들어가고 `fill` 추천 문구가 15~28자 추상 상투어에 머물러 사용자가 발행 전 직접 지우고 다시 쓰는 불필요한 과정이 많았습니다.
+
+### 어떻게 고쳤나요?
+- **네이버 키워드 10~15개 사전 검색 엔진 & 비동기 MCP 도구 2종 신설**: `core/analysis/search_keywords.py`, `tools/blog/search_keywords.py`, `tools/blog/search_keywords_status.py`를 추가해 통합검색(AI 브리핑 노출 여부·요약 불릿·`'출처 N건 전체보기'` 비-링크 안전 클릭 확장·출처 스니펫·상단 섹션·연관어), 블로그 탭 상위 10개(제목·스니펫·강조 키워드·내 블로그 순위), 보조 자동완성만 SERP로 수집합니다(타인 본문 열람 없음 · 기존 `place_reviews` 및 썸네일 3단계 100% 유지).
+- **트래픽 보호 · 비동기 안정성 · 표절 범위 분리**: 키워드 간 2.5~4.5초 랜덤 휴식·5개마다 6.0~9.0초 배치 휴식, 24시간 원자적 캐시(100% 적중 시 Chrome 미실행 즉시 반환), `browser.is_busy()` 사전 잠금 충돌 차단, CAPTCHA/403/429 즉시 중단, 재귀 URL·로컬 경로·도메인 제거 + 25KiB 바이트 상한 보장, 전건 실패 시 `status="failed"` 및 기존 유효 evidence 보호, `archive.copied_lines()` AI 인용 스니펫 한정 표절 차단을 구현했습니다.
+- **유튜브 `_ctEBxU2CmI` 전략 내재화(A안) + `style/default.md` 0절 최우선순위 반영**: AI 브리핑 3단계 전략, 도입 첫 1~2줄 가치 입증(헛인사 배제), 사진 속 메뉴판·가격표의 본문 텍스트화, `search_keywords` 인사이트의 0절 전략 1순위 적용을 고정 지침·토의·집필 프롬프트에 일괄 동기화했습니다.
+- **초안 "사진 캡션 느낌 탈피" 및 다중 근거 `fill` 3줄 고도화**: `post_analysis.py`·`place_reviews.py`에 6개 구역 표현 재료(`section_expressions`)를 추가하고, `formatting.py`에 엄격 앵커링된 `CAPTION_NARRATION` 린트(20자 이하·무숫자·줄 전체 일치만 감지해 사실 텍스트화 오탐 0건)를 신설했으며, `fill` 추천 문구 3줄을 ① AI 인용·키워드 결합 완결형 / ② 내 말투 생생 경험형 / ③ 상황 추천·솔직 팁형(각 20~48자)으로 고도화했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **왜 독립 세션 리뷰어가 필요했는가 (실증 사례)**: 구현자(Driver)가 직접 코드를 짜고 V-모델 자동 테스트 **17/17 전체 통과**를 확인한 직후였음에도, **구현 대화 맥락을 완전히 차단한 새 세션의 읽기 전용 리뷰어**(Gemini 4 Neon High)에게 설계안과 `git diff`만 넘기자 실사용에서 그대로 장애로 이어질 결함들이 대거 포착됐습니다. 같은 모델이라도 "내가 왜 이렇게 짰는지"에 갇힌 확증 편향을 끊어 주면 테스트 통과 너머의 실환경 버그를 잡아낼 수 있음을 보여 준 사례입니다.
+
+#### 1) Diff 리뷰 1라운드 — 자동 테스트 17/17 통과 후에도 놓쳤던 실제 버그 4건
+1. **AI 브리핑 요약 불릿의 출처 오분류 + `'출처 N건 전체보기'` 외부 `div` 우선 클릭 버그** (`core/analysis/search_keywords.py`)
+   - **놓쳤던 문제**: AI 브리핑 영역(`aiRoot`)에서 출처 카드를 수집할 때 `li` 태그를 포함해 버려, AI 브리핑 요약 불릿 4개가 그대로 `cited_sources`(`source_type='기타'`)로 중복 잡혔습니다. 또한 `'출처 N건 전체보기'` 클릭 스크립트가 안쪽 `<button>`보다 바깥 감싸는 `<div>`를 먼저 찾도록 돼 있었습니다.
+   - **왜 꼭 고쳐야 했는가 (실사용 영향)**: 실제 네이버 통합검색 AI 브리핑은 요약 불릿이 8~12개까지 뜨는데, 불릿이 출처 상한(12건)을 먼저 채워 버리면 **정작 분석해야 할 실제 인용 블로그 출처들이 조용히 잘려 나가는 데이터 손실**이 발생합니다. 바깥 `<div>`를 클릭하면 실제 네이버 React 버튼 핸들러가 반응하지 않아 우측 출처 패널이 아예 열리지 않는 실환경 장애로 이어집니다.
+   - **수정 및 회귀 방지**: `aiRoot` 출처 탐색에서 요약 `li`·중복 불릿·네이버 안내 문구를 제외하고 블로그/방문자/날짜 메타가 있는 실제 출처 카드만 추출하게 고쳤으며, 클릭 대상을 `button, [role="button"]` 최우선으로 변경하고 `fixture_replay_test`(Replay 8: `bullets=4, sources=4`)에 회귀 검증을 고정했습니다.
+2. **`sanitize_for_evidence` 따옴표 안 URL JSON 파싱 크래시 + 25KiB 바이트 상한 초과** (`core/analysis/search_keywords.py`)
+   - **놓쳤던 문제**: `json.dumps()` 문자열 전체에 정규식(`re.sub`)으로 URL을 지우다 보니, JSON 안에 이스케이프된 따옴표와 URL(`"\"https://...\""`)이 함께 들어오면 닫는 따옴표 앞 역슬래시까지 잘라 먹어 **`json.JSONDecodeError` 런타임 크래시**가 발생했습니다. 또 직접 호출 시 로컬 경로(`/Users/...`)가 남았고, 15개 키워드에 AI 브리핑이 길게 붙으면 최종 페이로드가 **25KiB 상한을 넘어 35KiB+까지 팽창**할 수 있었습니다.
+   - **왜 꼭 고쳐야 했는가 (실사용 영향)**: 실제 블로그 스니펫에는 인용 부호(`"`)와 주소가 수시로 섞여 있어, 검색을 다 마치고 글쓰기 패킷에 넣는 순간 **MCP 도구가 크래시해 작업 전체가 실패**하거나, 과도한 토큰 폭증·로컬 경로 유출이 벌어질 수 있는 치명적 결함이었습니다.
+   - **수정 및 회귀 방지**: 문자열 일괄 치환 대신 딕셔너리·리스트·문자열을 재귀 순회하는 `_strip_locations_recursive`로 교체하고, 5단계 크기 축소 로직으로 어떤 입력에서도 `UTF-8 <= 25KiB`를 수학적으로 보장하도록 수정했습니다(`search_keywords_test`에 따옴표 URL 크래시·로컬 경로·15개 초대형 요약 25KiB 상한 회귀 테스트 추가).
+3. **전건 네트워크 예외 실패 시 `status="ready"` 침묵 실패 + 기존 유효 근거 덮어쓰기 + `cache_hits` 모순** (`core/analysis/search_keywords.py`, `tools/blog/search_keywords.py`)
+   - **놓쳤던 문제**: 10개 키워드가 전부 네트워크 예외로 실패(`records=[]`, `errors=[...]`)해도 작업 상태가 `"ready"`(성공)로 반환됐고, 이 빈 요약이 직전에 정상 수집해 둔 `search_keywords` 증거를 덮어써 지워 버렸습니다. 조기 차단(`blocked`) 시에도 실제 분석 건수(`analyzed_count`)보다 `cache_hits` 숫자가 더 크게 표시되는 논리 모순이 있었습니다.
+   - **왜 꼭 고쳐야 했는가 (실사용 영향)**: 메인 에이전트(Claude)가 "키워드 검색 성공"으로 오판하고 빈 근거로 글을 써 버리거나, 일시적 네트워크 오류 한 번으로 정상 수집해 둔 검색 근거까지 통째로 날리는 **침묵 실패**(Silent Failure)였습니다.
+   - **수정 및 회귀 방지**: `actual_cache_hits`로 실제 반환 레코드 기준 적중 수를 계산하고, `not records and errors`이면 `status="failed"`로 명확히 실패 반환하며, `analyzed_count > 0`일 때만 기존 evidence를 교체하도록 보호했습니다(`search_keywords_flow_test` 전건 실패·기존 evidence 보존 회귀 테스트 추가).
+4. **검증 리포트(`latest_report.md`)·누적 이력(`history.md`) 동기화 누락 (Red Line 3)** (`tests/reports/`)
+   - **놓쳤던 문제**: 통합 러너(`--write-report`)가 자동 표만 갱신해 주는 사이에 상단 요약·불변식·L4 체크리스트와 `history.md`가 직전 썸네일 작업 내용 그대로 남아 있었습니다.
+   - **왜 꼭 고쳐야 했는가 (실사용 영향)**: 코드와 자동 테스트만 통과하고 사람 점검용 체크리스트와 이력이 과거 상태로 방치되면, V-모델 L4 인수 검증과 변경 추적 체계가 깨집니다.
+   - **수정**: 리포트 1~5절과 `history.md`를 전면 갱신하고, 앞으로 모든 작업에서 리뷰어 포착 결함을 `history.md`에 기록하도록 `TESTING_POLICY.md`·`tests/reports/README.md` 규약까지 보강했습니다.
+- **추가 단순화·세부 개선 3건**: ① 중복 `active_job()` 호출을 월러스 연산자(`:=`)로 정리, ② 출처 날짜/작성자 분리 시 첫 `·`만이 아니라 모든 가운뎃점(`replace(/·/g, ' ')`) 치환, ③ `analyzed_count == 0` 실패/차단 상태에서 오해 소지가 있는 `guide_ref 만료` 경고 억제.
+
+#### 2) 설계(Plan) 리뷰 1라운드 — 코딩 착수 전에 사전 차단한 설계 결함 5건
+- ① `youtube_guide.md` 수동 편집 시 다음 `/sync-youtube`에서 `items.json`으로 덮어쓰이는 SSOT 충돌 사전 차단(A안 고정 지침 내재화 확정), ② `browser.is_busy()` 선제 충돌 차단·100% 캐시 적중 시 Chrome 미실행 패스트패스·`asyncio.to_thread` 디스크 I/O 비동기화·evidence `replace` 정책 설계, ③ `archive.comparison_posts()`에 150편이 섞여 겹침 경고가 폭증하는 오염 차단(AI 인용 스니펫만 `copied_lines()` 85% 표절 검사에 한정), ④ `CAPTION_NARRATION` 정규식이 사실 텍스트화 문장(`"메뉴판 기준 18,900원이에요"`)을 오탐하지 않도록 20자 이하·무숫자·줄 전체 일치로 엄격 앵커링, ⑤ 신규 테스트 스위트의 `tests/run_integrity.py` 누락 사전 방지.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: **PASS 17 · FAIL 0 · SKIP 1** (`--live` 미지정 — `ruff` 통과, `formatting_test` 90/90, `search_keywords_test` 15/15, `search_keywords_flow_test` 9/9, `place_blog_test` 50+, `mcp_contract_test` 20/20, `fixture_replay_test` 8/8 포함 전체 통과)
+- **상호 코드 리뷰**: 독립 세션 읽기 전용 **Gemini 4 Neon (High)** Plan 2라운드 `APPROVE` + Diff 2라운드 **`APPROVE`** (위 Plan 5건 + Diff 4건 + 단순화/세부 3건 전부 수정·회귀 검증 완료)
+- **사람 최종 확인(L4)**: 실제 Chrome 네이버 검색 10개+ 키워드 DOM 파싱·CAPTCHA 미발생 확인 및 실제 초안 캡션 탈피·`fill` 실사용 품질 확인 대기(`[latest_report.md](./latest_report.md)` D-1, D-2)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- 신규: `core/analysis/search_keywords.py`, `tools/blog/search_keywords.py`, `tools/blog/search_keywords_status.py`, `tests/unit/search_keywords_test.py`, `tests/integration/search_keywords_flow_test.py`, `tests/fixtures/naver_nexearch_ai_briefing.html`, `tests/fixtures/naver_blog_tab_top10.html`
+- 수정: `core/editor/browser.py`(`is_busy`), `core/editor/archive.py`(AI 인용 스니펫 `copied_lines` 한정), `core/analysis/post_analysis.py`·`place_reviews.py`·`tools/blog/place_reviews.py`(`section_expressions`), `core/writing/formatting.py`(`CAPTION_NARRATION`), `core/writing/editorial_council.py`(`AgreedPlan.ai_briefing_strategy`), `core/writing/writing_packet.py`, `core/writing/writing_rules.py`, `tools/__init__.py`(36개), `server.py`, `prompts/write.py`, `style/default.md`, `agents/writing_discussion/write_method_discussion.md`, `CLAUDE.md`, `README.md`, 각 폴더 `README.md`, `tests/run_integrity.py` 및 기존 테스트 스위트
+
+</details>
 
 ---
 

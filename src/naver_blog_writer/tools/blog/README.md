@@ -1,4 +1,4 @@
-# `tools/blog/` — 글감 수집 · 블로그 분석 · 썸네일 · 임시저장 MCP 도구 (18개)
+# `tools/blog/` — 글감 수집 · 블로그 분석 · 썸네일 · 임시저장 MCP 도구 (20개)
 
 블로그 글쓰기 준비(가이드·폴더·사진/영상·장소·리뷰·협찬·리서치)부터 최종 임시저장 접수·상태 조회까지 담당하는 MCP 도구 폴더입니다.
 
@@ -18,9 +18,11 @@
 - `plan_thumbnail.py`: 대표 이미지 지정 시 1단계(`user_confirmed=False`)에서 실제 대표사진 기반 **6안(선호 17종 중 4안 + 조합 오리지널 2안 · 같은 글 폴더 분할 1안 포함)** 시각 비교 시트를 생성·macOS 미리보기로 띄워 문구·스타일을 확인받고(`reroll=True` 재추천·`style_ids` 지정·`show_all_styles=True` 17종 전체 지원), 승인 후 2단계(`user_confirmed=True`, 분할 시안은 1단계 `split_source_paths`를 `extra_source_paths`로 명시 전달)에서 일회용 `cloudflared` 업로드 주소와 Canva MCP 디자인 브리프 반환
 - `import_canva_thumbnail.py`: 사용자가 Canva 편집 링크에서 직접 확인·수정 후 `'캔바 완료'`를 알린 뒤에만(`user_approved_final=True` 강제 게이트) `export-design` URL을 공식 도메인·SSRF·Pillow 검증해 로컬 캐시 및 해당 글 Google Drive 폴더 내 `썸네일/` 하위 폴더에 자동 저장 통일
 
-### 장소 · 리뷰 · 협찬 · 리서치 (6개)
+### 장소 · 리뷰 · 키워드 검색 · 협찬 · 리서치 (8개)
 - `find_place.py`: 네이버 지도에서 장소 검색 및 사진 GPS 좌표 거리 대조(`place_block` 반환)
-- `place_reviews.py`: 같은 장소 최신 블로그 리뷰 10편 분석(차별점 `less_covered`·사실 후보·감상 샘플)
+- `place_reviews.py`: 같은 장소 최신 블로그 리뷰 10편 분석(차별점 `less_covered`·사실 후보·구역별 표현 `section_expressions`·감상 샘플)
+- `search_keywords.py`: 네이버 키워드 10~15개 사전 검색 비동기 접수(통합검색 AI 브리핑 요약·출처 스니펫·블로그 탭 상위 10개 SERP 분석, 휴식·배치 쿨다운·24시간 캐시·100% 캐시 즉시 반환)
+- `search_keywords_status.py`: 접수된 네이버 키워드 사전 검색(`search_id`) 진행률과 완료 결과 조회
 - `sponsor_reviews.py`: 협찬 사이트·플랫폼을 언급한 공개 블로그 5편의 구성·표기 패턴 분석
 - `fetch_sponsor_banner.py`: 사용자가 직접 제공한 협찬 체험단 캠페인 URL 1건에서 배너(`banner_ref`)·가이드라인 수집(비로그인 시 로그인 창 자동 오픈 및 중단, 미사용 초대권 감지 시 초대권 창 오픈 및 사용자 직접 사용처리 대기, 세션 쿠키 영구화 포함)
 - `load_research.py`: 저장된 웹 리서치 노트(`사람 글쓰기`, `네이버 AI 브리핑` 등) 조회 및 30일 경과 여부 확인

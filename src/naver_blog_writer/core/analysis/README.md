@@ -1,4 +1,4 @@
-# `core/analysis/` — 네이버 블로그 · 장소 · 리뷰 · 경향 · 협찬 배너 분석 (7개)
+# `core/analysis/` — 네이버 블로그 · 장소 · 리뷰 · 키워드/AI 브리핑 · 경향 · 협찬 배너 분석 (8개)
 
 공개 네이버 블로그 글, 네이버 지도, 사용자가 직접 제공한 협찬 캠페인 페이지에서 글쓰기 근거·차별화 포인트·문체 통계·협찬 배너를 추출하는 폴더입니다.
 
@@ -6,7 +6,8 @@
 - `blog_reader.py`: 내 블로그(`NAVER_BLOG_ID`) 같은 카테고리 최근 5편 분석 및 `my_style.md`(10절) 생성
 - `post_analysis.py`: 공개 블로그 글 1편의 분량·소제목·어미·구어체·줄 길이·사진 배치(`se-image*`) 집계 공용 모듈
 - `place.py`: 네이버 지도 장소 검색 및 사진 GPS 좌표 거리 비교
-- `place_reviews.py`: 같은 장소 최신 블로그 리뷰 10편 요약(`less_covered`, `feeling_samples`) 및 24시간 겹침 캐시
+- `place_reviews.py`: 같은 장소 최신 블로그 리뷰 10편 요약(`less_covered`, 구역별 표현 재료 `section_expressions`, `feeling_samples`) 및 24시간 겹침 캐시
+- `search_keywords.py`: 네이버 통합검색(AI 브리핑 요약·출처 스니펫·연관검색어)·블로그 탭 상위 10개 SERP 및 보조 자동완성 사전 분석(키워드 10~15개, 휴식·배치 쿨다운, 24시간 원자적 캐시, CAPTCHA 즉시 중단, 비동기 잡 `SearchJob`, 25KiB 압축 부착)
 - `sponsor_reviews.py`: 협찬 플랫폼 언급 공개 블로그 5편 구성·표기 위치 분석 및 24시간 겹침 캐시
 - `sponsor_banner.py`: 사용자가 직접 제공한 협찬 체험단 캠페인 URL 1건에서 배너(이미지·링크)와 가이드라인을 읽기 전용 추출(6개 주요 체험단 로그인 URL 프리셋·클립보드 HTML 스니펫 및 순수 이미지 URL 추출·미사용 초대권/체험권 `voucher_unused` 감지·PHP 테이블 `'스폰서배너'` 및 비활성 탭 패널 폴백 추출·HTTP 403 차단 판정·SSRF 차단·`max_redirects=0` 리다이렉트 재검증·24시간 원자적 캐시·HTML 이스케이프 재조립)
 - `trends.py`: 주제별 최근 30일 반응(공감+댓글×2) 상위 10편 경향·자연 어미 통계(부록 B, 7일 캐시)
@@ -14,6 +15,6 @@
 ## 이 폴더만의 세부 규칙
 - 공개 블로그·지도·캠페인 페이지 읽기는 반드시 `core.editor.browser.browser_session()`을 통해 수행합니다.
 - 타인 블로그 본문 원문은 외부로 반환하지 않으며, 겹침 검사용 캐시(`place_reviews/`, `sponsor_reviews/`)는 24시간 만료 자동 삭제·글 주소 미저장 원칙을 지킵니다.
-- `READ_OTHER_BLOGS=false`일 때는 `place_reviews`, `sponsor_reviews`, `trends` 수집을 생략합니다(단, `sponsor_banner.py`는 사용자가 직접 제공한 자신의 캠페인 URL 1건만 여는 예외이므로 동작).
+- `READ_OTHER_BLOGS=false`일 때는 `place_reviews`, `search_keywords`, `sponsor_reviews`, `trends` 수집을 생략합니다(단, `sponsor_banner.py`는 사용자가 직접 제공한 자신의 캠페인 URL 1건만 여는 예외이므로 동작).
 - `sponsor_banner.py`는 외부 사이트 버튼 클릭·링크 따라가기·크롤링을 금지하며, `http`/`https` 외 스킴과 사설·루프백·메타데이터 IP를 차단합니다.
 - 이 폴더의 `__init__.py`는 빈 파일로 유지합니다.

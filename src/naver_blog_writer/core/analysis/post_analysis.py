@@ -75,6 +75,23 @@ _FEELING = re.compile(r"맛있|맛나|좋았|좋아|좋더|추천|아쉬|부드�
                       r"따뜻|감성|힐링|재방문|또 가|또 오|가성비|푸짐|신선|고소|담백|진하|짰|짜다|짜서|짭짤|달달|달아|달았|달지|불편|좁|시끄|"
                       r"웨이팅|기다")
 _NOT_FEELING = re.compile(r"위치|출구|주소|\d+\s?층|도보|번지|로\s?\d+")   # 위치 설명 줄은 감상이 아님
+# 감상·경험 줄의 구역 분류(_NOT_FEELING과 충돌하지 않는 6개 구역)
+FEELING_SECTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("메뉴·맛", re.compile(r"맛있|맛나|고소|담백|진하|부드럽|바삭|촉촉|쫄깃|짰|짜다|짜서|짭짤|달달|달아|달았|달지|신선|푸짐|양이|넉넉|메뉴|코스|소스|안주|꼬치|국물")),
+    ("내부·좌석", re.compile(r"내부|좌석|자리|테이블|카운터|룸|넓|좁|쾌적|단체|소파|편하|편했|불편")),
+    ("웨이팅·팁", re.compile(r"웨이팅|기다|예약|캐치테이블|주차|시끄|비싸|비쌌|가성비|꿀팁|2차|점심|저녁|평일|주말")),
+    ("서비스·친절", re.compile(r"친절|불친절|서비스|응대|설명|리필|깔끔|정갈|깨끗|청결")),
+    ("외관·분위기", re.compile(r"외관|간판|분위기|감성|인테리어|조명|예쁘|예뻤|아늑|조용|힐링|뷰|따뜻")),
+    ("총평", re.compile(r"재방문|또\s?가|또\s?오|만족|추천|최고|아쉬|좋았|좋아|좋더")),
+)
+
+
+def classify_feeling_section(line: str) -> str:
+    """감상·경험 줄을 fill 추천 문구 구역 6종 중 하나로 분류합니다."""
+    for name, pat in FEELING_SECTIONS:
+        if pat.search(line):
+            return name
+    return "총평"
 IMPRESSION_WORDS = {
     "장점": {"맛": r"맛있|맛나|고소|담백|진하", "식감": r"부드럽|바삭|촉촉|쫄깃", "깔끔, 정갈": r"깔끔|정갈", "친절": r"친절",
              "넓음, 편안": r"넓|아늑|편하|편했", "뷰, 분위기": r"뷰|예쁘|예뻤|감성|분위기|조용", "가성비, 양": r"가성비|푸짐|양이|넉넉",
@@ -203,12 +220,17 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
     lens = [len(x) for x in lines]
     info = []
     feelings = []
+    feelings_by_section: dict[str, list[str]] = {}
     for ln in lines:
         is_info = ((_INFO_WORD.search(ln) and _INFO_VALUE.search(ln)) or _TIME_RANGE.search(ln)) and not _OPINION.search(ln)
         if len(ln) <= 60 and is_info and ln not in info:
             info.append(ln)
         elif 8 <= len(ln) <= 60 and _FEELING.search(ln) and not _NOT_FEELING.search(ln) and ln not in feelings:
             feelings.append(ln)
+            sec = classify_feeling_section(ln)
+            bucket = feelings_by_section.setdefault(sec, [])
+            if len(bucket) < 3 and sum(len(v) for v in feelings_by_section.values()) < 10:
+                bucket.append(ln)
     return {
         "title": _clean(data.get("title")),
         "title_features": title_features(_clean(data.get("title"))),
@@ -237,7 +259,8 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
         "tags": len(data.get("tags") or []),
         "topics": [name for name, pat in TOPICS.items() if re.search(pat, body)],
         "info_lines": info[:8],
-        "feeling_lines": feelings[:6],   # 감상 줄(60자 이하, 최대 6개): 추천 문구 재료
+        "feeling_lines": feelings[:6],   # 감상 줄(60자 이하, 최대 6개): 추천 문구 재료(하위 호환)
+        "feeling_lines_by_section": feelings_by_section,   # 구역별 감상·팁 재료(최대 10개)
         "body_lines": lines,   # 겹침 검사용. Claude에게 돌려주는 요약에는 넣지 않습니다.
     }
 

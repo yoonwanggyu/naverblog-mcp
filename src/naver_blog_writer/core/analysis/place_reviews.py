@@ -119,6 +119,30 @@ def _impressions(reviews: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return out
 
 
+def _section_expressions(reviews: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """같은 장소 리뷰의 감상·팁 재료를 구역별(최대 5줄, 전체 최대 25줄)로 구조화합니다."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    seen: set[str] = set()
+    total = 0
+    for r in reviews:
+        by_sec = r["analysis"].get("feeling_lines_by_section") or {}
+        if not by_sec:
+            # 이전 분석 구조 폴백
+            for ln in r["analysis"].get("feeling_lines") or []:
+                sec = post_analysis.classify_feeling_section(ln)
+                by_sec.setdefault(sec, []).append(ln)
+        for sec, lines in by_sec.items():
+            bucket = out.setdefault(sec, [])
+            for ln in lines:
+                key = _norm(ln)[:30]
+                if not key or key in seen or len(bucket) >= 5 or total >= 25:
+                    continue
+                seen.add(key)
+                bucket.append({"date": r.get("date"), "line": ln})
+                total += 1
+    return {k: v for k, v in out.items() if v}
+
+
 def summarize(place_name: str, place_id: str, reviews: list[dict[str, Any]]) -> dict[str, Any]:
     """Claude에게 돌려줄 요약. 본문 문장은 넣지 않고 수치, 제목, 소제목, 정보 줄만 담습니다."""
     stats = [r["analysis"] for r in reviews]
@@ -143,8 +167,9 @@ def summarize(place_name: str, place_id: str, reviews: list[dict[str, Any]]) -> 
             "photo_layout(개별, 나란히, 콜라주, 슬라이드 배치 통계)은 사진 배치를 정할 때의 참고 자료다. 내 사진 이름 묶음과 함께 보고 가독성 있게 고른다.",
             "info_lines의 가격, 영업시간, 주차, 예약은 최근 6개월 안의 리뷰 2곳 이상이 같은 값일 때만 쓴다. 아니면 [[확인필요]].",
             "less_covered(다른 리뷰가 덜 다룬 내용)를 내 사진과 메모로 채울 수 있으면 그 부분을 더 자세히 써서 차별점을 만든다.",
-            "impressions와 feeling_samples(다른 방문자의 감상)는 fill 추천 문구의 재료로 적극 쓴다. 여러 리뷰가 말한 장점, 아쉬움, 팁을 "
-            "추천 문구 후보로 넣되 문장은 내 말로 바꾼다(3어절 이상 그대로 잇지 않음). 본문(text)에 다른 사람의 평가를 내 경험처럼 쓰지 않는다.",
+            "impressions, section_expressions, feeling_samples(구역별 다른 방문자의 감상·팁 재료)는 fill 추천 문구의 재료로 적극 쓴다. "
+            "여러 리뷰가 말한 장점·아쉬움·구체 메뉴·상황 팁을 네이버 검색 키워드·내 블로그 말투와 결합해 내 말로 재구성한다(3어절 이상 그대로 잇지 않음). "
+            "본문(text)에 다른 사람의 평가를 내 경험처럼 쓰지 않는다.",
         ],
         "format_summary": agg,
         "photo_layout": post_analysis.layout_text(agg.get("photo_layout", {})),
@@ -152,6 +177,7 @@ def summarize(place_name: str, place_id: str, reviews: list[dict[str, Any]]) -> 
         "less_covered": less,
         "price_agreed_recent": agreed,
         "impressions": _impressions(reviews),
+        "section_expressions": _section_expressions(reviews),
         "feeling_samples": [{"date": r["date"], "line": ln} for r in reviews for ln in r["analysis"].get("feeling_lines", [])][:15],
         "reviews": [{
             "date": r["date"], "title": r["title"], "url": r["url"],

@@ -61,6 +61,23 @@ AI_CLICHE = re.compile(
 )
 # 음식 생김새를 사진 보고 해설하는 줄(음식 이름과 설명은 fill의 추천 문구로만 씁니다)
 PHOTO_NARRATION = re.compile(r"접시|한\s?점|단면|올라가|올라와|놓여|담겨|색이|윤기|모양|빼곡|그을린|껍질|속이\s?꽉|토핑|소스가|소스 위")
+# 가격·시간·거리·수량 등 구체 정보 없이 사진 속 사물만 건조하게 호명하는 짧은 캡션형 단문(20자 이하·숫자 없음·줄 전체 일치만 감지)
+CAPTION_NARRATION = re.compile(
+    r"^(?:가게|매장|식당|카페|주문한|기본|전체|안쪽)?\s*"
+    r"(?:외관|입구|간판|내부|실내|홀|좌석|메뉴판|테이블\s*세팅|기본\s*세팅|상차림|음식|메뉴|비주얼)\s*"
+    r"(?:모습|전경|풍경|사진|컷)?\s*"
+    r"(?:이에요|예요|입니다|[이가]\s*나왔어요|[이가]\s*보여요)$"
+)
+_CAPTION_TAIL = re.compile(r"[\s.!?~,…:;)\]^ㅎㅋㅠㅜ]+$")
+
+
+def is_caption_narration(line: str) -> bool:
+    """가격·시간·거리 등 구체 정보 없이 사진 대상을 건조하게 호명하는 짧은 캡션 줄인지 판별합니다."""
+    plain = _EMOJI.sub("", visible(clean_line(line or "")))
+    plain = _CAPTION_TAIL.sub("", plain).strip()
+    if not plain or len(plain) > 20 or re.search(r"\d", plain):
+        return False
+    return bool(CAPTION_NARRATION.fullmatch(plain))
 # 제목 카테고리별 `.zip |` 접두사 (이모지 + FOOD/CAFE/TRIP/SHOP/DATE.zip | ...)
 TITLE_ZIPS = ("FOOD.zip", "CAFE.zip", "TRIP.zip", "SHOP.zip", "DATE.zip")
 # 제목 맨 앞 협찬/광고 접두사 (대괄호·전각·소괄호·공백 변형 포함)
@@ -457,6 +474,10 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     if narration:
         w.append(f"음식 생김새를 해설하는 줄 {len(narration)}개: {[x[:20] for x in narration[:3]]}. 음식 이름과 설명은 본문에 쓰지 말고 "
                  "fill 블록의 추천 문구로만 넣으세요(스타일 가이드 2-1절).")
+    captions = [x for x in body if is_caption_narration(x)]
+    if captions:
+        w.append(f"사진을 건조하게 중계만 하는 캡션형 줄 {len(captions)}개: {[x[:20] for x in captions[:3]]}. "
+                 "사진만으로 충분하면 글을 비우고, 글을 쓸 때는 확인된 메뉴·가격 텍스트화나 이용 팁·AI 브리핑 핵심 사실 등 독자에게 도움 되는 정보를 쓰세요(3-2절).")
     odd = [b.get("style") for b in blocks if b.get("type") == "quote" and b.get("style") not in (None, "quotation_bubble", "quotation_postit", "quotation_corner")]
     if odd:
         w.append(f"마무리 상자 모양 {odd}: 기본은 말풍선, 포스트잇, 프레임입니다. 사용자가 요청한 모양이면 그대로 둡니다.")

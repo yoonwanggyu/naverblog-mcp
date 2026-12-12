@@ -371,7 +371,7 @@ async def test():
     expected_tools = [
         "get_style_guide", "recent_posts", "list_folders", "scan_media", "view_images", "extract_video_frames",
         "plan_thumbnail", "import_canva_thumbnail",
-        "find_place", "place_reviews", "sponsor_reviews", "fetch_sponsor_banner", "load_research", "save_research",
+        "find_place", "place_reviews", "search_keywords", "search_keywords_status", "sponsor_reviews", "fetch_sponsor_banner", "load_research", "save_research",
         "manage_youtube_channels", "fetch_youtube_updates", "youtube_sync_status", "discuss_youtube_strategy", "save_youtube_guide_updates",
         "discuss_post_plan", "discussion_status", "prepare_writing_packet", "read_writing_packet", "gemini_draft_status",
         "discuss_draft_revision", "revise_gemini_draft", "write_post", "draft_status", "my_post_links", "refresh_trends",
@@ -666,10 +666,18 @@ async def test():
             assert "일치하지 않습니다" in str(e), str(e)
         else:
             raise AssertionError("다른 가이드 참조로 토의가 통과했습니다")
-        agreed = AgreedPlan(**{**s1["feedback"]["recommended_plan"], "discussion_summary": "토의요약_SENTINEL_CLAUDE"})
+        agreed = AgreedPlan(**{
+            **s1["feedback"]["recommended_plan"],
+            "ai_briefing_strategy": ["종로3가 키테 모듬꼬치 6종·좌석 특징을 확인된 사실 범위에서 소제목 직후 완결 단락으로 서술"],
+            "discussion_summary": "토의요약_SENTINEL_CLAUDE",
+        })
+        writing_sources.collection(brief.guide_ref).evidence.append(
+            {"kind": "search_keywords", "summary": {"ai_briefing_keywords": ["종로3가 키테"], "must_cover_candidates": ["모듬꼬치 6종 인기 메뉴"]}}
+        )
         pkt_with_plan = writing_packet.freeze(brief.model_copy(update={"discussion_id": d1["discussion_id"], "agreed_plan": agreed}))
         assert pkt_with_plan.discussion_status == "ready"
         assert "DATE.zip" in pkt_with_plan.text and "토의요약_SENTINEL_CLAUDE" not in pkt_with_plan.text
+        assert "ai_briefing_strategy" in pkt_with_plan.text and "종로3가 키테" in pkt_with_plan.text and len(pkt_with_plan.text.encode("utf-8")) <= 512 * 1024
 
         # Round 1 consensus_ready=False → Round 2 동적 핑퐁 → Round 3 거부
         feature = "council_pingpong"

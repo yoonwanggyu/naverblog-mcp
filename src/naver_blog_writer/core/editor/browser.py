@@ -511,6 +511,15 @@ def start_background_site_login(urls: list[str], timeout_sec: int) -> dict:
     }
 
 
+def is_busy() -> bool:
+    """브라우저 프로필 잠금 또는 백그라운드 로그인 창이 활성화돼 있으면 True."""
+    return (
+        _lock.locked()
+        or (_login_task is not None and not _login_task.done())
+        or (_site_login_task is not None and not _site_login_task.done())
+    )
+
+
 async def close_site_login_if_waiting(wait_sec: float = 8.0) -> bool:
     """대기 중인 외부 사이트 로그인 창이 있으면 정상 종료시켜 쿠키를 디스크에 기록하고 프로필 잠금을 풉니다."""
     task = _site_login_task

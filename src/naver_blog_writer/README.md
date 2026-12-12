@@ -11,11 +11,11 @@
 ## 하위 폴더 구성
 - [`common/`](./common/README.md) **(5개)**: 여러 기능에서 공용으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`)
 - [`youtube/`](./youtube/README.md) **(2개)**: 유튜브 블로그 전략 채널 수집·Map-Reduce 압축·가이드 렌더링 (`guide`, `sync_job`)
-- [`core/`](./core/README.md) **(3개 하위 패키지, 총 22개)**:
+- [`core/`](./core/README.md) **(3개 하위 패키지, 총 23개)**:
   - [`core/editor/`](./core/editor/README.md) **(6개)**: 브라우저 세션·발행 이중 차단·SmartEditor ONE 조작·비동기 임시저장·이력·겹침
-  - [`core/analysis/`](./core/analysis/README.md) **(7개)**: 내 블로그·장소·리뷰·협찬 참고·협찬 배너·최근 30일 경향 분석
+  - [`core/analysis/`](./core/analysis/README.md) **(8개)**: 내 블로그·장소·리뷰·네이버 키워드/AI 브리핑 사전 검색·협찬 참고·협찬 배너·최근 30일 경향 분석
   - [`core/writing/`](./core/writing/README.md) **(9개)**: 스타일 조립·포맷/린트·작성 지침·자료 묶음·Claude↔Gemini 토의·집필·점검·Canva 썸네일 브리프/터널/가져오기
-- [`tools/`](./tools/README.md) **(4개 하위 폴더, 총 34개)**: Claude Desktop이 호출하는 MCP 도구 (`blog/` 18 · `writing/` 7 · `youtube/` 5 · `system/` 4)
+- [`tools/`](./tools/README.md) **(4개 하위 폴더, 총 36개)**: Claude Desktop이 호출하는 MCP 도구 (`blog/` 20 · `writing/` 7 · `youtube/` 5 · `system/` 4)
 - [`prompts/`](./prompts/README.md) **(3개)**: Claude Desktop `+` 메뉴 슬래시 프롬프트 (`/write`, `/research`, `/sync-youtube`)
 
 ## 계층 의존성 규칙

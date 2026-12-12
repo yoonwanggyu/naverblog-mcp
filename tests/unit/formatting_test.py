@@ -277,6 +277,25 @@ check("배너 블록이 있을 때 제목 '내돈내산' 경고 발생", any("�
 lp = f.layout_preview(top_banner_blocks)
 check("layout_preview에 협찬 배너 표시", lp["layout_preview"][0].startswith("협찬 배너("), str(lp["layout_preview"][:2]))
 
+# CAPTION_NARRATION 엄격 앵커링 테스트 (건조 캡션 양성 + 사실 텍스트화/동선 음성 오탐 0건)
+caption_pos = ["매장 외관 모습이에요", "메뉴판이에요", "주문한 음식이 나왔어요", "기본 세팅이에요!", "실내 전경입니다 😊", "테이블 세팅이에요"]
+check("CAPTION_NARRATION 양성 케이스 감지",
+      all(f.is_caption_narration(x) for x in caption_pos),
+      str([(x, f.is_caption_narration(x)) for x in caption_pos]))
+caption_neg = [
+    "4번 출구에서 3분이면 매장 입구가 바로 보여요",
+    "메뉴판 기준 모듬꼬치 6종은 18,900원이에요",
+    "주문 후 10분 만에 음식이 나왔어요",
+    "내부 좌석은 2인 테이블과 단체석으로 넉넉해요",
+    "종로3가 키테 입구는 1층 간판이 잘 보여 찾기 쉬웠어요",
+]
+check("CAPTION_NARRATION 음성 케이스 오탐 0건(사실 텍스트화·동선 보호)",
+      not any(f.is_caption_narration(x) for x in caption_neg),
+      str([(x, f.is_caption_narration(x)) for x in caption_neg]))
+cap_blocks = img + fill + [{"type": "text", "text": "매장 외관 모습이에요\n메뉴판이에요"}] + closing
+cap_w = f.lint(GOOD_TITLE, cap_blocks, GOOD_TAGS, None)
+check("lint에서 사진 중계 캡션형 줄 경미 경고 발생", any("캡션형 줄" in x for x in cap_w), str(cap_w))
+
 failed = [n for n, ok, _ in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} 통과")
 sys.exit(1 if failed else 0)

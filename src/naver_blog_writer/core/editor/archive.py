@@ -17,7 +17,7 @@ import time
 import unicodedata
 from difflib import SequenceMatcher
 
-from naver_blog_writer.core.analysis import blog_reader, place_reviews, sponsor_reviews
+from naver_blog_writer.core.analysis import blog_reader, place_reviews, search_keywords, sponsor_reviews
 from naver_blog_writer.core.writing.formatting import fact_line, is_own_link_intro_line, split_sentences
 
 from ... import config
@@ -111,10 +111,13 @@ def comparison_posts() -> list[dict]:
 
 
 def copied_lines(body: str, place_names: tuple[str, ...] = ()) -> list[str]:
-    """같은 장소 리뷰·협찬 참고 리뷰와 거의 같은(85% 이상) 문장. 다른 사람 글 복제라 치명 항목으로 봅니다."""
+    """같은 장소 리뷰·협찬 참고 리뷰·AI 브리핑 인용 블로그 스니펫과 거의 같은(85% 이상) 문장. 다른 사람 글 복제라 치명 항목으로 봅니다."""
     if not config.READ_OTHER_BLOGS:
         return []
     others = [p for p in comparison_posts() if p["source"] in OTHER_SOURCES]
+    cited = search_keywords.load_recent_cited_snippets()
+    if cited:
+        others = [*others, {"body": "\n".join(cited)}]
     return _near([s for s in _sentences(body, place_names) if len(_norm(s)) >= 12], others)
 
 

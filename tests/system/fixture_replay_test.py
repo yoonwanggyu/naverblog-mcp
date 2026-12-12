@@ -102,6 +102,14 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
             raw = (FIXTURES_DIR / "dinnerqueen_post_use_banner.html").read_text(encoding="utf-8")
             self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
             return
+        if self.path.startswith("/naver-nexearch"):
+            raw = (FIXTURES_DIR / "naver_nexearch_ai_briefing.html").read_text(encoding="utf-8")
+            self._send(200, raw.encode("utf-8"))
+            return
+        if self.path.startswith("/naver-blog-tab"):
+            raw = (FIXTURES_DIR / "naver_blog_tab_top10.html").read_text(encoding="utf-8")
+            self._send(200, raw.encode("utf-8"))
+            return
         if self.path == "/generic-clipboard-attr":
             html_page = (
                 "<!doctype html><html lang='ko'><body>"
@@ -123,6 +131,7 @@ BASE = f"http://127.0.0.1:{httpd.server_address[1]}"
 
 async def main() -> int:
     from naver_blog_writer import config
+    from naver_blog_writer.core.analysis import search_keywords as sk
     from naver_blog_writer.core.analysis import sponsor_banner as sb
     from naver_blog_writer.core.editor.browser import browser_session
     from naver_blog_writer.tools.blog import write_post
@@ -219,6 +228,32 @@ async def main() -> int:
         and post_banner.get("position_hint") == "top"
         and "warning" not in str(post_banner),
         f"status={post_use_res.get('status')}, banner={post_banner}",
+    )
+
+    # 8. 네이버 통합검색 AI 브리핑·출처 패널·블로그 탭 상위 10개 익명화 픽스처 리플레이
+    orig_nex, orig_blog = sk.NEXEARCH_URL, sk.BLOG_TAB_URL
+    try:
+        sk.NEXEARCH_URL = f"{BASE}/naver-nexearch?query={{query}}"
+        sk.BLOG_TAB_URL = f"{BASE}/naver-blog-tab?query={{query}}"
+        async with browser_session(headless=True) as (_ctx, page):
+            rec, block = await sk.analyze_single_keyword(page, "종로3가 키테", ai_wait_s=0.3)
+    finally:
+        sk.NEXEARCH_URL, sk.BLOG_TAB_URL = orig_nex, orig_blog
+    cited_sources = (rec or {}).get("cited_sources") or []
+    check(
+        "실패 재현 픽스처 8: 네이버 통합검색 AI 브리핑 요약·출처 12건 패널 확장(불릿 오분류 0건)·블로그 탭 상위 카드·내 블로그 3위 파싱",
+        block is None
+        and rec is not None
+        and rec.get("has_ai_briefing") is True
+        and len(rec.get("summary_bullets") or []) == 4
+        and len(cited_sources) == 4
+        and not any("인기 메뉴로" in s.get("snippet", "") for s in cited_sources)
+        and not any("·" in s.get("snippet", "") for s in cited_sources)
+        and any(s.get("author") == "스블파" and s.get("is_blog") for s in cited_sources)
+        and len(rec.get("top_posts") or []) == 5
+        and rec.get("my_rank") == 3
+        and "종로3가" in (rec["top_posts"][0].get("highlighted_terms") or []),
+        f"block={block}, my_rank={rec.get('my_rank') if rec else None}, bullets={len(rec.get('summary_bullets') or []) if rec else 0}, sources={len(cited_sources)}",
     )
 
     failed = [n for n, ok, _ in results if not ok]

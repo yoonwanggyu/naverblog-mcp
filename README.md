@@ -29,7 +29,7 @@ naverblog-mcp/
 │   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes)
 │   ├── youtube/                 # 유튜브 채널 수집·Map-Reduce 압축·가이드 생성
 │   ├── core/                    # 네이버 블로그 핵심 로직 (editor/·analysis/·writing/)
-│   ├── tools/                   # Claude가 호출하는 MCP 도구 34개 (blog/·writing/·youtube/·system/)
+│   ├── tools/                   # Claude가 호출하는 MCP 도구 36개 (blog/·writing/·youtube/·system/)
 │   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /sync-youtube)
 ├── agents/
 │   ├── peer_review/             # 코드 작업 상호 리뷰 규약 및 scripts/peer_review.py
@@ -60,13 +60,13 @@ naverblog-mcp/
 
 ### 사용자가 요청하면
 
-![날짜·장소 사진 기반 블로그 글 요청(협찬·대표 썸네일 포함)에서 자료 수집, 대표사진 지정 시 Canva MCP 썸네일 2단계 확인·제작·가져오기, Claude↔Gemini 전략 토의, Gemini 1차 원고와 서버 자동 점검(치명·경미 분류), 수정 토의, Gemini 2차 원고, 치명 항목만 수정한 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
+![날짜·장소 사진 기반 블로그 글 요청(협찬·대표 썸네일 포함)에서 자료 수집(내 글 5·경향 10·장소 리뷰 10·네이버 키워드 10~15개 SERP 사전 검색), 대표사진 지정 시 Canva MCP 썸네일 3단계 확인·제작·썸네일/ 저장, 0절 최우선순위 기반 Claude↔Gemini 전략 토의, 사진 캡션 탈피 및 fill 3줄 고도화가 반영된 Gemini 1차 원고와 서버 자동 점검(치명·경미 분류), 수정 토의, Gemini 2차 원고, 치명 항목만 수정한 임시저장까지 보여 주는 흐름](./docs/images/blog-request-workflow.png)
 
-- **근거 중심 자료 수집**: 같은 카테고리 내 최근 글 5편, 최근 30일 반응 상위 10편(7일 캐시), 같은 장소 리뷰 최대 10편, 리서치 노트(`사람 글쓰기`·`네이버 AI 브리핑`), 협찬 시 참고 리뷰 5편과 체험단 배너(`fetch_sponsor_banner`)를 모아 사실 근거를 고정합니다.
-- **대표 썸네일 3단계 확인 + Canva MCP 제작 · `썸네일/` 저장 통일**: 사용자가 대표 사진을 지정하면 임의로 만들지 않고 ① `plan_thumbnail`이 실제 사진 기반 **6안(선호 17종 중 4안 + 요소 조합 오리지널 2안, 같은 글 폴더 사진 분할 1안 포함; 다른 디자인 요청 시 `reroll=true` 재추천)** 시각 비교 시트를 macOS 미리보기로 띄워 문구·스타일을 고르게 하고, ② 선택 후 Canva 계정에서 제작 뒤 반드시 편집 링크를 보여 주고 `'캔바 완료'` 최종 검토를 기다리며, ③ 승인 후 `import_canva_thumbnail(user_approved_final=true)`로 검증 저장해 **해당 글의 `썸네일/` 하위 폴더**에 자동 보관하고 첫 대표 사진에 배치합니다(Canva 미로그인 시 커넥터 로그인 안내 후 중단).
-- **토의 → 1·2차 집필 분리 (글 집필 주체: `Gemini 4 Neon` 고정)**: 집필 전 텍스트만으로 Claude ↔ Gemini 4 Neon 최대 2라운드 전략 토의를 거친 뒤 **항상 `Gemini 4 Neon`이 1차 원고를 집필**하고, 문제가 있으면 Claude가 직접 고치지 않고 수정 토의를 거쳐 **`Gemini 4 Neon`이 2차 원고를 집필**합니다(집필 최대 2회).
-- **왜 치명/경미와 `fill`을 분리하는가**: 주관 평가(맛·분위기)를 AI가 지어내지 않도록 `fill`(직접 입력 + 추천 문구 3줄)로 분리하고, 2차 원고에서는 경미한 문체 경고는 살린 채 치명 오류(사실 오류·표절·협찬 누락 등)만 `critical_edits` 사유와 함께 고쳐 글의 자연스러움과 안전성을 동시에 지킵니다.
-- **협찬 배너·안전 저장**: 체험단 배너는 로컬 재업로드가 아니라 클립보드 붙여넣기(`clipboard_paste`)로 원본 외부 추적 주소(`img src`)를 유지하며, `dry_run` 점검 후 `draft_status=saved` 확인 시에만 완료로 보고합니다.
+- **근거 중심 자료 수집 + 네이버 키워드 10~15개 사전 검색**: 같은 카테고리 내 최근 글 5편, 최근 30일 반응 상위 10편(7일 캐시), 같은 장소 리뷰 최대 10편(구역별 표현 재료 포함), **네이버 키워드 10~15개 사전 검색**(`search_keywords`: 통합검색 AI 브리핑 요약·출처 스니펫 + 블로그 탭 상위 10개 제목·스니펫·강조 키워드·내 순위 · 2.5~4.5초 휴식·5개마다 6~9초 배치 쿨다운·24시간 캐시 · 타인 본문 미열람), 리서치 노트(`사람 글쓰기`·`네이버 AI 브리핑`), 협찬 시 참고 리뷰 5편과 체험단 배너(`fetch_sponsor_banner`)를 모아 사실 근거를 고정합니다.
+- **0절 최우선 전략 토의 → 1·2차 단일 집필 (`Gemini 4 Neon` 고정)**: 집필 전 텍스트만으로 Claude ↔ Gemini 4 Neon 최대 2라운드 전략 토의를 거칩니다. 이때 **`search_keywords`에서 도출한 상위 키워드·어순·AI 브리핑 3단계 전략을 0절 최우선순위**로 합의하고, 도입 첫 1~2줄 가치 입증(헛인사 배제)과 사진 속 메뉴판·가격표의 본문 텍스트화까지 함께 정한 뒤 **항상 `Gemini 4 Neon`이 1차 원고를 통째 집필**합니다. 문제가 있으면 Claude가 직접 고치지 않고 수정 토의를 거쳐 **`Gemini 4 Neon`이 2차 원고를 집필**합니다(집필 최대 2회).
+- **사진 캡션 탈피 · 다중 근거 `fill` 3줄 · 치명/경미 분리**: `"매장 외관 모습이에요"` 같은 사진 캡션형 중계 문장은 자동 점검(`CAPTION_NARRATION`)으로 걸러 내고, 메모에 없는 맛·분위기 주관 평가는 AI가 지어내지 않도록 `[이 부분에 직접 입력하시기 바랍니다]`와 추천 문구 3줄(`fill`)로 분리합니다. 추천 문구 3줄은 ① AI 인용·키워드 결합 완결형, ② 내 말투 생생 경험형, ③ 상황 추천·솔직 팁형(각 20~48자)으로 생성해 발행 전 수정 부담을 줄였습니다. 2차 원고 이후에는 경미한 문체 경고는 살린 채 치명 오류(타인·AI 출처 85% 표절, 사실 오류, 협찬 누락 등)만 `critical_edits` 사유와 함께 고칩니다.
+- **대표 썸네일 3단계 확인 + Canva MCP 제작 · `썸네일/` 저장 통일**: 사용자가 대표 사진을 지정하면 임의로 만들지 않고 ① `plan_thumbnail`이 실제 사진 기반 **6안**(선호 17종 중 4안 + 요소 조합 오리지널 2안, 같은 글 폴더 사진 분할 1안 포함; 다른 디자인 요청 시 `reroll=true` 재추천) 시각 비교 시트를 macOS 미리보기로 띄워 문구·스타일을 고르게 하고, ② 선택 후 Canva 계정에서 제작 뒤 반드시 편집 링크를 보여 주고 `'캔바 완료'` 최종 검토를 기다리며, ③ 승인 후 `import_canva_thumbnail(user_approved_final=true)`로 검증 저장해 **해당 글의 `썸네일/` 하위 폴더**에 자동 보관하고 첫 대표 사진에 배치합니다(Canva 미로그인 시 커넥터 로그인 안내 후 중단).
+- **협찬 배너 · 안전 저장 · 하단 추천 링크**: 체험단 배너는 로컬 재업로드가 아니라 클립보드 붙여넣기(`clipboard_paste`)로 원본 외부 추적 주소(`img src`)와 상단·하단 위치 일치를 유지하며, 모든 글 하단에 같은 카테고리 내 다른 발행글 1건을 자동 추천하고 `dry_run` 점검 후 `draft_status=saved` 확인 시에만 완료로 보고합니다.
 
 ---
 
@@ -80,7 +80,7 @@ naverblog-mcp/
 
 ---
 
-## MCP 도구 (총 34개)
+## MCP 도구 (총 36개)
 
 기능별로 분류해 두었습니다. **각 항목을 클릭하면 해당 카테고리의 도구 목록이 펼쳐집니다.**
 
@@ -110,12 +110,14 @@ naverblog-mcp/
 </details>
 
 <details>
-<summary><strong>3. 장소 · 리뷰 · 협찬 · 리서치 (7개)</strong> — <code>find_place</code> · <code>place_reviews</code> · <code>sponsor_reviews</code> · <code>fetch_sponsor_banner</code> · <code>load_research</code> · <code>save_research</code> · <code>my_post_links</code></summary>
+<summary><strong>3. 장소 · 리뷰 · 키워드 검색 · 협찬 · 리서치 (9개)</strong> — <code>find_place</code> · <code>place_reviews</code> · <code>search_keywords</code> · <code>search_keywords_status</code> · <code>sponsor_reviews</code> · <code>fetch_sponsor_banner</code> · <code>load_research</code> · <code>save_research</code> · <code>my_post_links</code></summary>
 
 | 도구 | 하는 일 |
 |---|---|
 | [`find_place`](./src/naver_blog_writer/tools/blog/find_place.py) | 네이버 지도에서 지점을 찾고 사진 GPS와 대조해 장소 ID·주소·지도 블록을 반환합니다. |
-| [`place_reviews`](./src/naver_blog_writer/tools/blog/place_reviews.py) | 같은 장소 최신 블로그 리뷰 최대 10편에서 차별점(`less_covered`), 사실 후보, 감상 샘플을 분석합니다. |
+| [`place_reviews`](./src/naver_blog_writer/tools/blog/place_reviews.py) | 같은 장소 최신 블로그 리뷰 최대 10편에서 차별점(`less_covered`), 사실 후보, 구역별 표현 재료(`section_expressions`)를 분석합니다. |
+| [`search_keywords`](./src/naver_blog_writer/tools/blog/search_keywords.py) | 최소 10~15개 후보 키워드로 네이버 통합검색(AI 브리핑·출처 스니펫·연관어)과 블로그 탭 상위 10개를 사전 분석합니다(휴식·배치 쿨다운·24시간 캐시). |
+| [`search_keywords_status`](./src/naver_blog_writer/tools/blog/search_keywords_status.py) | 비동기 접수된 네이버 키워드 사전 검색(`search_id`)의 진행률과 완료 요약을 조회합니다. |
 | [`sponsor_reviews`](./src/naver_blog_writer/tools/blog/sponsor_reviews.py) | 협찬 글 작성 시 협찬 플랫폼을 언급한 공개 블로그 5편의 구성·표기 패턴을 분석합니다. |
 | [`fetch_sponsor_banner`](./src/naver_blog_writer/tools/blog/fetch_sponsor_banner.py) | 사용자가 제공한 협찬 캠페인 URL 1건에서 배너(`banner_ref`, 비활성 탭 포함)와 가이드라인을 수집합니다(비로그인 시 로그인 창 자동 오픈·중단). |
 | [`load_research`](./src/naver_blog_writer/tools/blog/load_research.py) | 저장해 둔 웹 리서치 노트(`사람 글쓰기`, `네이버 AI 브리핑` 등)를 읽고 30일 경과 여부를 확인합니다. |
@@ -174,20 +176,20 @@ naverblog-mcp/
 
 무조건 에이전트 수를 늘리는 멀티에이전트는 **조정 비용**(Coordination Tax)과 **암묵적 결정 충돌**(문체 혼용·중복 서술·브라우저 충돌)을 키웁니다. 이 프로젝트는 과제의 성격(결정론적 실행 vs 읽기·압축 vs 단일 쓰기 vs 독립 검증)에 따라 **단일 에이전트·격리 멀티에이전트·룰 베이스 코드**의 경계를 명확히 설계했습니다.
 
-![좌측 실사용 런타임 오케스트레이션(Input → Claude Desktop Orchestrator → 결정론적 도구 28개·컨텍스트 격리 토의/압축·Single Writer → 코드 계약 검증 + Human-in-the-Loop → Result)과 우측 별도 분리된 개발·유지보수 단계(Driver 1명 ↔ Clean-Context 독립 리뷰어)를 보여 주는 AI 에이전트 오케스트레이션 다이어그램](./docs/images/agent-orchestration-architecture.png)
+![좌측 실사용 런타임 오케스트레이션(Input → Claude Desktop Orchestrator → 결정론적 도구 30개·컨텍스트 격리 토의/압축·Single Writer → 코드 계약 검증 + Human-in-the-Loop → Result)과 우측 별도 분리된 개발·유지보수 단계(Driver 1명 ↔ Clean-Context 독립 리뷰어)를 보여 주는 AI 에이전트 오케스트레이션 다이어그램](./docs/images/agent-orchestration-architecture.png)
 
 ### 구간별 구조 선택 근거 (왜 나누고 왜 합쳤는가?)
 
 | 구간 | 적용 구조 | 담당 주체 · 코드 근거 | 설계 이유 |
 |---|---|---|---|
-| **파일·미디어·크롤링·썸네일 시트·저장** | **결정론적 코드** (LLM 0) | 34개 도구 중 **28개** (`media`, `place_reviews`, `thumbnail`, `editor`) | 규칙으로 정확히 처리할 일에 LLM을 붙이지 않아 토큰 낭비와 오류 증폭을 원천 차단합니다. |
+| **파일·미디어·크롤링·썸네일 시트·저장** | **결정론적 코드** (LLM 0) | 36개 도구 중 **30개** (`media`, `place_reviews`, `search_keywords`, `thumbnail`, `editor`) | 규칙으로 정확히 처리할 일에 LLM을 붙이지 않아 토큰 낭비와 오류 증폭을 원천 차단합니다. |
 | **네이버 브라우저 조작** | **단일 직렬 실행** | [`browser.py`](./src/naver_blog_writer/core/editor/browser.py) (`asyncio.Lock`) | 영구 Chrome 프로필·에디터 상태 변경은 순차 과제이므로 병렬화를 금지하고 발행 버튼을 이중 차단합니다. |
 | **전략 토의 · 대량 자막 압축** | **컨텍스트 격리** (Context Isolation) | [`editorial_council.py`](./src/naver_blog_writer/core/writing/editorial_council.py) · [`sync_job.py`](./src/naver_blog_writer/youtube/sync_job.py) · [`agy_acp.py`](./src/naver_blog_writer/common/agy_acp.py) | 매 호출 새 임시 세션·도구 권한 전면 차단(`deny: *`)으로 메인 대화창 오염 없이 합의서(`AgreedPlan`)와 180자 구조화 요약만 회수합니다. |
 | **블로그 본문 집필** | **단일 작성자 고정** (Single Writer) | [`gemini_writer.py`](./src/naver_blog_writer/core/writing/gemini_writer.py) (`Gemini 4 Neon`) | 서론·본론·결론을 병렬 분할하지 않고 1명이 확정 `Packet`으로 통째 집필해 문체·호흡·사진 배치의 암묵적 결정 충돌을 없앱니다. |
 | **원고 품질·표절 검증** | **기계적 코드 계약** | [`formatting.py`](./src/naver_blog_writer/core/writing/formatting.py) · [`archive.py`](./src/naver_blog_writer/core/editor/archive.py) · [`draft_review.py`](./src/naver_blog_writer/core/writing/draft_review.py) | LLM 자기점검에 의존하지 않고 85% 표절·메타 문구·협찬 누락·`critical_edits`를 서버 코드로 강제합니다. |
 | **개발 단계 코드 리뷰** | **Driver + Clean-Context Reviewer** | [`code_peer_review.md`](./agents/peer_review/code_peer_review.md) · [`peer_review.py`](./agents/peer_review/scripts/peer_review.py) | 구현자(Driver 1명)의 대화 히스토리를 차단하고, 읽기 전용 새 세션의 Reviewer가 `git diff`와 `CLAUDE.md`만 보고 객관 판정합니다(최대 2R). |
 
-- **실사용 런타임이 메인 오케스트레이션**: 사용자가 글쓰기를 요청(`Input`)하면 메인 오케스트레이터(`Claude Desktop`)가 결정론적 도구 28개, 도구 차단 격리 세션의 토의·압축(Gemini), **Single Writer**(Gemini)를 지휘한 뒤 코드 계약 검증과 사람 승인 게이트를 거쳐 임시저장(`Result`)을 마칩니다.
+- **실사용 런타임이 메인 오케스트레이션**: 사용자가 글쓰기를 요청(`Input`)하면 메인 오케스트레이터(`Claude Desktop`)가 결정론적 도구 30개, 도구 차단 격리 세션의 토의·압축(Gemini), **Single Writer**(Gemini)를 지휘한 뒤 코드 계약 검증과 사람 승인 게이트를 거쳐 임시저장(`Result`)을 마칩니다.
 - **개발 단계는 별도 엔지니어링 워크플로**: 우측 패널의 코드 수정·리뷰는 블로그 글 작성 시 실행되는 것이 아니라 **코드를 개발·유지보수할 때만** 동작하는 독립 흐름입니다. 구현자(Driver 1명)의 대화 맥락을 끊은 **Clean-Context Reviewer**가 `git diff`와 `CLAUDE.md`만 보고 객관 판정하며, Driver가 최종 타당성을 재검토해 과잉 수정과 무한 루프를 막습니다.
 
 ---

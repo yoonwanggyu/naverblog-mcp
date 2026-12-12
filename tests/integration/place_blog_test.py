@@ -190,6 +190,10 @@ async def main():
     check("돌려주는 결과에 본문 문장 없음", "카운터 자리에서" not in _json.dumps(r, ensure_ascii=False))
     check("다른 방문자 감상 줄과 장점 집계(추천 문구 재료)", any("가지구이가 달달" in x["line"] for x in r["feeling_samples"])
           and r["impressions"]["장점"].get("맛") == 3, str(r["impressions"]))
+    check("구역별 표현 재료(section_expressions) 구조화 포함",
+          isinstance(r.get("section_expressions"), dict)
+          and any("가지구이가 달달" in x["line"] for x in (r["section_expressions"].get("메뉴·맛") or [])),
+          str(r.get("section_expressions")))
     check("최신 경향에는 감상 줄도 저장하지 않음", "가지구이" not in _json.dumps(trends.load("맛집"), ensure_ascii=False))
     w2 = archive.overlap_warnings("새 제목입니다 전혀 다른", None, None, [], "내 본문입니다 완전히 새로운 이야기\n가지구이가 달달하니 정말 맛있었어요")
     check("추천 문구가 다른 리뷰 문장과 거의 같으면 경고", any("다른 사람 리뷰와 거의 같은 문장" in x for x in w2), str(w2)[:80])

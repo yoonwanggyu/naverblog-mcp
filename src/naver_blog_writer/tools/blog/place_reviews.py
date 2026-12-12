@@ -39,5 +39,5 @@ async def place_reviews(place_id: str, place_name: str = "") -> dict | str:
     # analyze_place의 공개 분석 결과만 사용. 로컬 겹침 검사용 본문 캐시는 조회하지 않습니다.
     summary["writing_ref"] = writing_sources.remember("reviews", {k: summary[k] for k in (
         "place", "reviews_read", "rules", "format_summary", "most_covered", "less_covered", "price_agreed_recent",
-        "impressions", "feeling_samples", "reviews", "listed", "note") if k in summary})
+        "impressions", "section_expressions", "feeling_samples", "reviews", "listed", "note") if k in summary})
     return summary

@@ -38,6 +38,8 @@ def main() -> int:
         import_canva_thumbnail,
         my_post_links,
         plan_thumbnail,
+        search_keywords,
+        search_keywords_status,
         write_post,
     )
 
@@ -89,13 +91,13 @@ def main() -> int:
         "fetch_sponsor_banner.__doc__ · INSTRUCTIONS · /write 동기화 점검",
     )
 
-    # 2. 전체 34개 MCP 도구 & 3개 프롬프트 등록·규약 일치
+    # 2. 전체 36개 MCP 도구 & 3개 프롬프트 등록·규약 일치
     tool_files = sorted(p for p in (SRC / "tools").rglob("*.py") if p.name != "__init__.py")
     reg_names = [m.__name__.split(".")[-1] for m in tools_pkg.TOOLS]
     check(
-        "계약 6: 34개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
-        len(tool_files) == 34
-        and len(reg_names) == 34
+        "계약 6: 36개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
+        len(tool_files) == 36
+        and len(reg_names) == 36
         and set(reg_names) == {p.stem for p in tool_files}
         and all(hasattr(m, "ANNOTATIONS") and callable(getattr(m, m.__name__.split(".")[-1], None)) for m in tools_pkg.TOOLS),
         f"files={len(tool_files)}, reg={len(reg_names)}",
@@ -159,6 +161,21 @@ def main() -> int:
         and ("같은 카테고리" in copy_rules and "intro_text" in copy_rules)
         and ("같은 카테고리" in default_style_md and "‼️☝️잠깐!☝️‼️" in default_style_md),
         "하단 추천 링크 6개 계약 지점 동기화 점검",
+    )
+
+    # 2-3. 네이버 키워드·AI 브리핑 사전 검색 및 초안/추천문구 고도화 계약 무결성
+    sk_doc = search_keywords.search_keywords.__doc__ or ""
+    sk_st_doc = search_keywords_status.search_keywords_status.__doc__ or ""
+    priorities_txt = writing_rules.PRIORITIES
+    check(
+        "계약 12: search_keywords(10~15개·AI 브리핑·블로그 탭 10개·휴식·차단 중단)·0절 최우선순위·캡션 금지·fill 3역할 동기화",
+        ("10개" in sk_doc and "15개" in sk_doc and "AI 브리핑" in sk_doc and "search_keywords_status" in sk_doc and "READ_OTHER_BLOGS=false" in sk_doc)
+        and ("wait_seconds" in sk_st_doc and "search_id" in sk_st_doc)
+        and ("search_keywords" in instructions and "search_keywords_status" in instructions)
+        and ("search_keywords" in prompt_text and "search_keywords_status" in prompt_text)
+        and ("search_keywords" in priorities_txt and "search_keywords" in copy_rules)
+        and ("search_keywords" in default_style_md and "사진 캡션" in default_style_md and "AI 인용·키워드 결합 완결형" in default_style_md),
+        "search_keywords · INSTRUCTIONS · /write · writing_rules · default.md 동기화 점검",
     )
 
     # 3. 보안·절대 규칙 불변식 검증

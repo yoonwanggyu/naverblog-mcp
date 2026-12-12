@@ -1,0 +1,146 @@
+"""L1 단위 테스트: core/analysis/search_keywords.py 검증·캐시·집계·25KiB 압축·차단 감지·archive 표절 한정."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+os.environ["NBW_NO_DOTENV"] = "1"
+tmp = Path(tempfile.mkdtemp(prefix="nbw_sk_unit_"))
+os.environ.update(NBW_HOME=str(tmp / "home"), YOUTUBE_GUIDE_DIR=str(tmp / "home"), NAVER_BLOG_ID="testblog")
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from naver_blog_writer import config  # noqa: E402
+from naver_blog_writer.core.analysis import search_keywords as sk  # noqa: E402
+from naver_blog_writer.core.editor import archive  # noqa: E402
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    results.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else ""))
+
+
+def _expect_val_err(fn, *args, **kwargs) -> bool:
+    try:
+        fn(*args, **kwargs)
+        return False
+    except ValueError:
+        return True
+
+
+def main() -> int:
+    # 1. 키워드 개수·중복·URL/경로 검증
+    base_10 = [f"종로3가 키테 키워드{i}" for i in range(1, 11)]
+    check("키워드 10개 정상 통과 및 NFC 정규화", len(sk.normalize_keywords(base_10)) == 10)
+    check("키워드 9개 거부(최소 10개 강제)", _expect_val_err(sk.normalize_keywords, base_10[:9]))
+    check("중복 제거 후 9개 거부", _expect_val_err(sk.normalize_keywords, [*base_10[:9], "  종로3가   키테  키워드1 "]))
+    check("키워드 16개 거부(최대 15개 강제)", _expect_val_err(sk.normalize_keywords, [f"키워드{i}" for i in range(16)]))
+    check("키워드 URL 유입 차단", _expect_val_err(sk.normalize_keywords, [*base_10[:9], "https://blog.naver.com/x"]))
+    check("키워드 로컬 경로 유입 차단", _expect_val_err(sk.normalize_keywords, [*base_10[:9], "/Users/yoon/test"]))
+
+    # 2. 24시간 원자적 캐시 저장·조회·만료 삭제
+    cdir = tmp / "cache_test"
+    rec = {
+        "keyword": "종로3가 키테",
+        "has_ai_briefing": True,
+        "summary_bullets": ["모듬꼬치 6종과 8종은 인기 메뉴입니다."],
+        "cited_sources": [
+            {"source_type": "네이버 블로그", "author": "스블파", "date": "26.03.09.", "snippet": "모듬꼬치 6종을 주문하고 야키소바 아사히생맥까지 즐겼어요", "is_blog": True},
+            {"source_type": "방문자 리뷰", "author": "방문자", "date": "26.03.26.", "snippet": "가게가 넓고 쾌적해서 정말 좋았어요", "is_blog": False},
+        ],
+        "top_sections": ["AI 브리핑", "플레이스", "블로그·스마트블록"],
+        "related_keywords": ["종로3가 이자카야", "관철동 술집"],
+        "top_posts": [
+            {"rank": 1, "blog_name": "muklog", "is_mine": False, "date_text": "5일 전", "title": "종로3가 키테 이자카야 꼬치 후기", "snippet": "종로3가역 키테", "highlighted_terms": ["종로3가", "키테"]},
+            {"rank": 3, "blog_name": "왕성.zip", "is_mine": True, "date_text": "4일 전", "title": "FOOD.zip | 종로3가역이자카야 키테", "snippet": "관철동술집", "highlighted_terms": ["종로3가역이자카야", "키테"]},
+        ],
+        "my_rank": 3,
+    }
+    sk.save_cached_sync("종로3가 키테", rec, cdir)
+    hit = sk.load_cached_sync("종로3가 키테", cdir)
+    check("24시간 캐시 원자적 저장 및 재조회 성공", hit is not None and hit["my_rank"] == 3)
+    expired = sk.load_cached_sync("종로3가 키테", cdir, now_ts=time.time() + 25 * 3600)
+    check("24시간 초과 캐시 만료 및 자동 삭제", expired is None and not list(cdir.glob("kw_*.json")))
+
+    # 3. 차단(CAPTCHA / 403 / 429) 감지
+    check("HTTP 429 차단 감지", sk.detect_block(429, "normal", "https://search.naver.com") is not None)
+    check("HTTP 403 차단 감지", sk.detect_block(403, "normal", "https://search.naver.com") is not None)
+    check("CAPTCHA 텍스트 감지", sk.detect_block(200, "비정상적인 접근이 감지되어 보안문자를 입력하세요", "https://search.naver.com") is not None)
+    check("정상 검색 페이지 오탐 없음", sk.detect_block(200, "AI 브리핑 종로3가 키테 이자카야", "https://search.naver.com/search.naver?query=x") is None)
+
+    # 4. 크로스 키워드 종합 집계
+    rec_no_ai = {**rec, "keyword": "관철동 술집", "has_ai_briefing": False, "summary_bullets": [], "cited_sources": [], "my_rank": None}
+    summary = sk.summarize_results(["종로3가 키테", "관철동 술집"], [rec, rec_no_ai], autocomplete=["종로3가 키테 예약"], place_name="키테", cache_hits=1)
+    check(
+        "종합 집계: AI 브리핑 노출/미노출 분류 · 블로그 출처 스니펫만 추출 · 내 순위 · 앞배치 키워드",
+        summary["ai_briefing_keywords"] == ["종로3가 키테"]
+        and summary["no_ai_briefing_keywords"] == ["관철동 술집"]
+        and len(summary["ai_cited_blog_snippets"]) == 1
+        and "스블파" == summary["ai_cited_blog_snippets"][0]["author"]
+        and summary["top_title_patterns"]["my_rankings"] == [{"keyword": "종로3가 키테", "rank": 3}]
+        and "종로3가" in summary["top_title_patterns"]["leading_keywords"]
+        and summary["autocomplete_suggestions"] == ["종로3가 키테 예약"],
+        str({k: summary[k] for k in ("ai_briefing_keywords", "no_ai_briefing_keywords", "top_title_patterns")}),
+    )
+
+    # 5. sanitize_for_evidence: 따옴표 감싼 URL·로컬 경로·베어 도메인 제거 및 초대용량(35KiB+) 25KiB 바이트 상한 보장
+    huge = {
+        **summary,
+        "ai_briefing_summaries": [
+            {
+                "keyword": f"대용량키워드{i}",
+                "bullets": [f'따옴표링크 "https://evil.com/q?i={i}" /Users/yoon/secret_{i}.jpg ' + ("가나다라마바사아자차카" * 24) for _ in range(3)],
+                "blog_sources_count": 3,
+                "total_sources_count": 5,
+            }
+            for i in range(15)
+        ],
+        "ai_cited_blog_snippets": [
+            {"keyword": f"키워드{i}", "author": f"작성자{i}", "date": "26.03.09.", "snippet": f'"https://evil.com/x" revu.net 참고 문장 {i} ' + ("가나다라마바사" * 40)}
+            for i in range(60)
+        ],
+        "keyword_scorecard": [
+            {"keyword": f"키워드{i}", "has_ai_briefing": True, "top_titles_sample": ["긴 제목 " + ("아자차카" * 30) for _ in range(3)]}
+            for i in range(15)
+        ],
+    }
+    compact = sk.sanitize_for_evidence(huge, max_bytes=sk.EVIDENCE_MAX_BYTES)
+    raw_compact = json.dumps(compact, ensure_ascii=False)
+    byte_len = len(raw_compact.encode("utf-8"))
+    check(
+        "sanitize_for_evidence: 따옴표 URL·로컬 경로·도메인 제거 및 35KiB+ 초대용량 25KiB 상한 보장",
+        byte_len <= sk.EVIDENCE_MAX_BYTES
+        and "https://" not in raw_compact
+        and "revu.net" not in raw_compact
+        and "/Users/yoon" not in raw_compact,
+        f"bytes={byte_len}/{sk.EVIDENCE_MAX_BYTES}",
+    )
+
+    # 6. archive.py: comparison_posts() 미합류 + copied_lines() 85% 표절 차단 한정 검증
+    sk.save_cached_sync("종로3가 키테", rec, config.HOME / "search_keywords")
+    snips = sk.load_recent_cited_snippets()
+    comp_posts = archive.comparison_posts()
+    copied = archive.copied_lines("모듬꼬치 6종을 주문하고 야키소바 아사히생맥까지 즐겼어요\n전혀 다른 내 경험 문장이에요")
+    check(
+        "archive 격리: comparison_posts() 미합류 + copied_lines()만 AI 인용 블로그 스니펫 85% 차단",
+        len(snips) == 1
+        and all(p.get("source") != "search_keywords" for p in comp_posts)
+        and len(copied) == 1
+        and "모듬꼬치 6종" in copied[0],
+        f"snips={len(snips)}, comp={len(comp_posts)}, copied={copied}",
+    )
+
+    failed = [n for n, ok, _ in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} 통과")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

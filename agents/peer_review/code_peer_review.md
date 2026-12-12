@@ -75,7 +75,7 @@ Reviewer는 매 라운드에서 다음 항목을 최우선으로 점검한다.
 4. **프로젝트 규칙 및 일관성 (`CLAUDE.md` · `tests/TESTING_POLICY.md`)**
    - 발행 버튼 차단 가드, 하루 임시저장 한도, `print()` 금지(stdio 오염 방지), `selectors.py` 분리, `server.py`·`prompts/write.py`·`writing_rules.py` 동기화 규칙을 지켰는가?
    - 새 동작과 회귀 방지 케이스가 V-모델 계층(`tests/unit/`, `integration/`, `system/`, `fixtures/`)에 반영되었는가?
-   - **Mock-실환경 괴리 점검**: 새 테스트가 구현 코드의 가정을 그대로 베낀 가짜 Mock만 검증하고 있지 않은가? MCP 도구 설명 변경 시 LLM 오판 가능성(`mcp_contract_test`)과 실환경 미검증 경계가 `tests/reports/latest_report.md` 및 `history.md`에 정직하게 기록되었는가?
+   - **Mock-실환경 괴리 점검**: 새 테스트가 구현 코드의 가정을 그대로 베낀 가짜 Mock만 검증하고 있지 않은가? MCP 도구 설명 변경 시 LLM 오판 가능성(`mcp_contract_test`)과 실환경 미검증 경계가 `tests/reports/latest_report.md` 및 `history.md`에 정직하게 기록되었는가? 또한 리뷰에서 포착된 핵심 결함과 수정 이유가 `history.md`의 "독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유" 절에 남았는가?
 
 ### 4-1. 억지 지적 금지 및 평가 환경 경계 원칙 (필수)
 - **문제가 없으면 "없음"으로 평가한다**: `blocking`, `simplifications`, `nits`를 채우기 위해 억지로 1건 이상을 만들어 내지 않는다. 실제 결함·범위 초과·규칙 위반이 없으면 세 배열 모두 빈 배열(`[]`)로 두고 즉시 `APPROVE`한다.
