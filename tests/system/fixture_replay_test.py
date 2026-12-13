@@ -47,6 +47,38 @@ _dq_buf = io.BytesIO()
 Image.new("RGB", (311, 97), (255, 240, 220)).save(_dq_buf, format="JPEG")
 FOOTER_JPG = _dq_buf.getvalue()
 
+_pm_buf = io.BytesIO()
+Image.new("RGB", (450, 100), (245, 240, 255)).save(_pm_buf, format="PNG")
+POPOMON_BANNER_PNG = _pm_buf.getvalue()
+
+_thumb_buf = io.BytesIO()
+Image.new("RGB", (400, 400), (180, 150, 120)).save(_thumb_buf, format="PNG")
+THUMB_PNG = _thumb_buf.getvalue()
+
+_sb_buf = io.BytesIO()
+Image.new("RGB", (450, 77), (245, 245, 245)).save(_sb_buf, format="PNG")
+SEOULOUBA_PNG = _sb_buf.getvalue()
+
+_fb_buf = io.BytesIO()
+Image.new("RGB", (301, 62), (255, 235, 235)).save(_fb_buf, format="JPEG")
+FOURBLOG_JPG = _fb_buf.getvalue()
+
+_rn_buf = io.BytesIO()
+Image.new("RGB", (100, 51), (235, 245, 255)).save(_rn_buf, format="WEBP")
+REVIEWNOTE_WEBP = _rn_buf.getvalue()
+
+_gn_live_buf = io.BytesIO()
+Image.new("RGB", (86, 35), (240, 240, 240)).save(_gn_live_buf, format="PNG")
+GANGNAM_LIVE_PNG = _gn_live_buf.getvalue()
+
+_rp_buf = io.BytesIO()
+Image.new("RGB", (300, 70), (250, 235, 230)).save(_rp_buf, format="PNG")
+REVIEWPLACE_PNG = _rp_buf.getvalue()
+
+_ico_buf = io.BytesIO()
+Image.new("RGB", (80, 40), (200, 200, 200)).save(_ico_buf, format="WEBP")
+ICON_WEBP = _ico_buf.getvalue()
+
 WARNING_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="70" height="59"><rect width="70" height="59" fill="#ddd"/></svg>'
 
 results: list[tuple[str, bool, str]] = []
@@ -70,8 +102,26 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         base = f"http://127.0.0.1:{self.server.server_port}"
+        if self.path == "/_sp/wgs.php?ctf=live86x35":
+            self._send(200, GANGNAM_LIVE_PNG, "image/png")
+            return
         if self.path.startswith("/_sp/wgs.php") or self.path.startswith("/dq-sponsor/banner.png") or self.path == "/wrong-widget.png":
             self._send(200, BANNER_PNG, "image/png")
+            return
+        if self.path.startswith("/traking_code/"):
+            self._send(200, SEOULOUBA_PNG, "image/png")
+            return
+        if self.path.startswith("/public/pr/"):
+            self._send(200, FOURBLOG_JPG, "image/jpeg")
+            return
+        if self.path.startswith("/gongjeong/v1/image.webp"):
+            self._send(200, REVIEWNOTE_WEBP, "image/webp")
+            return
+        if self.path.startswith("/blog_traffic.php"):
+            self._send(200, REVIEWPLACE_PNG, "image/png")
+            return
+        if self.path.startswith("/icon/") or self.path.startswith("/img/mobile/ico_"):
+            self._send(200, ICON_WEBP, "image/webp")
             return
         if self.path == "/reviews/image/999001_footer.jpg":
             self._send(200, FOOTER_JPG, "image/jpeg")
@@ -79,12 +129,26 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/static/warning.png":
             self._send(200, WARNING_PNG, "image/png")
             return
-        if self.path == "/static/warning.svg":
+        if self.path == "/static/warning.svg" or self.path == "/static/exclamation_icon.svg" or self.path == "/static/commonBanner.svg":
             self._send(200, WARNING_SVG, "image/svg+xml")
+            return
+        if self.path.startswith("/bottomImgView/"):
+            self._send(200, POPOMON_BANNER_PNG, "image/png")
+            return
+        if self.path == "/static/thumb.png":
+            self._send(200, THUMB_PNG, "image/png")
             return
         if self.path.startswith("/slow-pixel"):
             time.sleep(0.35)
             self._send(200, BANNER_PNG, "image/png")
+            return
+        if self.path.startswith("/naver-nexearch-fender"):
+            raw = (FIXTURES_DIR / "naver_nexearch_fender_ai.html").read_text(encoding="utf-8")
+            self._send(200, raw.encode("utf-8"))
+            return
+        if self.path.startswith("/naver-blog-tab-fender"):
+            raw = (FIXTURES_DIR / "naver_blog_tab_fender.html").read_text(encoding="utf-8")
+            self._send(200, raw.encode("utf-8"))
             return
         if self.path == "/gangnam-tab-campaign":
             raw = (FIXTURES_DIR / "gangnam_tab_banner.html").read_text(encoding="utf-8")
@@ -100,6 +164,30 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/dinnerqueen-post-use":
             raw = (FIXTURES_DIR / "dinnerqueen_post_use_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/popomon-campaign":
+            raw = (FIXTURES_DIR / "popomon_campaign_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/seoulouba-campaign":
+            raw = (FIXTURES_DIR / "seoulouba_campaign_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/fourblog-campaign":
+            raw = (FIXTURES_DIR / "fourblog_campaign_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/reviewnote-campaign":
+            raw = (FIXTURES_DIR / "reviewnote_campaign_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/gangnam-live-campaign":
+            raw = (FIXTURES_DIR / "gangnam_live_banner.html").read_text(encoding="utf-8")
+            self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
+            return
+        if self.path == "/reviewplace-wrv-campaign":
+            raw = (FIXTURES_DIR / "reviewplace_wrv_banner.html").read_text(encoding="utf-8")
             self._send(200, raw.replace("{{BASE}}", base).encode("utf-8"))
             return
         if self.path.startswith("/naver-nexearch"):
@@ -254,6 +342,127 @@ async def main() -> int:
         and rec.get("my_rank") == 3
         and "종로3가" in (rec["top_posts"][0].get("highlighted_terms") or []),
         f"block={block}, my_rank={rec.get('my_rank') if rec else None}, bullets={len(rec.get('summary_bullets') or []) if rec else 0}, sources={len(cited_sources)}",
+    )
+
+    # 9. 포포몬 Next.js/Tailwind 중첩 div 래퍼(innerText 빈 래퍼 + div 복사 버튼 + alt="" + bottomImgView PNG) 재현
+    with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_loopback):
+        async with browser_session(headless=True) as (ctx, page):
+            pm_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/popomon-campaign")
+    pm_banner = pm_res.get("banner") or {}
+    expected_pm_url = f"{BASE}/bottomImgView/999002/10001"
+    pm_clip_ok = False
+    if pm_res.get("banner_ref"):
+        with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_loopback), patch.object(config, "HEADLESS", False):
+            pm_blk = write_post.Block(type="banner", banner_ref=pm_res["banner_ref"])
+            pm_resolved = (await write_post._resolve_banners([pm_blk]))[0]
+            pm_clip_ok = (
+                pm_resolved.get("mode") == "clipboard_paste"
+                and pm_resolved.get("image_url") == expected_pm_url
+                and pm_resolved.get("link_url") == expected_pm_url
+            )
+    check(
+        "실패 재현 픽스처 9: 포포몬 중첩 div 스폰서 배너(alt=''·bottomImgView PNG) 추출·원본 URL 유지·썸네일/SVG 오탐 0건",
+        pm_res.get("status") == "ok"
+        and pm_banner.get("image_url") == expected_pm_url
+        and pm_banner.get("link_url") == expected_pm_url
+        and pm_banner.get("width") == 450
+        and pm_banner.get("height") == 100
+        and pm_banner.get("position_hint") == "top"
+        and pm_clip_ok
+        and "thumb" not in str(pm_banner)
+        and "svg" not in str(pm_banner),
+        f"status={pm_res.get('status')}, banner={pm_banner}, clip_ok={pm_clip_ok}",
+    )
+
+    # 10~14. 7개 체험단 전수 실DOM 픽스처 리플레이 (서울오빠·4BLOG lazy·리뷰노트 100x51 lazy WEBP·강남맛집 실크기 86x35·리뷰플레이스 wrv)
+    with patch.object(sb, "_is_forbidden_ip", side_effect=allow_only_loopback):
+        async with browser_session(headless=True) as (ctx, page):
+            so_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/seoulouba-campaign")
+            fb_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/fourblog-campaign")
+            rn_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/reviewnote-campaign")
+            gn_live_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/gangnam-live-campaign")
+            rp_res = await sb.fetch_campaign_banner(ctx, page, f"{BASE}/reviewplace-wrv-campaign")
+    so_b = so_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 10: 서울오빠 대가성 라벨(450x77·중복 #form_apply·복사버튼 없음) 추출",
+        so_res.get("status") == "ok"
+        and so_b.get("image_url") == f"{BASE}/traking_code/?key=ZGVtbzEyMw=="
+        and so_b.get("link_url") is None
+        and so_b.get("width") == 450,
+        f"status={so_res.get('status')}, banner={so_b}",
+    )
+    fb_b = fb_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 11: 4BLOG 뷰포트 하단 loading=lazy 배너(301x62) 스크롤 로드·링크 병합·top 힌트 추출",
+        fb_res.get("status") == "ok"
+        and fb_b.get("image_url") == f"{BASE}/public/pr/999001/demo.jpg"
+        and fb_b.get("link_url") == f"{BASE}/4blog-home"
+        and fb_b.get("position_hint") == "top",
+        f"status={fb_res.get('status')}, banner={fb_b}",
+    )
+    rn_b = rn_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 12: 리뷰노트 뷰포트 하단 loading=lazy width=0 100x51 WEBP 배너 추출(VISIT.webp 오탐 0건)",
+        rn_res.get("status") == "ok"
+        and rn_b.get("image_url") == f"{BASE}/gongjeong/v1/image.webp?applyId=999001"
+        and rn_b.get("width") == 100
+        and rn_b.get("height") == 51
+        and "VISIT" not in str(rn_b),
+        f"status={rn_res.get('status')}, banner={rn_b}",
+    )
+    gn_b = gn_live_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 13: 강남맛집 실크기 86x35 #협찬 배지(_sp/wgs.php) 추출 및 헤더 회원가입 placeholder 무시",
+        gn_live_res.get("status") == "ok"
+        and gn_b.get("image_url") == f"{BASE}/_sp/wgs.php?ctf=live86x35"
+        and gn_b.get("width") == 86
+        and gn_b.get("height") == 35,
+        f"status={gn_live_res.get('status')}, banner={gn_b}",
+    )
+    rp_b = rp_res.get("banner") or {}
+    check(
+        "실패 재현 픽스처 14: 리뷰플레이스 wrv 배너(300x70·blog_traffic.php) 추출 및 '하단의 링크' top 유지(ico_blog 오탐 0건)",
+        rp_res.get("status") == "ok"
+        and rp_b.get("image_url") == f"{BASE}/blog_traffic.php?key=ZGVtbzEyMw=="
+        and rp_b.get("position_hint") == "top"
+        and "ico_blog" not in str(rp_b),
+        f"status={rp_res.get('status')}, banner={rp_b}",
+    )
+
+    # 15. 네이버 Fender/SDS 실DOM 3대 버그 재현 (span.blind '새 창 열림'·<a href="#"> 출처 토글·data-sds-comp="Header" 관련 검색어)
+    orig_nex2, orig_blog2 = sk.NEXEARCH_URL, sk.BLOG_TAB_URL
+    try:
+        sk.NEXEARCH_URL = f"{BASE}/naver-nexearch-fender?query={{query}}"
+        sk.BLOG_TAB_URL = f"{BASE}/naver-blog-tab-fender?query={{query}}"
+        async with browser_session(headless=True) as (_ctx, page):
+            frec, fblock = await sk.analyze_single_keyword(page, "서울 3대 아인슈페너", ai_wait_s=0.3)
+    finally:
+        sk.NEXEARCH_URL, sk.BLOG_TAB_URL = orig_nex2, orig_blog2
+    fsum = sk.summarize_results(["서울 3대 아인슈페너"], [frec]) if frec else {}
+    f_posts = (frec or {}).get("top_posts") or []
+    f_sources = (frec or {}).get("cited_sources") or []
+    f_rel = (frec or {}).get("related_keywords") or []
+    f_lead = (fsum.get("top_title_patterns") or {}).get("leading_keywords") or []
+    check(
+        "실패 재현 픽스처 15: 네이버 Fender/SDS '새 창 열림' 제거·<a href='#'> 출처 토글·관련 검색어·작성자/날짜·내 순위 3위",
+        fblock is None
+        and frec is not None
+        and len(f_posts) == 3
+        and not any("새 창 열림" in p.get("title", "") for p in f_posts)
+        and f_posts[0].get("blog_name") == "커피산책"
+        and f_posts[0].get("date_text") == "1일 전"
+        and f_posts[1].get("date_text") == "2주 전"
+        and frec.get("my_rank") == 3
+        and "열림" not in f_lead
+        and "1일" not in f_lead
+        and "2주" not in f_lead
+        and "서울" in f_lead
+        and len(f_sources) == 2
+        and any(s.get("author") == "yeonisfree" and s.get("is_blog") for s in f_sources)
+        and len(fsum.get("ai_cited_other_snippets") or []) == 1
+        and f_rel == ["청계천 카페", "종각 아인슈페너", "시애틀커피하우스 메뉴"]
+        and "자동완성함정키워드" not in f_rel,
+        f"posts={len(f_posts)}, lead={f_lead[:5]}, sources={len(f_sources)}, rel={f_rel}",
     )
 
     failed = [n for n, ok, _ in results if not ok]

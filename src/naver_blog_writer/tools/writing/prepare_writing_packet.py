@@ -11,7 +11,7 @@ ANNOTATIONS = ToolAnnotations(title="블로그 작성 자료 확정", readOnlyHi
 async def prepare_writing_packet(brief: Brief) -> dict:
     """글감 수집과 마케팅 토의를 마친 뒤 호출합니다. 가이드, 이번 글에 연결한 미리보기·리서치, 합의 전략서(agreed_plan)를 한 번 확정합니다.
     작성자가 gemini이고 EDITORIAL_DISCUSSION=true면 먼저 discuss_post_plan → discussion_status를 마친 discussion_id가 필수입니다.
-    확정과 동시에 Gemini 본문 작성을 바로 시작해 generation_id를 돌려주므로 gemini_draft_status(generation_id, wait_seconds=10)로 조회만 합니다.
+    확정과 동시에 Gemini 본문 작성을 바로 시작해 generation_id를 돌려주므로 gemini_draft_status(generation_id, wait_seconds=45)로 조회만 합니다.
     작성자가 claude면 read_writing_packet(packet_id, page=0..pages-1)로 모두 읽고 씁니다. 네이버 저장은 없습니다."""
     p = writing_packet.freeze(brief)
     out = {
@@ -28,5 +28,5 @@ async def prepare_writing_packet(brief: Brief) -> dict:
     if config.DRAFT_WRITER != "gemini":
         return {**out, "next": "read_writing_packet(packet_id, page=0..pages-1)로 모두 읽고 Claude가 씁니다."}
     receipt = await gemini_writer.start(p.packet_id)
-    return {**out, **receipt, "next": "Gemini가 쓰는 중입니다. Claude는 쓰지 말고 gemini_draft_status(generation_id, wait_seconds=10)로 "
+    return {**out, **receipt, "next": "Gemini가 쓰는 중입니다. Claude는 쓰지 말고 gemini_draft_status(generation_id, wait_seconds=45)로 "
             "ready나 failed가 나올 때까지 조회만 반복합니다."}

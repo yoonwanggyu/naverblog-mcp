@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>[서울/종로구] 샘플 커피하우스</title>
+</head>
+<body>
+  <header>
+    <a href="/next/mypage">마이페이지</a>
+    <a href="/next/logout">로그아웃</a>
+  </header>
+  <main>
+    <div class="campaign-hero">
+      <div class="thumb-wrap">
+        <img src="{{BASE}}/static/thumb.png" width="400" height="400" alt="샘플 커피하우스 대표 사진">
+      </div>
+      <div class="campaign-badge">
+        <img src="{{BASE}}/static/commonBanner.svg" width="80" height="80" alt="캠페인 타입 이미지">
+      </div>
+      <h1>[서울/종로구] 샘플 커피하우스</h1>
+      <p>제공 내역: 아인슈페너, 라떼, 휘낭시에 1종</p>
+    </div>
+
+    <section id="missionGuide" class="bg-white px-3 rounded-lg border">
+      <div class="flex flex-col 2xl:flex-row 2xl:gap-6 py-[16px]">
+        <div>
+          <div class="flex justify-between items-center mb-6 w-[128px]">
+            <h2 class="text-lg font-bold">📃 미션 가이드</h2>
+          </div>
+        </div>
+        <div class="relative flex flex-col w-full h-fit">
+          <div class="mission-guide-rich-content text-sm">
+            <p>제목 키워드와 해시태그 꼭 참고하셔서 작성 부탁드립니다.</p>
+            <p>글 1000자 이상, 매장 외관 + 메뉴 사진 최소 5장 이상</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col 2xl:flex-row 2xl:gap-6 border-t py-[16px]">
+        <div>
+          <div class="flex justify-between items-center mb-6 w-[128px]">
+            <h2 class="text-lg font-bold">📋 키워드</h2>
+          </div>
+        </div>
+        <div class="relative flex flex-col w-full h-fit">
+          <div class="flex flex-col gap-y-1">
+            <div class="w-full flex justify-between items-center">
+              <p>키워드를 콘텐츠에 포함해 주세요</p>
+              <button type="button" class="rounded h-[22px] flex"><p>복사</p></button>
+            </div>
+            <span>#종로카페 #청계천데이트 #아인슈페너</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col 2xl:flex-row 2xl:gap-6 border-t border-solid border-[#e8e8e8] py-[16px] 2xl:py-[24px]">
+        <div>
+          <div class="flex justify-between items-center mb-6 mobile:mb-3 w-[128px]">
+            <h2 class="text-lg font-bold">🏳 스폰서 배너</h2>
+          </div>
+        </div>
+        <div class="relative flex flex-col w-full h-fit">
+          <div class="w-full h-fit">
+            <div class="flex flex-col gap-y-2">
+              <div class="w-full flex justify-between">
+                <p class="text-c-1 font-normal text-gray-550 flex gap-x-1 items-center">
+                  <img alt="" src="{{BASE}}/static/exclamation_icon.svg" width="16" height="16">
+                  블로그 게시물 내 스폰서 배너를 삽입해 주세요
+                </p>
+                <div class="flex ml-1 w-fit shrink-0 cursor-pointer">
+                  <span class="text-purple-700 w-fit shrink-0 text-sm">복사</span>
+                </div>
+              </div>
+              <div class="w-full h-fit rounded-md overflow-hidden">
+                <a target="_blank" href="{{BASE}}/bottomImgView/999002/10001" class="flex mobile:justify-center">
+                  <img src="{{BASE}}/bottomImgView/999002/10001" width="450" height="100" class="w-full h-fit max-w-[450px]" alt="">
+                </a>
+              </div>
+              <p class="text-gray-550 text-b-2 mt-2">드래그 후 Ctrl(Command)+C 또는 우클릭 후 복사하여 사용해 주세요</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

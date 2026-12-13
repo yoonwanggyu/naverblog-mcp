@@ -356,7 +356,9 @@ async def test():
     for rules in (PRIORITIES, COPY_RULES):
         assert all(rules in instructions for instructions in (INSTRUCTIONS, write(), prompt))
     data = json.loads(prompt.rsplit("\n\n", 1)[1])
-    assert data["guide"] == guide["guide"].replace("https://blog.naver.com/testblog/123", "[URL 생략]")
+    assert guide["guide_mode"] == "coordinator_digest" and len(guide["guide"]) < guide["full_guide_chars"]
+    assert "내본문예시_SENTINEL" in data["guide"] and "개인규칙_SENTINEL" in data["guide"] and "최신경향_SENTINEL" in data["guide"]
+    assert "https://blog.naver.com/testblog/123" not in data["guide"] and "[URL 생략]" in data["guide"]
     assert data["topic"] == "여행" and (data["request"], data["title"], data["outline"], data["memo"]) == (brief.request, brief.title, brief.outline, brief.memo)
     assert data["places"][0]["phone"] == "번호" and data["place_reviews"][0]["reviews"][0]["info_lines"] == ["런치 12,000원"]
     assert data["user_updates"] == brief.user_updates and data["web_findings"] == brief.web_findings

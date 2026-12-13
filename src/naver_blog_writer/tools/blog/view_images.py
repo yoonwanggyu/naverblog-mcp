@@ -13,11 +13,10 @@ from ...common import media
 ANNOTATIONS = ToolAnnotations(title="사진 보기", readOnlyHint=True, openWorldHint=False)
 
 
-async def view_images(paths: list[str], guide_ref: str, max_side: int = 1024) -> list:
-    """사진을 축소해서 Claude가 직접 볼 수 있게 돌려줍니다. 한 번에 최대 10장입니다.
+async def view_images(paths: list[str], guide_ref: str, max_side: int = 512) -> list:
+    """사진을 축소해 보여 줍니다(최대 10장). 기본 512px(비전 토큰 절약)로 전체 구도·순서를 보고, 메뉴판·가격표 등 글자 판독이 필요한 1~2장만 max_side=1024로 재조회하세요.
 
-    guide_ref는 이번 글의 get_style_guide.writing_ref입니다. 보여 준 JPEG를 그대로 이번 원고 자료에 연결합니다(같은 사진을 다시 보면 같은 V번호, 한 장으로 셈).
-    응답이 너무 커지지 않게 전체 크기가 예산을 넘으면 사진을 자동으로 더 작게 줄입니다.
+    guide_ref는 get_style_guide.writing_ref입니다(같은 사진을 다시 보면 같은 V번호, 한 장으로 셈). 응답 예산 초과 시 자동 축소됩니다.
     """
     if len(paths) > 10:
         raise ValueError("한 번에 최대 10장까지 볼 수 있습니다. 나눠서 호출하세요.")

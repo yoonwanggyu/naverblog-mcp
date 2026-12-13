@@ -42,22 +42,27 @@ MAX_BANNER_BYTES = 5 * 1024 * 1024
 MAX_GUIDELINES_CHARS = 3500
 MAX_ALT_CHARS = 120
 MAX_REDIRECTS = 3
-MIN_BANNER_WIDTH = 150
-MIN_BANNER_HEIGHT = 30
+MIN_BANNER_WIDTH = 75
+MIN_BANNER_HEIGHT = 28
 
 _BANNER_REF_RE = re.compile(r"^banner_[0-9a-f]{16}$")
 _LOGIN_PATH_RE = re.compile(r"/(?:sns/)?(?:login|signin|sign-in|auth|member/login|accounts/login)(?:[/?#]|$)", re.I)
+_UI_COPY_HINT_RE = re.compile(
+    r"(?:상단|위|하단|아래)(?:의|에\s*있는)?\s*(?:링크|버튼|코드|소스|이미지|배너)(?:를|을)?\s*(?:복사|클릭|터치)",
+    re.I,
+)
 _BOTTOM_HINT_RE = re.compile(r"(?:본문\s*)?(?:맨\s*아래|최하단|하단|끝\s*부분|제일\s*아래|글\s*끝)", re.I)
 _TOP_HINT_RE = re.compile(r"(?:본문\s*)?(?:맨\s*위|최상단|상단|첫\s*줄|제일\s*위|글\s*시작)", re.I)
 
 # 주요 체험단 사이트 로그인 URL (일괄 로그인 프리셋 및 비로그인 시 로그인 페이지 바로 열기용; 지원 플랫폼 제한 없음)
 SPONSOR_SITE_LOGIN_URLS: tuple[tuple[str, str], ...] = (
     ("서울오빠", "https://www.seoulouba.co.kr/bbs/login.php"),
-    ("강남맛집", "https://xn--939au0g4vj8sq.net/bbs/login.php"),
+    ("포블로그", "https://4blog.net/"),
     ("리뷰노트", "https://www.reviewnote.co.kr/sns/login"),
-    ("포포몬", "https://popomon.com/next/login"),
+    ("강남맛집", "https://xn--939au0g4vj8sq.net/bbs/login.php"),
     ("디너의여왕", "https://dinnerqueen.net/login/form_new"),
     ("리뷰플레이스", "https://www.reviewplace.co.kr/bbs/login.php"),
+    ("포포몬", "https://popomon.com/next/login"),
 )
 _KNOWN_LOGIN_BY_HOST: dict[str, str] = {
     (urlparse(u).hostname or "").lower().removeprefix("www."): u
@@ -95,7 +100,9 @@ _DOM_EXTRACT_CONFIG: dict[str, Any] = {
     "plainImageUrlRe": r"^(?:https?://|/)[^\s<>\"']+\.(?:jpe?g|png|gif|webp)(?:[?#][^\s<>\"']*)?$",
     "excludeTextRe": r"(?:위젯|widget|레퍼럴|추천\s*링크|사이드바|블로그\s*스킨)",
     "excludeCopyContextRe": r"(?:키워드|해시태그|주소|매장\s*정보|위젯|widget|레퍼럴|추천\s*링크)",
-    "excludeIdClassRe": r"(?:widget|referral|head_banner|main_banner|top_banner|promo|ad_banner|slick-slider|swiper)",
+    "excludeIdClassRe": r"(?:widget|referral|head_banner|main_banner|top_banner|promo|ad_banner|slick-slider|swiper|warning-title|warning_title)",
+    "excludeImgUrlRe": r"(?:^|/)(?:icons?|ico_[^/]*|warning[^/]*|exclamation[^/]*)(?:[/.?_-]|$)",
+    "bannerUrlAllowRe": r"(?:_sp/|traking_code|blog_traffic|gongjeong|bottomImgView|sponsor|disclosure|fairtrade|banner)",
     "excludeAncestorSelector": "header, nav, footer, .slick-slider, .swiper, .modal:not(.show)",
     "containerSelector": "tr, li, dl, fieldset, section, article, div",
     "plainCopyMaxContextLen": 400,
@@ -438,6 +445,12 @@ _EXTRACT_DOM_JS = """
   const excludeTextRe = new RegExp(cfg.excludeTextRe, 'i');
   const excludeCopyCtxRe = new RegExp(cfg.excludeCopyContextRe, 'i');
   const excludeIdClassRe = new RegExp(cfg.excludeIdClassRe, 'i');
+  const excludeImgUrlRe = new RegExp(cfg.excludeImgUrlRe, 'i');
+  const bannerUrlAllowRe = new RegExp(cfg.bannerUrlAllowRe, 'i');
+  const isExcludedImgSrc = (src) => {
+    if (!src || svgUrlRe.test(src)) return true;
+    return excludeImgUrlRe.test(src) && !bannerUrlAllowRe.test(src);
+  };
   const containerSel = cfg.containerSelector || 'tr, li, dl, fieldset, section, article, div';
   const plainMaxLen = cfg.plainCopyMaxContextLen || 400;
 
@@ -463,8 +476,10 @@ _EXTRACT_DOM_JS = """
     return false;
   };
 
+  const imgSrc = (el) => (el.currentSrc || el.src || el.getAttribute('data-src') || '').trim();
+
   const imgRecord = (img, containerText, sourceTier) => {
-    const src = (img.currentSrc || img.src || img.getAttribute('data-src') || '').trim();
+    const src = imgSrc(img);
     if (!src) return null;
     const rect = img.getBoundingClientRect();
     const w = img.naturalWidth || Math.round(rect.width);
@@ -491,14 +506,22 @@ _EXTRACT_DOM_JS = """
       if (excludeTextRe.test(txt) && !sponsorRe.test(txt)) continue;
       for (const img of wrap.querySelectorAll('img')) {
         if (!isVisible(img)) continue;
+        const src = imgSrc(img);
+        if (isExcludedImgSrc(src)) continue;
         const rec = imgRecord(img, txt, 'tier1_wrapper');
         if (rec) tier1.push(rec);
       }
+      const validWrapLinks = Array.from(wrap.querySelectorAll('a[href]')).filter(a => {
+        const rawHref = (a.getAttribute('href') || '').trim().toLowerCase();
+        return Boolean(rawHref) && !rawHref.startsWith('#') && !rawHref.startsWith('javascript:');
+      });
+      const wrapLinkEl = validWrapLinks.find(a => Boolean(a.querySelector('img'))) || validWrapLinks[0] || null;
+      const wrapFallbackLink = wrapLinkEl ? (wrapLinkEl.href || wrapLinkEl.getAttribute('href') || '').trim() : '';
       for (const btn of wrap.querySelectorAll('button, a')) {
         if (!isVisible(btn)) continue;
         const ds = btn.dataset || {};
         const dSrc = ds.bannerSrc || ds.src || ds.imageUrl || '';
-        const dLink = ds.bannerLink || ds.href || ds.url || '';
+        const dLink = ds.bannerLink || ds.href || ds.url || wrapFallbackLink;
         if (dSrc) {
           tier1.push({
             tier: 'tier1_dataset',
@@ -538,11 +561,11 @@ _EXTRACT_DOM_JS = """
       });
     }
     if (wrap && !isExcluded(wrap)) {
-      // 복사 버튼 주변의 경고·장식 아이콘(.svg·최소 크기 미만) 오탐을 차단하고 실제 배너 후보만 수집
+      // 복사 버튼 주변의 경고·장식 아이콘(.svg·아이콘 경로·최소 크기 미만) 오탐을 차단하고 실제 배너 후보만 수집
       for (const img of wrap.querySelectorAll('img')) {
         if (!isVisible(img)) continue;
-        const src = (img.currentSrc || img.src || img.getAttribute('data-src') || '').trim();
-        if (!src || svgUrlRe.test(src)) continue;
+        const src = imgSrc(img);
+        if (isExcludedImgSrc(src)) continue;
         const rect = img.getBoundingClientRect();
         const rw = Math.round(rect.width) || img.naturalWidth || 0;
         const rh = Math.round(rect.height) || img.naturalHeight || 0;
@@ -638,22 +661,76 @@ _EXTRACT_DOM_JS = """
     }
   }
 
-  // Tier 3: 협찬/공정위 문구가 포함된 일반 섹션·테이블 행 DOM의 배너 이미지
+  // 공용 상향 문맥 탐색: Tailwind/React 이미지 래퍼 <div> 등 중첩 컨테이너에서 가장 가까운 스폰서 문맥 탐색
+  // (400자 초과·다른 배너 크기 이미지 공존·제외 영역 도달 시 중단하여 매장 사진/썸네일 오탐 차단)
+  const isBannerSizedImg = (el, hidden) => {
+    if (!el || isExcluded(el)) return false;
+    const src = imgSrc(el);
+    if (isExcludedImgSrc(src)) return false;
+    if (hidden) {
+      const w = el.naturalWidth || parseInt(el.getAttribute('width') || '0', 10) || 0;
+      const h = el.naturalHeight || parseInt(el.getAttribute('height') || '0', 10) || 0;
+      return !((w > 0 && w < cfg.minWidth) || (h > 0 && h < cfg.minHeight));
+    }
+    if (!isVisible(el)) return false;
+    const rect = el.getBoundingClientRect();
+    return Math.round(rect.width) >= cfg.minWidth && Math.round(rect.height) >= cfg.minHeight;
+  };
+
+  const hasOtherBannerImg = (root, selfImg, hidden) => {
+    const selfSrc = imgSrc(selfImg);
+    for (const candidate of root.querySelectorAll('img')) {
+      if (candidate === selfImg) continue;
+      if (!isBannerSizedImg(candidate, hidden)) continue;
+      if (imgSrc(candidate) === selfSrc) continue;
+      return true;
+    }
+    return false;
+  };
+
+  const findSponsorContext = (img, hidden) => {
+    let cur = img.closest(containerSel) || img.parentElement;
+    let firstTxt = '';
+    for (let depth = 0; depth < 6 && cur && cur !== document.body && cur !== document.documentElement; depth++, cur = cur.parentElement) {
+      if (cur.tagName === 'MAIN' || isExcluded(cur)) break;
+      if (hidden && cur.closest('.modal:not(.show), [role="dialog"]:not(.show)')) break;
+      const rawTxt = hidden ? (cur.textContent || '') : (cur.innerText || '');
+      const txt = rawTxt.replace(/\\s+/g, ' ').trim();
+      if (depth === 0) firstTxt = txt;
+      if (txt.length > plainMaxLen) break;
+      if (depth > 0 && hasOtherBannerImg(cur, img, hidden)) break;
+      if (excludeTextRe.test(txt) && !sponsorRe.test(txt)) {
+        if (depth === 0 || !firstTxt) return { excluded: true, matched: false, text: txt.slice(0, plainMaxLen) };
+        break;
+      }
+      if (sponsorRe.test(txt)) {
+        return { excluded: false, matched: true, text: txt };
+      }
+    }
+    const baseTxt = firstTxt.slice(0, plainMaxLen);
+    return {
+      excluded: !!(excludeTextRe.test(baseTxt) && !sponsorRe.test(baseTxt)),
+      matched: sponsorRe.test(baseTxt),
+      text: baseTxt,
+    };
+  };
+
+  // Tier 3: 협찬/공정위 문구가 포함된 일반 섹션·테이블 행·중첩 래퍼 DOM의 배너 이미지
   const tier3 = [];
   for (const img of document.querySelectorAll('img')) {
     if (!isVisible(img) || isExcluded(img)) continue;
+    const src = imgSrc(img);
+    if (isExcludedImgSrc(src)) continue;
     const rect = img.getBoundingClientRect();
     const rw = Math.round(rect.width);
     const rh = Math.round(rect.height);
     // 1x1 추적 픽셀·아이콘 등 실제 표시 크기가 배너보다 작은 이미지는 naturalWidth가 커도 제외
     if (rw < cfg.minWidth || rh < cfg.minHeight) continue;
     const alt = (img.alt || '').trim();
-    const box = img.closest(containerSel) || img.parentElement;
-    const btxt = box ? (box.innerText || '').trim().slice(0, 400) : '';
-    const src = img.currentSrc || img.src || '';
-    if (excludeTextRe.test(btxt) && !sponsorRe.test(btxt)) continue;
-    if (sponsorRe.test(alt) || /^#?협찬/i.test(alt) || sponsorRe.test(btxt) || /sponsor|disclosure|fairtrade|공정위/i.test(src)) {
-      const rec = imgRecord(img, btxt, 'tier3_section');
+    const ctx = findSponsorContext(img, false);
+    if (ctx.excluded) continue;
+    if (sponsorRe.test(alt) || /^#?협찬/i.test(alt) || ctx.matched || /sponsor|disclosure|fairtrade|공정위/i.test(src)) {
+      const rec = imgRecord(img, ctx.text, 'tier3_section');
       if (rec) tier3.push(rec);
     }
   }
@@ -689,20 +766,20 @@ _EXTRACT_DOM_JS = """
   }
   for (const img of document.querySelectorAll('img')) {
     if (!isHiddenNonModal(img)) continue;
+    const src = imgSrc(img);
+    if (isExcludedImgSrc(src)) continue;
     const w = img.naturalWidth || parseInt(img.getAttribute('width') || '0', 10) || 0;
     const h = img.naturalHeight || parseInt(img.getAttribute('height') || '0', 10) || 0;
     if ((w > 0 && w < cfg.minWidth) || (h > 0 && h < cfg.minHeight)) continue;
     const alt = (img.alt || '').trim();
-    const box = img.closest(containerSel) || img.parentElement;
-    const btxt = box ? (box.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 400) : '';
-    const src = img.currentSrc || img.src || '';
-    if (excludeTextRe.test(btxt) && !sponsorRe.test(btxt)) continue;
+    const ctx = findSponsorContext(img, true);
+    if (ctx.excluded) continue;
     if (
       /^#?협찬/i.test(alt)
       || sponsorRe.test(alt)
-      || (sponsorRe.test(btxt) && /_sp\\/|sponsor|disclosure|fairtrade|공정위/i.test(src))
+      || (ctx.matched && /_sp\\/|sponsor|disclosure|fairtrade|공정위/i.test(src))
     ) {
-      const rec = imgRecord(img, btxt, 'tab_fallback_section');
+      const rec = imgRecord(img, ctx.text, 'tab_fallback_section');
       if (rec) tabFallback.push(rec);
     }
   }
@@ -759,11 +836,85 @@ _EXTRACT_DOM_JS = """
 
 
 def _infer_position(hint: str) -> str:
-    if _TOP_HINT_RE.search(hint):
+    cleaned = _UI_COPY_HINT_RE.sub(" ", hint or "")
+    if _TOP_HINT_RE.search(cleaned):
         return "top"
-    if _BOTTOM_HINT_RE.search(hint):
+    if _BOTTOM_HINT_RE.search(cleaned):
         return "bottom"
     return "top"
+
+
+async def _reveal_lazy_images(page: Page) -> None:
+    """클릭·이동 없이 읽기 전용 스크롤만으로 뷰포트 아래 loading=lazy 배너 이미지를 로드·디코딩합니다."""
+    try:
+        has_lazy = await page.evaluate(
+            """() => {
+                const imgs = Array.from(document.querySelectorAll('img'));
+                return imgs.some(i => i.loading === 'lazy' || !i.complete || i.naturalWidth === 0);
+            }"""
+        )
+        if not has_lazy:
+            return
+        await page.evaluate(
+            """async () => {
+                const docH = Math.max(
+                    document.body ? document.body.scrollHeight : 0,
+                    document.documentElement ? document.documentElement.scrollHeight : 0
+                );
+                const vh = window.innerHeight || 900;
+                if (docH > vh) {
+                    const steps = Math.min(4, Math.max(2, Math.ceil(docH / vh)));
+                    for (let i = 1; i <= steps; i++) {
+                        window.scrollTo(0, Math.round((docH * i) / steps));
+                        await new Promise(r => setTimeout(r, 140));
+                    }
+                }
+                const deadline = Date.now() + 1200;
+                while (Date.now() < deadline) {
+                    const pending = Array.from(document.querySelectorAll('img')).some(
+                        i => i.loading === 'lazy' && !i.complete && i.getClientRects().length > 0
+                    );
+                    if (!pending) break;
+                    await new Promise(r => setTimeout(r, 100));
+                }
+                window.scrollTo(0, 0);
+            }"""
+        )
+    except Exception:
+        pass
+
+
+def _banner_not_found_message(host: str, final_path: str, final_query: str) -> str:
+    norm_host = (host or "").lower().removeprefix("www.")
+    low_path = (final_path or "").lower()
+    low_query = (final_query or "").lower()
+    if norm_host == "reviewplace.co.kr" and low_path.startswith("/pr") and "request=wrv" not in low_query:
+        return (
+            f"{host} 캠페인 가이드라인은 읽었지만, 리뷰플레이스는 일반 공고(/pr/?id=...)가 아니라 "
+            "'마이페이지 > 선정된 캠페인 > 리뷰등록' 페이지(/pr/?id=...&request=wrv)에만 스폰서 배너가 표시됩니다. "
+            "해당 리뷰등록 페이지 주소를 전달해 주시면 바로 자동 추출합니다."
+        )
+    if norm_host == "dinnerqueen.net" and low_path.startswith("/taste/"):
+        return (
+            f"{host} 캠페인 가이드라인은 읽었지만, 디너의여왕은 캠페인 소개 페이지(/taste/...)가 아니라 "
+            "알림·마이페이지의 '초대권 확인' 링크(diq.kr/i/... 또는 dinnerqueen.net/i2/...)에서 사용처리 후 리뷰 등록 전에만 배너가 표시됩니다. "
+            "해당 초대권 주소를 전달해 주시면 바로 자동 추출합니다."
+        )
+    if norm_host == "popomon.com" and low_path.startswith("/next/mycampaign"):
+        return (
+            f"{host} 목록 페이지(/next/mycampaign)에는 스폰서 배너가 없습니다. "
+            "선정된 개별 캠페인 상세 페이지(/next/campaign/{id}) 주소를 전달해 주시면 바로 자동 추출합니다."
+        )
+    if norm_host == "4blog.net" and low_path.startswith("/user/reviewpage/"):
+        return (
+            f"{host} 리뷰 등록 페이지(/user/reviewPage/...)에는 스폰서 배너가 없습니다. "
+            "캠페인 상세 페이지(/campaign/{id}/) 주소를 전달해 주시면 바로 자동 추출합니다."
+        )
+    return (
+        f"{host} 캠페인 가이드라인은 읽었지만 이 페이지(모집 공고 등)에는 협찬 배너가 없습니다. "
+        "배너가 '마이페이지 > 선정된 캠페인 > 초대권(사용처리 후 하단) / 리뷰등록 / 배너 등록 가이드' 또는 당첨 안내 메일에 따로 있다면 "
+        "그 페이지 주소를 알려 주시면 바로 자동 추출합니다(또는 배너 이미지 파일 path + link_url 직접 지정 가능)."
+    )
 
 
 def _clean_guidelines(raw_text: str) -> str:
@@ -914,6 +1065,7 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
         await page.wait_for_timeout(1200)
 
         final_url = await validate_external_url_async(page.url)
+        await _reveal_lazy_images(page)
         dom = await page.evaluate(_EXTRACT_DOM_JS, _DOM_EXTRACT_CONFIG)
     finally:
         try:
@@ -946,11 +1098,13 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
         }
 
     # 1. 명확한 로그인 경로 리다이렉트 판정
-    final_path = urlparse(final_url).path or ""
+    parsed_final = urlparse(final_url)
+    final_path = parsed_final.path or ""
+    final_query = parsed_final.query or ""
     if _LOGIN_PATH_RE.search(final_path):
         return _needs_login_response(host, title, target_url, final_url)
 
-    # 로그인 창을 열 때 쓸 2단계 단순 URL(주요 6개 사이트 로그인 URL 우선, 그 외는 캠페인 URL)
+    # 로그인 창을 열 때 쓸 2단계 단순 URL(주요 7개 사이트 로그인 URL 우선, 그 외는 캠페인 URL)
     resolved_login_url = known_login_url(host) or target_url
 
     # 2. 배너 후보 추출 (Tier 1 → 2 → 3)
@@ -1004,11 +1158,7 @@ async def fetch_campaign_banner(ctx: BrowserContext, page: Page, url: str) -> di
             "campaign_title": title,
             "banner": None,
             "guidelines_summary": guidelines,
-            "message": (
-                f"{host} 캠페인 가이드라인은 읽었지만 이 페이지(모집 공고 등)에는 협찬 배너가 없습니다. "
-                "배너가 '마이페이지 > 선정된 캠페인 > 초대권(사용처리 후 하단) / 배너 등록 가이드' 또는 당첨 안내 메일에 따로 있다면 "
-                "그 페이지 주소를 알려 주시면 바로 자동 추출합니다(또는 배너 이미지 파일 path + link_url 직접 지정 가능)."
-            ),
+            "message": _banner_not_found_message(host, final_path, final_query),
         }
 
     # 3. 백업 이미지 다운로드 및 캐시 저장

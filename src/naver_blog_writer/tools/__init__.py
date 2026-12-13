@@ -6,10 +6,15 @@ TOOLS 목록 순서는 Claude에게 보이는 노출 순서 그대로 유지합�
 
 from __future__ import annotations
 
+import functools
+import inspect
+import time
 from types import ModuleType
 
 from mcp.server.fastmcp import FastMCP
 
+from .. import config
+from ..common import telemetry
 from .blog import (
     draft_status,
     extract_video_frames,
@@ -95,8 +100,76 @@ TOOLS: list[ModuleType] = [
 ]
 
 
+_YOUTUBE_TOOL_NAMES = frozenset({
+    "manage_youtube_channels",
+    "fetch_youtube_updates",
+    "youtube_sync_status",
+    "discuss_youtube_strategy",
+    "save_youtube_guide_updates",
+})
+
+# youtube 프로필 전용 노출 도구 (prompts/sync_youtube.py의 6개 도구 계약과 1:1 일치)
+_YOUTUBE_PROFILE_TOOL_NAMES = _YOUTUBE_TOOL_NAMES | frozenset({"discussion_status"})
+
+
+def _wrap_with_telemetry(name: str, fn):
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def _async_wrapped(*args, **kwargs):
+            t0 = time.monotonic()
+            try:
+                result = await fn(*args, **kwargs)
+            except Exception as exc:
+                telemetry.record_mcp_tool_call(
+                    name,
+                    kwargs,
+                    None,
+                    elapsed_ms=int((time.monotonic() - t0) * 1000),
+                    error=type(exc).__name__,
+                )
+                raise
+            telemetry.record_mcp_tool_call(
+                name,
+                kwargs,
+                result,
+                elapsed_ms=int((time.monotonic() - t0) * 1000),
+            )
+            return result
+
+        return _async_wrapped
+
+    @functools.wraps(fn)
+    def _sync_wrapped(*args, **kwargs):
+        t0 = time.monotonic()
+        try:
+            result = fn(*args, **kwargs)
+        except Exception as exc:
+            telemetry.record_mcp_tool_call(
+                name,
+                kwargs,
+                None,
+                elapsed_ms=int((time.monotonic() - t0) * 1000),
+                error=type(exc).__name__,
+            )
+            raise
+        telemetry.record_mcp_tool_call(
+            name,
+            kwargs,
+            result,
+            elapsed_ms=int((time.monotonic() - t0) * 1000),
+        )
+        return result
+
+    return _sync_wrapped
+
+
 def register_all(mcp: FastMCP) -> None:
+    profile = config.MCP_TOOL_PROFILE
     for mod in TOOLS:
         name = mod.__name__.rsplit(".", 1)[-1]
+        if profile == "blog" and name in _YOUTUBE_TOOL_NAMES:
+            continue
+        if profile == "youtube" and name not in _YOUTUBE_PROFILE_TOOL_NAMES:
+            continue
         fn = getattr(mod, name)
-        mcp.add_tool(fn, name=name, annotations=getattr(mod, "ANNOTATIONS", None))
+        mcp.add_tool(_wrap_with_telemetry(name, fn), name=name, annotations=getattr(mod, "ANNOTATIONS", None))

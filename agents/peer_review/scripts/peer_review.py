@@ -13,14 +13,17 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
@@ -30,7 +33,9 @@ MAX_DIFF_CHARS = 180_000
 MAX_UNTRACKED_TOTAL_CHARS = 100_000
 MAX_RESPONSE_CHARS = 256_000
 DEFAULT_TIMEOUT_S = 180
-DEFAULT_AGY_MODEL = "gemini-3.8-flash-medium"
+DEFAULT_AGY_MODEL = "gemini-4-neon-high"
+KST = timezone(timedelta(hours=9))
+_QUOTA_ERR_RE = re.compile(r"rate\s*limit|quota|usage\s*limit|limit\s*exceeded|credit|overloaded|429", re.I)
 
 _AGY_SETTINGS = {
     "toolPermission": "strict",
@@ -127,6 +132,111 @@ def safe_env(extra_keys: set[str] | None = None) -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper() in allowed}
 
 
+def _nbw_home() -> Path:
+    return Path(os.environ.get("NBW_HOME", str(Path.home() / ".naver-blog-writer"))).expanduser().resolve()
+
+
+def _mode_state_path() -> Path:
+    return _nbw_home() / "peer_review_mode.json"
+
+
+def _ledger_path() -> Path:
+    return _nbw_home() / "telemetry" / "token_ledger.jsonl"
+
+
+def load_reviewer_mode() -> dict[str, Any]:
+    """리뷰어 모드 상태(클로드 사용량 소진 여부 및 고정 폴백 모델)를 읽습니다.
+
+    환경변수 PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED가 명시되면 상태 파일보다 우선합니다.
+    """
+    state: dict[str, Any] = {
+        "claude_quota_exhausted": False,
+        "fallback_model": DEFAULT_AGY_MODEL,
+        "source": "default",
+    }
+    p = _mode_state_path()
+    if p.is_file():
+        try:
+            saved = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                state["claude_quota_exhausted"] = bool(saved.get("claude_quota_exhausted", False))
+                fb = str(saved.get("fallback_model") or "").strip()
+                if fb and re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", fb):
+                    state["fallback_model"] = fb
+                state["updated_at"] = saved.get("updated_at", "")
+                state["source"] = str(p)
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    raw_env = os.environ.get("PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED")
+    if raw_env is not None and raw_env.strip() != "":
+        state["claude_quota_exhausted"] = raw_env.strip().lower() in {"1", "true", "yes", "y", "on"}
+        state["source"] = "env:PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED"
+    env_fb = os.environ.get("PEER_REVIEW_FALLBACK_AGY_MODEL", "").strip()
+    if env_fb and re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", env_fb):
+        state["fallback_model"] = env_fb
+    return state
+
+
+def save_reviewer_mode(*, claude_quota_exhausted: bool, fallback_model: str = DEFAULT_AGY_MODEL) -> dict[str, Any]:
+    if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", fallback_model):
+        raise ValueError(f"올바르지 않은 fallback_model 형식입니다: {fallback_model}")
+    rec = {
+        "claude_quota_exhausted": bool(claude_quota_exhausted),
+        "fallback_model": fallback_model,
+        "updated_at": datetime.now(KST).isoformat(timespec="seconds"),
+    }
+    write_atomic(_mode_state_path(), json.dumps(rec, ensure_ascii=False, indent=2) + "\n")
+    return {**rec, "path": str(_mode_state_path())}
+
+
+def _append_token_ledger(
+    *,
+    mode: str,
+    round_num: int,
+    reviewer: str,
+    model: str,
+    req_chars: int,
+    resp_chars: int,
+    usage: dict[str, Any],
+    elapsed_ms: int,
+    status: str,
+    routed_reason: str = "",
+) -> None:
+    now = time.time()
+    entry: dict[str, Any] = {
+        "ts": round(now, 3),
+        "iso": datetime.fromtimestamp(now, tz=KST).isoformat(timespec="seconds"),
+        "category": "peer_review",
+        "session_id": f"pr_{mode}_r{round_num}",
+        "name": f"peer_review.{mode}.r{round_num}",
+        "model": model,
+        "req_chars": int(req_chars),
+        "resp_chars": int(resp_chars),
+        "image_count": 0,
+        "image_est_tokens": 0,
+        "input_tokens": int(usage.get("input_tokens") or 0),
+        "output_tokens": int(usage.get("output_tokens") or 0),
+        "cache_read_tokens": int(usage.get("cache_read_tokens") or 0),
+        "cache_creation_tokens": int(usage.get("cache_creation_tokens") or 0),
+        "cost_usd": round(float(usage.get("cost_usd") or 0.0), 6),
+        "tokens_exact": bool(usage.get("tokens_exact")),
+        "elapsed_ms": int(elapsed_ms),
+        "meta": {"reviewer": reviewer, "status": status, **({"routed_reason": routed_reason} if routed_reason else {})},
+    }
+    target = _ledger_path()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        line = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
+        fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
 def extract_json_object(response: str) -> object:
     """응답에서 JSON 객체 하나를 꺼냅니다. 앞뒤 설명과 ```json 울타리는 허용하고, 객체가 둘 이상이면 거부합니다."""
     text = response.strip()
@@ -139,7 +249,8 @@ def extract_json_object(response: str) -> object:
         pass
     start = text.find("{")
     if start < 0:
-        raise ValueError("리뷰어 응답에 JSON 객체가 없습니다.")
+        preview = re.sub(r"\s+", " ", text)[:180]
+        raise ValueError(f"리뷰어 응답에 JSON 객체가 없습니다(앞부분: {preview or '빈 응답'}).")
     try:
         data, end = json.JSONDecoder().raw_decode(text, start)
     except json.JSONDecodeError as exc:
@@ -292,6 +403,9 @@ def build_prompt(
         sections.append(f"=== {label} ===\n{context_text.strip()}")
     if diff_text.strip():
         sections.append(f"=== 변경 내역 (git diff) ===\n{diff_text.strip()}")
+    sections.append(
+        "지금 즉시 위 스키마에 맞는 순수 JSON 객체 1개만 출력하세요(인사말·설명·도구 호출 금지, '{'로 시작해 '}'로 끝나야 합니다)."
+    )
     return "\n\n".join(sections)
 
 
@@ -350,9 +464,9 @@ async def _acp_turn(proc: asyncio.subprocess.Process, cwd: str, model: str, prom
     return "".join(output).strip()
 
 
-async def call_gemini(prompt_text: str, timeout_s: int) -> tuple[str, str]:
+async def call_gemini(prompt_text: str, timeout_s: int, model_override: str | None = None) -> tuple[str, str, dict[str, Any]]:
     exe = resolve_executable("AGY_PATH", "agy", "/opt/homebrew/bin/agy")
-    model = os.environ.get("AGY_MODEL", DEFAULT_AGY_MODEL).strip() or DEFAULT_AGY_MODEL
+    model = (model_override or os.environ.get("AGY_MODEL", DEFAULT_AGY_MODEL)).strip() or DEFAULT_AGY_MODEL
     if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", model):
         raise ValueError(f"AGY_MODEL 형식이 올바르지 않습니다: {model}")
 
@@ -384,7 +498,15 @@ async def call_gemini(prompt_text: str, timeout_s: int) -> tuple[str, str]:
         )
         try:
             text = await asyncio.wait_for(_acp_turn(proc, cwd, model, prompt_text), timeout=timeout_s)
-            return model, text
+            usage = {
+                "input_tokens": int(math.ceil(len(prompt_text) / 2.2)),
+                "output_tokens": int(math.ceil(len(text) / 2.2)),
+                "cache_read_tokens": 0,
+                "cache_creation_tokens": 0,
+                "cost_usd": 0.0,
+                "tokens_exact": False,
+            }
+            return model, text, usage
         finally:
             if proc.stdin:
                 proc.stdin.close()
@@ -399,7 +521,7 @@ async def call_gemini(prompt_text: str, timeout_s: int) -> tuple[str, str]:
                 await proc.communicate()
 
 
-async def call_claude(prompt_text: str, timeout_s: int) -> tuple[str, str]:
+async def call_claude(prompt_text: str, timeout_s: int) -> tuple[str, str, dict[str, Any]]:
     exe = resolve_executable("CLAUDE_PATH", "claude", "/opt/homebrew/bin/claude")
     model = os.environ.get("CLAUDE_MODEL", "").strip()
     cmd = [
@@ -447,25 +569,51 @@ async def call_claude(prompt_text: str, timeout_s: int) -> tuple[str, str]:
         raise ValueError("Claude CLI가 빈 응답을 반환했습니다.")
 
     used_model = model or "claude-default"
+    est_usage: dict[str, Any] = {
+        "input_tokens": int(math.ceil(len(prompt_text) / 2.2)),
+        "output_tokens": int(math.ceil(len(stdout) / 2.2)),
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "cost_usd": 0.0,
+        "tokens_exact": False,
+    }
     try:
         envelope = json.loads(stdout)
     except json.JSONDecodeError:
-        return used_model, stdout
+        return used_model, stdout, est_usage
 
     if isinstance(envelope, dict) and ("result" in envelope or "is_error" in envelope):
         if envelope.get("is_error"):
             err_msg = str(envelope.get("result") or envelope.get("error") or "알 수 없는 오류")[:200]
             raise ValueError(f"Claude 리뷰 오류: {err_msg}")
-        if isinstance(envelope.get("modelUsage"), dict) and envelope["modelUsage"]:
-            used_model = next(iter(envelope["modelUsage"]))
+        usage = dict(est_usage)
+        mu = envelope.get("modelUsage")
+        if isinstance(mu, dict) and mu:
+            used_model = next(iter(mu))
+            in_t = sum(int(v.get("inputTokens") or 0) for v in mu.values() if isinstance(v, dict))
+            out_t = sum(int(v.get("outputTokens") or 0) for v in mu.values() if isinstance(v, dict))
+            cr_t = sum(int(v.get("cacheReadInputTokens") or 0) for v in mu.values() if isinstance(v, dict))
+            cc_t = sum(int(v.get("cacheCreationInputTokens") or 0) for v in mu.values() if isinstance(v, dict))
+            cost = sum(float(v.get("costUSD") or 0.0) for v in mu.values() if isinstance(v, dict))
+            if not cost and envelope.get("total_cost_usd"):
+                cost = float(envelope["total_cost_usd"])
+            if in_t or out_t or cr_t or cc_t:
+                usage = {
+                    "input_tokens": in_t,
+                    "output_tokens": out_t,
+                    "cache_read_tokens": cr_t,
+                    "cache_creation_tokens": cc_t,
+                    "cost_usd": round(cost, 6),
+                    "tokens_exact": True,
+                }
         inner = envelope.get("structured_output")
         if inner is not None:
-            return used_model, json.dumps(inner, ensure_ascii=False)
+            return used_model, json.dumps(inner, ensure_ascii=False), usage
         result_text = envelope.get("result")
         if not isinstance(result_text, str) or not result_text.strip():
             raise ValueError("Claude JSON 응답의 result 필드가 비어 있습니다.")
-        return used_model, result_text
-    return used_model, stdout
+        return used_model, result_text, usage
+    return used_model, stdout, est_usage
 
 
 def validate_review(raw_text: str, mode: Literal["plan", "diff"], round_num: Literal[1, 2]) -> tuple[ReviewResult, str]:
@@ -518,8 +666,8 @@ def _read_optional(text: str | None, file_path: str | None) -> str:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Claude ↔ Gemini 상호 코드 리뷰 오케스트레이터")
-    parser.add_argument("--reviewer", choices=("gemini", "claude"), required=True, help="호출할 리뷰어 에이전트")
-    parser.add_argument("--mode", choices=("plan", "diff"), required=True, help="리뷰 단계 (plan: 설계, diff: 구현)")
+    parser.add_argument("--reviewer", choices=("auto", "gemini", "claude"), default="auto", help="호출할 리뷰어 에이전트 (auto: 기본 Claude, 소진 시 독립 세션 Neon High)")
+    parser.add_argument("--mode", choices=("plan", "diff"), default=None, help="리뷰 단계 (plan: 설계, diff: 구현)")
     parser.add_argument("--round", dest="round_num", type=int, default=1, help="리뷰 라운드 (1 또는 2)")
     parser.add_argument("--request", help="원래 사용자 요청 요약 텍스트")
     parser.add_argument("--request-file", help="사용자 요청 파일 경로 ('-'는 stdin)")
@@ -531,7 +679,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--repo", default=str(REPO_ROOT), help="대상 git 레포 경로")
     parser.add_argument("--timeout", type=int, default=None, help="리뷰어 응답 제한 시간(초)")
     parser.add_argument("--save", help="리뷰 결과 JSON을 원자적으로 저장할 파일 경로")
+    parser.add_argument("--set-claude-exhausted", choices=("true", "false"), default=None, help="클로드 사용량 소진 모드 전환 (true=독립 세션 Neon High 고정, false=기본 Claude 복귀)")
+    parser.add_argument("--show-mode", action="store_true", help="현재 리뷰어 모드 상태를 출력하고 종료")
     args = parser.parse_args(argv)
+    if args.show_mode or args.set_claude_exhausted is not None:
+        return args
+    if not args.mode:
+        parser.error("--mode는 plan 또는 diff로 지정해야 합니다.")
     if args.round_num not in (1, 2):
         parser.error(f"--round는 1 또는 2만 허용됩니다(최대 {MAX_ROUNDS}라운드): {args.round_num}")
     if args.request_file == "-" and args.context_file == "-":
@@ -557,8 +711,15 @@ def _resolve_timeout(cli_timeout: int | None) -> int:
 
 async def run_review(args: argparse.Namespace) -> tuple[int, dict]:
     load_dotenv(REPO_ROOT / ".env")
+    if args.set_claude_exhausted is not None:
+        saved = save_reviewer_mode(claude_quota_exhausted=(args.set_claude_exhausted == "true"))
+        return 0, {"status": "ok", "action": "set_reviewer_mode", **saved}
+    if args.show_mode:
+        return 0, {"status": "ok", **load_reviewer_mode()}
+
     repo = Path(args.repo).resolve()
     timeout_s = _resolve_timeout(args.timeout)
+    mode_cfg = load_reviewer_mode()
 
     request_text = _read_optional(args.request, args.request_file)
     context_text = _read_optional(args.context, args.context_file)
@@ -580,34 +741,93 @@ async def run_review(args: argparse.Namespace) -> tuple[int, dict]:
         prev_review_text=prev_review_text,
     )
 
+    effective_reviewer = args.reviewer
+    routed_reason = ""
+    fallback_model = mode_cfg["fallback_model"]
+    if args.reviewer in ("auto", "claude") and mode_cfg["claude_quota_exhausted"]:
+        effective_reviewer = "gemini"
+        routed_reason = "claude_quota_exhausted_pinned_neon_high"
+    elif args.reviewer == "auto":
+        effective_reviewer = "claude"
+
+    t0 = time.monotonic()
+    used_model = fallback_model if effective_reviewer == "gemini" else (os.environ.get("CLAUDE_MODEL") or "claude-default")
+    raw = ""
+    usage: dict[str, Any] = {
+        "input_tokens": int(math.ceil(len(prompt_text) / 2.2)),
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "cost_usd": 0.0,
+        "tokens_exact": False,
+    }
     try:
-        if args.reviewer == "gemini":
-            model, raw = await call_gemini(prompt_text, timeout_s)
+        if effective_reviewer == "gemini":
+            model_ovr = fallback_model if routed_reason else None
+            used_model, raw, usage = await call_gemini(prompt_text, timeout_s, model_override=model_ovr)
         else:
-            model, raw = await call_claude(prompt_text, timeout_s)
+            try:
+                used_model, raw, usage = await call_claude(prompt_text, timeout_s)
+            except ValueError as exc:
+                if args.reviewer == "auto" and _QUOTA_ERR_RE.search(str(exc)):
+                    effective_reviewer = "gemini"
+                    routed_reason = "claude_quota_auto_fallback_neon_high"
+                    used_model = fallback_model
+                    used_model, raw, usage = await call_gemini(prompt_text, timeout_s, model_override=fallback_model)
+                else:
+                    raise
         review, next_action = validate_review(raw, args.mode, args.round_num)
-        payload = {
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        _append_token_ledger(
+            mode=args.mode,
+            round_num=args.round_num,
+            reviewer=effective_reviewer,
+            model=used_model,
+            req_chars=len(prompt_text),
+            resp_chars=len(raw),
+            usage=usage,
+            elapsed_ms=elapsed_ms,
+            status="ok",
+            routed_reason=routed_reason,
+        )
+        payload: dict[str, Any] = {
             "status": "ok",
-            "reviewer": args.reviewer,
-            "model": model,
+            "reviewer": effective_reviewer,
+            "model": used_model,
             "mode": args.mode,
             "round": args.round_num,
             "next_action": next_action,
+            "usage": usage,
             "review": review.model_dump(),
         }
+        if routed_reason:
+            payload["routed_reason"] = routed_reason
         if args.save:
             write_atomic(Path(args.save), json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
         return 0, payload
     except asyncio.TimeoutError:
-        reason = f"{args.reviewer} 리뷰어 응답 시간 초과({timeout_s}초)."
+        reason = f"{effective_reviewer} 리뷰어 응답 시간 초과({timeout_s}초)."
     except ValueError as exc:
         reason = str(exc)
     except Exception as exc:
-        reason = f"{args.reviewer} 리뷰어 호출 중 예외 발생: {type(exc).__name__}: {exc}"
+        reason = f"{effective_reviewer} 리뷰어 호출 중 예외 발생: {type(exc).__name__}: {exc}"
 
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    _append_token_ledger(
+        mode=args.mode,
+        round_num=args.round_num,
+        reviewer=effective_reviewer,
+        model=used_model,
+        req_chars=len(prompt_text),
+        resp_chars=len(raw),
+        usage=usage,
+        elapsed_ms=elapsed_ms,
+        status="failed",
+        routed_reason=routed_reason,
+    )
     payload = {
         "status": "failed",
-        "reviewer": args.reviewer,
+        "reviewer": effective_reviewer,
         "mode": args.mode,
         "round": args.round_num,
         "error": reason,
@@ -616,6 +836,8 @@ async def run_review(args: argparse.Namespace) -> tuple[int, dict]:
             "전체 테스트(ruff + 회귀 테스트)를 완료한 뒤 사용자 보고에 이 사유를 명시하세요."
         ),
     }
+    if routed_reason:
+        payload["routed_reason"] = routed_reason
     if args.save:
         write_atomic(Path(args.save), json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return 1, payload

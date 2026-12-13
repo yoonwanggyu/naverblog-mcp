@@ -70,33 +70,68 @@ _BLOCK_PAT = re.compile(
 _RECENT_7D_PAT = re.compile(r"방금|분\s*전|시간\s*전|어제|[1-7]\s*일\s*전|오늘")
 _TOKEN_STOP = frozenset({
     "후기", "리뷰", "추천", "맛집", "방문", "다녀온", "솔직", "내돈내산", "포스팅", "정리",
-    "있는", "좋은", "하는", "에서", "으로", "까지", "부터", "feat", "zip", "food", "cafe",
-    "trip", "shop", "date", "the", "and",
+    "있는", "좋은", "하는", "에서", "으로", "까지", "부터", "열림", "새창",
+    "feat", "zip", "food", "cafe", "trip", "shop", "date", "the", "and",
 })
+_REL_DATE_TOK_RE = re.compile(r"^\d+(?:분|시간|일|주|개월|년)$")
 _WORD_RE = re.compile(r"[가-힣A-Za-z0-9]{2,}")
 
-# 시맨틱·텍스트 기반 방어적 통합검색 추출 스크립트 (난독화 CSS 클래스 의존 최소화)
-_EXTRACT_NEXEARCH_JS = r"""
-() => {
+# 공통 blind/숨김 텍스트 제거 JS 헬퍼 (_EXTRACT_NEXEARCH_JS · _EXTRACT_BLOG_TAB_JS 공용)
+_TEXT_NO_BLIND_JS = r"""
   const clean = s => (s || '').replace(/[\u200b\ufeff\u00a0]/g, ' ').replace(/\s+/g, ' ').trim();
+  const textNoBlind = (el) => {
+    if (!el) return '';
+    if (!el.querySelector('.blind, .screen_out, .sr-only, [hidden], noscript, template')) {
+      return clean(el.innerText).replace(/새\s*창\s*열림/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    let out = '';
+    let lastBlock = null;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const p = n.parentElement;
+      if (p && p.closest('.blind, .screen_out, .sr-only, [hidden], script, style, noscript, template')) continue;
+      const blk = p ? p.closest('div,p,li,tr,td,th,h1,h2,h3,h4,section,article,header,footer,dt,dd') : null;
+      if (out && blk !== lastBlock && !/\s$/.test(out)) out += ' ';
+      lastBlock = blk;
+      out += (n.nodeValue || '');
+    }
+    return clean(out).replace(/새\s*창\s*열림/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+"""
+
+# 시맨틱·텍스트 기반 방어적 통합검색 추출 스크립트 (난독화 CSS 클래스 의존 최소화)
+_EXTRACT_NEXEARCH_JS = (
+    "() => {"
+    + _TEXT_NO_BLIND_JS
+    + r"""
   const bodyText = clean(document.body ? document.body.innerText : '').slice(0, 6000);
 
-  // 1) AI 브리핑 영역 탐색 (제목/라벨에 'AI 브리핑'이 있는 가장 안쪽 섹션/컨테이너)
+  // 1) AI 브리핑 영역 탐색 (Fender/SDS data-block-id 우선 + 시맨틱 라벨 역추적)
   let aiRoot = null;
-  const headingCandidates = [...document.querySelectorAll('h1,h2,h3,h4,strong,span,div,p')];
-  for (const el of headingCandidates) {
-    const t = clean(el.innerText);
-    if (t === 'AI 브리핑' || (t.startsWith('AI 브리핑') && t.length <= 24)) {
-      let cur = el.parentElement;
-      for (let d = 0; d < 7 && cur && cur !== document.body; d++) {
-        const txt = clean(cur.innerText);
-        if (txt.length >= 40 && txt.length <= 4500 && (cur.querySelectorAll('li,p,a').length >= 2)) {
-          aiRoot = cur;
-          if (cur.tagName === 'SECTION' || cur.getAttribute('role') === 'region' || txt.includes('출처')) break;
+  for (const el of document.querySelectorAll('[data-block-id*="ai-briefing"], .fds-aib-root')) {
+    const txt = textNoBlind(el);
+    if (txt.includes('AI 브리핑') && txt.length >= 40 && txt.length <= 4500 && el.querySelectorAll('li,p,a').length >= 2) {
+      aiRoot = el;
+      break;
+    }
+  }
+  if (!aiRoot) {
+    const headingCandidates = [...document.querySelectorAll('h1,h2,h3,h4,strong,span,div,p')];
+    for (const el of headingCandidates) {
+      const t = textNoBlind(el);
+      if (t === 'AI 브리핑' || (t.startsWith('AI 브리핑') && t.length <= 24)) {
+        let cur = el.parentElement;
+        for (let d = 0; d < 7 && cur && cur !== document.body; d++) {
+          const txt = textNoBlind(cur);
+          if (txt.length >= 40 && txt.length <= 4500 && (cur.querySelectorAll('li,p,a').length >= 2)) {
+            aiRoot = cur;
+            if (cur.tagName === 'SECTION' || cur.getAttribute('role') === 'region' || txt.includes('출처')) break;
+          }
+          cur = cur.parentElement;
         }
-        cur = cur.parentElement;
+        if (aiRoot) break;
       }
-      if (aiRoot) break;
     }
   }
 
@@ -109,7 +144,7 @@ _EXTRACT_NEXEARCH_JS = r"""
     // 요약 불릿 추출
     for (const el of aiRoot.querySelectorAll('li, p, [data-ai-bullet]')) {
       if (el.closest('button, a, [data-ai-source], .source_card')) continue;
-      const t = clean(el.innerText).replace(/^[•◦·\-–]\s*/, '');
+      const t = textNoBlind(el).replace(/^[•◦·\-–]\s*/, '');
       if (t.length < 12 || t.length > 260) continue;
       if (/^(AI 브리핑|출처\s*\d+|AI 답변으로|도움이 되셨)/.test(t)) continue;
       if (/(?:정리|요약)하면\s*다음과\s*같습니다/.test(t)) continue;
@@ -126,14 +161,14 @@ _EXTRACT_NEXEARCH_JS = r"""
   const sourceRoots = [];
   if (aiRoot) sourceRoots.push(aiRoot);
   for (const el of document.querySelectorAll('aside, section, [role="dialog"], [role="region"], [data-ai-sources-drawer], div')) {
-    const txt = clean(el.innerText);
+    const txt = textNoBlind(el);
     if (txt.length >= 20 && txt.length <= 6000 && /^출처\s*\d+건/.test(txt)) {
       if (!sourceRoots.includes(el)) sourceRoots.push(el);
     }
   }
 
   const pushSource = (card, requireMeta) => {
-    const txt = clean(card.innerText);
+    const txt = textNoBlind(card);
     if (txt.length < 12 || txt.length > 500) return;
     if (/^(AI 브리핑|출처\s*\d+건|AI 답변으로)/.test(txt)) return;
     const strippedBullet = txt.replace(/^[•◦·\-–]\s*/, '');
@@ -142,12 +177,12 @@ _EXTRACT_NEXEARCH_JS = r"""
     const href = link ? (link.getAttribute('href') || '') : '';
     const isBlog = /blog\.naver\.com/i.test(href) || txt.includes('네이버 블로그');
     const isVisitor = txt.includes('방문자 리뷰');
-    const dateM = txt.match(/\d{2,4}\.\d{1,2}\.\d{1,2}\.?|\d+\s*(?:일|주|시간)\s*전|어제|오늘/);
+    const dateM = txt.match(/\d{4}년\s*\d{1,2}월\s*\d{1,2}일(?:\s*[월화수목금토일]요일)?|\d{2,4}\.\d{1,2}\.\d{1,2}\.?|\d+\s*(?:일|주|시간)\s*전|어제|오늘/);
     const dateStr = dateM ? dateM[0] : '';
     if (requireMeta && !isBlog && !isVisitor && !dateStr) return;
     const sourceType = isBlog ? '네이버 블로그' : (isVisitor ? '방문자 리뷰' : '기타');
     const authorEl = card.querySelector('[data-author], .author, .name, strong, cite');
-    const author = authorEl ? clean(authorEl.innerText).slice(0, 30) : '';
+    const author = authorEl ? textNoBlind(authorEl).slice(0, 30) : '';
     // 스니펫 정리: 날짜/출처유형/작성자 헤더 및 모든 가운뎃점 제거
     let snippet = txt;
     for (const rm of [author, dateStr, '네이버 블로그', '방문자 리뷰']) {
@@ -185,8 +220,8 @@ _EXTRACT_NEXEARCH_JS = r"""
   ];
   const topSections = [];
   for (const sec of document.querySelectorAll('section, [data-section], .sc_new')) {
-    const headEl = sec.querySelector('h1,h2,h3,strong');
-    const headTxt = clean(headEl ? headEl.innerText : sec.innerText.slice(0, 80));
+    const headEl = sec.querySelector('h1,h2,h3,strong,[data-sds-comp="Header"] span');
+    const headTxt = textNoBlind(headEl) || textNoBlind(sec).slice(0, 80);
     if (!headTxt) continue;
     for (const [label, pat] of sectionLabels) {
       if (pat.test(headTxt) && !topSections.includes(label)) {
@@ -197,15 +232,25 @@ _EXTRACT_NEXEARCH_JS = r"""
     if (topSections.length >= 8) break;
   }
 
-  // 3) 연관검색어 / 함께 많이 찾는 검색어
+  // 3) 연관검색어 / 함께 많이 찾는 검색어 / 관련 검색어 (Fender/SDS Header 지원 · 자동완성 레이어 제외)
   const related = [];
   const seenRel = new Set();
   for (const sec of document.querySelectorAll('section, aside, div')) {
-    const head = clean((sec.querySelector('h2,h3,strong') || {}).innerText || '');
+    if (sec.closest('.atcmp_wrap, .atcmp_layer, [class*="atcmp"]')) continue;
+    const headEl = sec.querySelector('h2, h3, strong, [data-sds-comp="Header"] span, .sds-comps-header-title');
+    if (!headEl || headEl.closest('.atcmp_wrap, .atcmp_layer, [class*="atcmp"]')) continue;
+    const head = textNoBlind(headEl);
+    if (!head || head.length > 24 || /추천\s*검색어/.test(head)) continue;
     if (!/(연관\s*검색어|함께\s*많이\s*찾는|관련\s*검색어)/.test(head)) continue;
+    if (textNoBlind(sec).length > 2500) continue;
     for (const a of sec.querySelectorAll('a')) {
-      const kw = clean(a.innerText);
-      if (kw.length >= 2 && kw.length <= 40 && !seenRel.has(kw) && !/(더보기|닫기|도움말)/.test(kw)) {
+      if (a.closest('.atcmp_wrap, .atcmp_layer, [class*="atcmp"]')) continue;
+      const kw = textNoBlind(a);
+      if (
+        kw.length >= 2 && kw.length <= 40 && !seenRel.has(kw)
+        && !/^\d+$/.test(kw)
+        && !/(더보기|닫기|도움말|신고|접기|펼치기)/.test(kw)
+      ) {
         seenRel.add(kw);
         related.push(kw);
       }
@@ -224,23 +269,33 @@ _EXTRACT_NEXEARCH_JS = r"""
   };
 }
 """
+)
 
-# 외부 <a href> 이동을 금지하고 button/[role="button"] 우선, 못 찾을 때만 leaf span/div를 클릭하는 스크립트
+# 외부 <a href> 이동을 금지하고 button/[role="button"] 및 동일 페이지 토글(<a href="#">) 우선 클릭 스크립트
 _CLICK_SOURCES_JS = r"""
 () => {
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isMatch = t => Boolean(t && t.length <= 30 && (/출처\s*\d+건\s*전체보기/.test(t) || (/^출처/.test(t) && t.includes('전체보기'))));
-  for (const el of document.querySelectorAll('button, [role="button"]')) {
-    if (el.tagName === 'A' || el.closest('a[href]')) continue;
+  const isExternalAnchor = (el) => {
+    const a = el.tagName === 'A' ? el : el.closest('a');
+    if (!a) return false;
+    if ((a.getAttribute('target') || '').trim().toLowerCase() === '_blank') return true;
+    const rawHref = a.getAttribute('href');
+    if (rawHref === null) return false;
+    const href = rawHref.trim().toLowerCase();
+    return !(href === '#' || href.startsWith('javascript:'));
+  };
+  for (const el of document.querySelectorAll('button, [role="button"], a')) {
+    if (isExternalAnchor(el)) continue;
     if (isMatch(clean(el.innerText))) {
       el.click();
       return true;
     }
   }
   const leaves = [...document.querySelectorAll('span, div')].filter(el => {
-    if (el.tagName === 'A' || el.closest('a[href]')) return false;
+    if (isExternalAnchor(el)) return false;
     if (!isMatch(clean(el.innerText))) return false;
-    return ![...el.querySelectorAll('button, [role="button"], span, div')].some(ch => isMatch(clean(ch.innerText)));
+    return ![...el.querySelectorAll('button, [role="button"], a, span, div')].some(ch => isMatch(clean(ch.innerText)));
   });
   if (leaves.length > 0) {
     leaves[0].click();
@@ -250,10 +305,34 @@ _CLICK_SOURCES_JS = r"""
 }
 """
 
-# 네이버 블로그 탭(관련도순) 상위 10개 카드 추출 스크립트
-_EXTRACT_BLOG_TAB_JS = r"""
-() => {
-  const clean = s => (s || '').replace(/[\u200b\ufeff\u00a0]/g, ' ').replace(/\s+/g, ' ').trim();
+# 네이버 블로그 탭(관련도순) 상위 10개 카드 추출 스크립트 (Fender/SDS 중첩 div + span.blind 제거 지원)
+_EXTRACT_BLOG_TAB_JS = (
+    "() => {"
+    + _TEXT_NO_BLIND_JS
+    + r"""
+  const extractKey = (href) => {
+    const m = (href || '').match(/blog\.naver\.com\/([A-Za-z0-9_-]+)\/(\d{6,})/) ||
+              (href || '').match(/blogId=([A-Za-z0-9_-]+).*?logNo=(\d{6,})/);
+    return m ? {blogId: m[1], key: m[1].toLowerCase() + '/' + m[2]} : null;
+  };
+  const postKeysIn = (root) => {
+    const keys = new Set();
+    for (const lnk of root.querySelectorAll('a[href*="blog.naver.com/"]')) {
+      const k = extractKey(lnk.getAttribute('href') || '');
+      if (k) keys.add(k.key);
+      if (keys.size > 1) break;
+    }
+    return keys;
+  };
+  const isSnippetLink = (el) => Boolean(
+    el.matches('.dsc_link, .dsc_txt, .api_txt_lines.dsc_txt, .fds-ug-body, .fds-ug-content, [data-snippet]')
+    || el.closest('.fds-ug-body, .fds-ug-content')
+  );
+  const isTitleStyled = (el) => Boolean(
+    /(?:headline|title|tit)/i.test(el.className || '')
+    || el.querySelector('[class*="headline"], [class*="title"]')
+  );
+
   const bodySample = clean(document.body ? document.body.innerText : '').slice(0, 1200);
   const items = [];
   const seen = new Set();
@@ -262,22 +341,24 @@ _EXTRACT_BLOG_TAB_JS = r"""
   const postLinks = [...document.querySelectorAll('a[href*="blog.naver.com/"]')];
   for (const a of postLinks) {
     if (items.length >= 10) break;
-    const href = a.getAttribute('href') || '';
-    const m = href.match(/blog\.naver\.com\/([A-Za-z0-9_-]+)\/(\d{6,})/) ||
-              href.match(/blogId=([A-Za-z0-9_-]+).*?logNo=(\d{6,})/);
-    if (!m) continue;
-    const key = m[1].toLowerCase() + '/' + m[2];
-    const titleText = clean(a.innerText);
-    if (titleText.length < 4) continue;
+    const parsed = extractKey(a.getAttribute('href') || '');
+    if (!parsed) continue;
+    const key = parsed.key;
     if (seen.has(key)) continue;
+    const linkText = textNoBlind(a);
+    if (linkText.length < 4) continue;
 
-    // 카드 루트 찾기
+    // 카드 루트 찾기: 레거시 태그 우선(단일 게시물 검증), Fender/SDS는 단일 게시글(key 1개)만 포함하는 가장 넓은 조상 탐색
     let card = a.closest('li, article, [data-blog-card], .bx, .view_wrap, .detail_box');
+    if (card && postKeysIn(card).size > 1) card = null;
     if (!card) {
       let cur = a.parentElement;
-      for (let d = 0; d < 5 && cur && cur !== document.body; d++) {
-        if (clean(cur.innerText).length >= titleText.length + 15 && clean(cur.innerText).length <= 1500) {
+      for (let d = 0; d < 8 && cur && cur !== document.body; d++) {
+        if (postKeysIn(cur).size > 1) break;
+        const cLen = textNoBlind(cur).length;
+        if (cLen <= 1800) {
           card = cur;
+        } else {
           break;
         }
         cur = cur.parentElement;
@@ -285,34 +366,59 @@ _EXTRACT_BLOG_TAB_JS = r"""
     }
     if (!card) card = a.parentElement || a;
 
-    // 같은 카드에서 제목 링크가 아니라 본문 스니펫 링크가 먼저 잡히지 않도록 제목 요소 우선 선택
-    const titleEl = card.querySelector('.title_link, .api_txt_lines.total_tit, a.tit, [data-title]') || a;
-    const title = clean(titleEl.innerText) || titleText;
+    // 같은 카드에서 썸네일(배지 텍스트 포함)·스니펫 링크가 아니라 실제 제목 링크를 우선 선택
+    let titleEl = card.querySelector('.title_link, .api_txt_lines.total_tit, a.tit, [data-title]');
+    if (!titleEl) {
+      const sameKeyLinks = [...card.querySelectorAll('a[href*="blog.naver.com/"]')].filter(el => {
+        const p = extractKey(el.getAttribute('href') || '');
+        return p && p.key === key && textNoBlind(el).length >= 4;
+      });
+      titleEl =
+        sameKeyLinks.find(el => !isSnippetLink(el) && isTitleStyled(el)) ||
+        sameKeyLinks.find(el => !isSnippetLink(el) && !el.querySelector('img') && textNoBlind(el).length <= 120) ||
+        sameKeyLinks.find(el => !isSnippetLink(el) && textNoBlind(el).length <= 120) ||
+        sameKeyLinks.find(el => !isSnippetLink(el)) ||
+        a;
+    }
+    const title = textNoBlind(titleEl) || linkText;
     if (title.length < 4) continue;
 
     // 스니펫 탐색
     let snippet = '';
-    const snipEl = card.querySelector('.dsc_link, .dsc_txt, .api_txt_lines.dsc_txt, [data-snippet], p');
+    const snipEl = card.querySelector('.dsc_link, .dsc_txt, .api_txt_lines.dsc_txt, .fds-ug-body, .fds-ug-content, [data-snippet], p');
     if (snipEl && snipEl !== titleEl) {
-      snippet = clean(snipEl.innerText);
+      snippet = textNoBlind(snipEl);
     } else {
-      const rest = clean(card.innerText).replace(title, '').trim();
+      const rest = textNoBlind(card).replace(title, '').trim();
       snippet = rest.slice(0, 220);
     }
 
-    // 작성자(블로그명) 및 날짜 추출
-    const authorEl = card.querySelector('.name, .user_info a, .sub_txt.sub_name, [data-author]');
-    const blogName = authorEl ? clean(authorEl.innerText).slice(0, 40) : '';
-    const cardTxt = clean(card.innerText);
-    const dateM = cardTxt.match(/\d{4}\.\d{1,2}\.\d{1,2}\.?|\d+\s*(?:분|시간|일|주|개월)\s*전|방금|어제|오늘/);
+    // 작성자(블로그명) 및 날짜 추출: 아바타 이미지 링크(빈 텍스트)를 건너뛰고 실제 텍스트 작성자 요소 선택
+    const authorCandidates = [
+      ...card.querySelectorAll('.name, .user_info a, .sub_txt.sub_name, [data-author], .sds-comps-profile a, [class*="profile"] a'),
+    ];
+    let authorEl = authorCandidates.find(el => {
+      const t = textNoBlind(el);
+      return t.length >= 1 && t.length <= 40;
+    }) || null;
+    if (!authorEl) {
+      authorEl = [...card.querySelectorAll('a[href*="blog.naver.com/"]')].find(el => {
+        const href = el.getAttribute('href') || '';
+        const t = textNoBlind(el);
+        return !extractKey(href) && t.length >= 1 && t.length <= 40;
+      }) || null;
+    }
+    const blogName = authorEl ? textNoBlind(authorEl).slice(0, 40) : '';
+    const cardTxt = textNoBlind(card);
+    const dateM = cardTxt.match(/\d{4}\.\d{1,2}\.\d{1,2}\.?|\d{4}년\s*\d{1,2}월\s*\d{1,2}일|\d+\s*(?:분|시간|일|주|개월|년)\s*전|방금|어제|오늘/);
     const dateText = dateM ? dateM[0] : '';
 
     // <mark>/<b>로 강조된 매칭 키워드 수집
     const hl = [];
     const seenHl = new Set();
     for (const mk of card.querySelectorAll('mark, b, strong')) {
-      if (mk.closest('.user_info, .sub_name')) continue;
-      const t = clean(mk.innerText);
+      if (mk.closest('.user_info, .sub_name, .sds-comps-profile')) continue;
+      const t = textNoBlind(mk);
       if (t.length >= 2 && t.length <= 30 && !seenHl.has(t)) {
         seenHl.add(t);
         hl.push(t);
@@ -323,7 +429,7 @@ _EXTRACT_BLOG_TAB_JS = r"""
     seen.add(key);
     items.push({
       rank: items.length + 1,
-      blog_id: m[1],
+      blog_id: parsed.blogId,
       blog_name: blogName,
       date_text: dateText,
       title: title.slice(0, 120),
@@ -334,6 +440,7 @@ _EXTRACT_BLOG_TAB_JS = r"""
   return {top_posts: items, body_sample: bodySample};
 }
 """
+)
 
 
 def _nfc(s: str) -> str:
@@ -632,7 +739,7 @@ def _extract_tokens(text: str) -> list[str]:
     out = []
     for tok in _WORD_RE.findall(_nfc(text)):
         low = tok.casefold()
-        if low in _TOKEN_STOP or tok.isdigit():
+        if low in _TOKEN_STOP or tok.isdigit() or _REL_DATE_TOK_RE.match(tok):
             continue
         out.append(tok)
     return out
@@ -653,6 +760,7 @@ def summarize_results(
     no_ai_kws: list[str] = []
     ai_summaries: list[dict[str, Any]] = []
     cited_blog_snippets: list[dict[str, str]] = []
+    cited_other_snippets: list[dict[str, str]] = []
     seen_snippets: set[str] = set()
     ai_topic_counter: Counter[str] = Counter()
     title_token_counter: Counter[str] = Counter()
@@ -692,6 +800,20 @@ def summarize_results(
                 seen_snippets.add(sk)
                 cited_blog_snippets.append({
                     "keyword": kw,
+                    "author": s.get("author", ""),
+                    "date": s.get("date", ""),
+                    "snippet": snip,
+                })
+        for s in sources:
+            if s.get("is_blog"):
+                continue
+            snip = _clean_text(str(s.get("snippet") or ""))
+            sk = _norm_key(snip)[:40]
+            if len(snip) >= 12 and sk not in seen_snippets and len(cited_other_snippets) < 10:
+                seen_snippets.add(sk)
+                cited_other_snippets.append({
+                    "keyword": kw,
+                    "source_type": s.get("source_type", "기타"),
                     "author": s.get("author", ""),
                     "date": s.get("date", ""),
                     "snippet": snip,
@@ -752,6 +874,7 @@ def summarize_results(
         "ai_briefing_summaries": ai_summaries,
         "ai_briefing_core_topics": [tok for tok, _ in ai_topic_counter.most_common(20)],
         "ai_cited_blog_snippets": cited_blog_snippets,
+        "ai_cited_other_snippets": cited_other_snippets,
         "top_title_patterns": {
             "frequent_keywords": [tok for tok, _ in title_token_counter.most_common(20)],
             "leading_keywords": [tok for tok, _ in lead_token_counter.most_common(15)],
@@ -819,7 +942,7 @@ def sanitize_for_evidence(summary: dict[str, Any], *, max_bytes: int = EVIDENCE_
             if _size(cleaned) <= max_bytes:
                 return cleaned
     # 4) 부가 목록 및 scorecard 샘플 제거
-    for field_name in ("related_keywords", "autocomplete_suggestions", "ai_cited_blog_snippets", "must_cover_candidates"):
+    for field_name in ("related_keywords", "autocomplete_suggestions", "ai_cited_other_snippets", "ai_cited_blog_snippets", "must_cover_candidates"):
         vals = cleaned.get(field_name)
         while isinstance(vals, list) and vals and _size(cleaned) > max_bytes:
             vals.pop()
@@ -973,7 +1096,7 @@ class SearchJob:
             if self.error:
                 out["error"] = self.error
         else:
-            out["next"] = f"검색이 진행 중입니다({self.done}/{self.total}). search_keywords_status(search_id='{self.search_id}', wait_seconds=10)로 완료까지 조회하세요."
+            out["next"] = f"검색이 진행 중입니다({self.done}/{self.total}). search_keywords_status(search_id='{self.search_id}', wait_seconds=45)로 완료까지 조회하세요."
         return out
 
 
@@ -1012,7 +1135,7 @@ def start_job(
     running = active_job()
     if running is not None:
         raise RuntimeError(
-            f"다른 네이버 키워드 검색 작업이 진행 중입니다. search_keywords_status(search_id='{running.search_id}', wait_seconds=10)로 확인하세요."
+            f"다른 네이버 키워드 검색 작업이 진행 중입니다. search_keywords_status(search_id='{running.search_id}', wait_seconds=45)로 확인하세요."
         )
     sid = "kwsearch_" + uuid4().hex[:12]
     job = SearchJob(
@@ -1041,10 +1164,10 @@ def start_job(
     return job
 
 
-async def lookup_job(search_id: str | None = None, wait_seconds: int = 10) -> dict[str, Any]:
+async def lookup_job(search_id: str | None = None, wait_seconds: int = 45) -> dict[str, Any]:
     _purge_jobs()
-    if not 0 <= wait_seconds <= 10:
-        raise ValueError("wait_seconds는 0~10초 사이여야 합니다.")
+    if not 0 <= wait_seconds <= 55:
+        raise ValueError("wait_seconds는 0~55초 사이여야 합니다.")
     sid = search_id or _latest_id
     job = _jobs.get(sid) if sid else None
     if job is None:

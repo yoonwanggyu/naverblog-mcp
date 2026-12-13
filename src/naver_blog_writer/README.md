@@ -4,12 +4,12 @@
 
 ## 최상위 파일
 - `__init__.py`: 패키지 초기화 파일
-- `config.py`: 환경 변수(Claude Desktop `env` > 레포 `.env` > 기본값) 로드, 경로(`NBW_HOME`, `PROFILE_DIR`, `CACHE_DIR`, `MEDIA_ROOTS`, `STYLE_GUIDE_PATH`, `YOUTUBE_GUIDE_DIR`) 및 동작 설정 단일 원본
-- `server.py`: FastMCP 서버(`naver-blog-writer`) 생성, `INSTRUCTIONS` 정의, `tools/`·`prompts/` 등록, stderr + `server.log` 로깅 설정
+- `config.py`: 환경 변수(Claude Desktop `env` > 레포 `.env` > 기본값) 로드, 경로(`NBW_HOME`, `PROFILE_DIR`, `CACHE_DIR`, `TELEMETRY_DIR`, `MEDIA_ROOTS`, `STYLE_GUIDE_PATH`, `YOUTUBE_GUIDE_DIR`) 및 동작 설정(`MCP_TOOL_PROFILE` 포함) 단일 원본
+- `server.py`: FastMCP 서버(`naver-blog-writer` / `MCP_TOOL_PROFILE=youtube` 시 `naver-blog-youtube`) 생성, `INSTRUCTIONS`/`YOUTUBE_INSTRUCTIONS` 정의, 프로필별 `tools/`·`prompts/` 등록, stderr + `server.log` 로깅 설정
 - `login_cli.py`: 터미널에서 단독 실행하는 네이버 로그인 CLI (`uv run naver-blog-login`, 이 파일만 예외적으로 `print()` 허용)
 
 ## 하위 폴더 구성
-- [`common/`](./common/README.md) **(5개)**: 여러 기능에서 공용으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`)
+- [`common/`](./common/README.md) **(6개)**: 여러 기능에서 공용으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`, `telemetry`)
 - [`youtube/`](./youtube/README.md) **(2개)**: 유튜브 블로그 전략 채널 수집·Map-Reduce 압축·가이드 렌더링 (`guide`, `sync_job`)
 - [`core/`](./core/README.md) **(3개 하위 패키지, 총 23개)**:
   - [`core/editor/`](./core/editor/README.md) **(6개)**: 브라우저 세션·발행 이중 차단·SmartEditor ONE 조작·비동기 임시저장·이력·겹침

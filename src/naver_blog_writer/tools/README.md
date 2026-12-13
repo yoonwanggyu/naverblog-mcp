@@ -1,7 +1,7 @@
 # `tools/` — MCP 도구 (기능별 4개 하위 폴더, 총 36개)
 
 Claude Desktop이 호출하는 MCP 도구들이 기능별로 나뉘어 있는 폴더입니다.  
-**규칙: 파일 1개 = 도구 1개, 파일명 = 함수명 = MCP 도구명.** 모든 도구는 `__init__.py`의 `TOOLS` 목록에 등록됩니다.
+**규칙: 파일 1개 = 도구 1개, 파일명 = 함수명 = MCP 도구명.** 모든 도구는 `__init__.py`의 `TOOLS` 목록에 등록되며, `config.MCP_TOOL_PROFILE`에 따라 `full`(36개)·`blog`(31개, 유튜브 수집 5종 제외)·`youtube`(6개, 유튜브 5종 + `discussion_status`)로 분기 노출됩니다.
 
 ## 하위 폴더 구성
 
@@ -20,7 +20,7 @@ Claude Desktop이 호출하는 MCP 도구들이 기능별로 나뉘어 있는 �
 - `manage_youtube_channels.py`, `fetch_youtube_updates.py`, `youtube_sync_status.py`, `discuss_youtube_strategy.py`, `save_youtube_guide_updates.py`
 
 ### [`system/`](./system/README.md) — 설치 점검 · 로그인 · 에디터 진단 (4개)
-- `check_setup.py`, `login_status.py`, `open_login_window.py`(네이버 기본·단일 `url`·6개 체험단 일괄 `preset="sponsor_sites"`), `inspect_editor.py`
+- `check_setup.py`, `login_status.py`, `open_login_window.py`(네이버 기본·단일 `url`·7개 체험단 일괄 `preset="sponsor_sites"`), `inspect_editor.py`
 
 ## 새 도구 추가 규칙
 1. 역할에 맞는 하위 폴더(`blog/`, `writing/`, `youtube/`, `system/`)에 `<도구명>.py` 작성 + `ANNOTATIONS = ToolAnnotations(...)` 정의.

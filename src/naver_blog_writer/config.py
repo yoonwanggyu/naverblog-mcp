@@ -83,6 +83,7 @@ RESEARCH_DIR: Path = HOME / "research"         # /research 결과 노트
 MY_POSTS_DIR: Path = HOME / "my_posts"         # 내 블로그 최근 게시물 캐시 (get_style_guide가 매번 갱신)
 MY_STYLE_PATH: Path = HOME / "my_style.md"     # 최근 게시물로 자동 생성하는 '내 스타일' (매번 덮어씀)
 YOUTUBE_DIR: Path = HOME / "youtube"           # 유튜브 채널·처리 이력·항목 DB
+TELEMETRY_DIR: Path = HOME / "telemetry"       # 토큰 사용량 원장(token_ledger.jsonl) — 본문·개인정보 미저장
 # 유튜브 마크다운 가이드·이슈 저장 폴더 (기본은 레포의 style/ — VS Code에서 바로 열람 가능, .gitignore 제외)
 _yt_dir = os.environ.get("YOUTUBE_GUIDE_DIR", "").strip().strip('"')
 if _yt_dir:
@@ -160,7 +161,15 @@ SAVE_CONFIRM_TIMEOUT_S: int = _int("SAVE_CONFIRM_TIMEOUT_S", 15)
 # 실패 시 스크린샷을 Claude에게 이미지로 돌려줄지 (기본 false: 토큰 절약, 파일 경로만 반환)
 RETURN_ERROR_SCREENSHOT: bool = _bool("RETURN_ERROR_SCREENSHOT", False)
 
+# MCP 도구 노출 프로필:
+# - "full"(기본): 전체 36개 도구 + 3개 프롬프트
+# - "blog": 블로그 글쓰기 전용 31개 도구 + /write·/research (유튜브 수집 5종 제외로 매 턴 고정 스키마 절감)
+# - "youtube": 유튜브 전략 동기화 전용 6개 도구(유튜브 5종 + discussion_status) + /sync-youtube + 경량 지침
+MCP_TOOL_PROFILE: str = os.environ.get("MCP_TOOL_PROFILE", "full").strip().lower()
+if MCP_TOOL_PROFILE not in ("full", "blog", "youtube"):
+    MCP_TOOL_PROFILE = "full"
+
 
 def ensure_dirs() -> None:
-    for d in (HOME, PROFILE_DIR, CACHE_DIR, ERROR_DIR, RESEARCH_DIR, MY_POSTS_DIR, YOUTUBE_DIR):
+    for d in (HOME, PROFILE_DIR, CACHE_DIR, ERROR_DIR, RESEARCH_DIR, MY_POSTS_DIR, YOUTUBE_DIR, TELEMETRY_DIR):
         d.mkdir(parents=True, exist_ok=True)

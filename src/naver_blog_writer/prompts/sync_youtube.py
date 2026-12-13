@@ -24,7 +24,7 @@ def sync_youtube(channel_url: str = "") -> str:
    - `skipped=true`이면 건너뜀 사유를 짧게 보고하고 마친다.
    - **대량 전체 분석 모드(`status="running"`, `mode="full_corpus"`, 미처리 11편 이상)**:
      - 서버가 백그라운드로 전체 영상 자막 수집 + Gemini 영상별 핵심 압축(Map)을 진행한다.
-     - `youtube_sync_status(job_id, wait_seconds=10)`를 `status="ready"`가 될 때까지 반복 조회한다(서버 재시작 등으로 `unknown`이면 `fetch_youtube_updates()`를 다시 호출해 `digests.json`에서 자동 재개).
+     - `youtube_sync_status(job_id, wait_seconds=45)`를 `status="ready"`가 될 때까지 반복 조회한다(서버 재시작 등으로 `unknown`이면 `fetch_youtube_updates()`를 다시 호출해 `digests.json`에서 자동 재개).
      - `ready` 결과에서 `relevant_count == 0`이면 토의를 생략하고 3단계로 이동해 `save_youtube_guide_updates(sync_job_id=job_id)`만 호출해 처리 이력을 기록한다.
      - `relevant_count > 0`이면 **전체 요약집(`digests`)을 한눈에 검토한 뒤** 2단계로 이동해 `discuss_youtube_strategy(sync_job_id=job_id)`로 **전체 자료 기반 1회 통합 수익화 토의**를 시작한다.
    - **소량 직접 분석 모드(`mode="direct"`, 미처리 10편 이하)**:
@@ -33,7 +33,7 @@ def sync_youtube(channel_url: str = "") -> str:
 2. **공동 수익화 토의** (`DRAFT_WRITER=gemini`, `EDITORIAL_DISCUSSION=true` 환경):
    - 두 모델(Claude · Gemini)이 **블로그 작성법, 방문자 증가, 수익화(애드포스트·체험단·협찬·제휴), 하면 안 되는 일(저품질·어뷰징), 최근 네이버 블로그 로직·이슈**만 누락 없이 발굴하고 일상·브이로그·강의 홍보·뻔한 일반론은 걸러낸다.
    - 전체 분석(`sync_job_id`) 모드에서는 여러 영상에서 반복 강조된 본질적 원칙과 최신 알고리즘 변화로 뒤집힌 규칙을 전체 맥락에서 종합해 최정예 항목을 완성한다.
-   - `discussion_status(discussion_id, wait_seconds=10)`로 결과를 조회한다.
+   - `discussion_status(discussion_id, wait_seconds=45)`로 결과를 조회한다.
    - Round 1~2에서 `consensus_ready=true`이고 누락·이견이 없으면 바로 확정하고, 조율이 필요하면 `discuss_youtube_strategy(discussion_id=..., claude_response=...)`로 **최대 3라운드**까지 티키타카한다.
    - 토의가 `failed`이거나 게이트가 꺼져 있으면 재요청하지 않고 실패 사유를 한 줄 남긴 뒤 Claude 단독으로 위 기준에 맞춰 핵심 항목을 선별해 다음 단계를 진행한다.
 3. `save_youtube_guide_updates(...)`로 최종 합의된 항목을 한 번에 저장한다:

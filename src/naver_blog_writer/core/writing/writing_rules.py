@@ -45,38 +45,10 @@ COPY_RULES = """블로그 문안 작성 기준
 - 사진·영상은 촬영 순서(대표 사진 1장 예외)입니다. 끝은 quote 마무리 상자(말풍선·포스트잇·프레임)에 추천 상황과 참여 문구를 2~4줄 씁니다.
   모든 글의 맨 끝에는 my_post_links(topic=글 주제, guide_ref=writing_ref)로 같은 카테고리(도메인)의 내 다른 발행글 1개를 골라 '마무리 상자(quote) → (하단 협찬 배너가 있으면 banner) → 고정 추천 안내 문구(intro_text 그대로, 2·3줄 **굵게**) → link 1개' 순서로 붙입니다(같은 카테고리 발행글이 0건이면 생략; 이번 글과 같은 장소·제목 글이 겹치면 그다음 후보 선택)."""
 
-GEMINI_HANDOFF = """작성자에 관계없이 글감 수집 때 scan_media, view_images, extract_video_frames, search_keywords, sponsor_reviews, fetch_sponsor_banner, load_research, my_post_links에는 이번 가이드의 writing_ref를 guide_ref로 보냅니다.
-   place_reviews를 마친 뒤(토의 전)에는 search_keywords(keywords=최소 10개~최대 15개 후보 키워드, guide_ref=writing_ref, place_name=...)로 네이버 통합검색(AI 브리핑 요약·출처 스니펫·연관어)과 블로그 탭 상위 10개(제목·스니펫·강조 키워드·내 순위)를 사전 분석하고, search_keywords_status(search_id, wait_seconds=10)로 완료(ready/blocked)를 확인합니다(실행 중 다른 브라우저 도구 동시 호출 금지; READ_OTHER_BLOGS=false면 생략).
-   협찬 글이면 협찬 사이트·플랫폼을 언급한 공개 블로그를 sponsor_reviews(platform=..., topic=..., guide_ref=...)로 분석해 구성과 표기 패턴을 참고합니다. 협찬 글 제목에는 '[협찬]'을 붙이지 않고(사용자 직접 요청 시 예외), 본문 첫 블록(sponsored)에 협찬 표기를 반드시 둡니다('내돈내산' 금지).
-   gemini 모드이고 마케팅 토의(EDITORIAL_DISCUSSION=true)가 켜져 있으면, prepare_writing_packet 직전에 먼저 discuss_post_plan(proposal)으로
-   Claude의 초기 전략안과 텍스트 근거(사진 이미지는 전달하지 않음)를 보내 Gemini와 글 구성·말투·용어·키워드 차별화를 토의합니다.
-   discussion_status(discussion_id, wait_seconds=10)로 의견을 회수하고, 1라운드 합의가 충분하면 바로 확정하며, 핵심 쟁점 조율이 필요하면
-   1회에 한해 discuss_post_plan(discussion_id=..., claude_response=...)로 2라운드 토의를 진행합니다(최대 2라운드).
-   토의가 ready면 양측 의견을 종합한 agreed_plan과 discussion_id를 Brief에 넣어 prepare_writing_packet으로 자료를 확정합니다.
-   토의가 failed면 재요청하지 말고 사용자에게 한 줄로 알린 뒤 자체 전략안과 같은 discussion_id로 prepare_writing_packet을 진행합니다.
-   작성 직전에 prepare_writing_packet(brief)으로 자료를 확정합니다. 이 글에서 확인한 사진/영상 장면의 수(서로 다른 V번호 개수, 같은 사진을 다시 봐도 한 장)를 visual_count로 대조합니다(없으면 0).
-   guide_ref는 이번 가이드의 writing_ref, place_refs는 find_place의 best 또는 사용자가 고른 candidates 항목의 writing_ref입니다.
-   review_refs에는 이번 장소마다 place_reviews의 writing_ref(실패 안내의 참조 포함)를 넣습니다. 다른 글 읽기를 끄면 비웁니다.
-   가이드나 리뷰를 요약해서 다시 쓰지 마세요. 사용자 요청·지정 제목·개요·메모는 글쓰기 부분의 원문 그대로, 확인된 사실·사진별 관찰과 문안 자리(slots)를 넘깁니다.
-   대화 중 정정은 user_updates, 외부 웹에서 사용한 본문 근거는 web_findings에 출처명·기준일과 함께 명시합니다. 경로·URL은 넣지 않습니다. 미확인 값은 facts에 표시합니다.
-   작성자는 확정한 packet_id의 텍스트와 이미지 순서만 집필 근거로 씁니다. 누락을 발견하면 자료를 보완해 다시 확정합니다.
-   slots는 글의 구성(도입, 장소, 단락, 소제목, fill, 마무리) 단위로 나눕니다. 사진을 어디에 어떤 배치로 놓을지는 작성자가 정하므로
-   자리 힌트에 사진을 미리 나눠 적지 않습니다. scan_media에 camera_groups(필름·DSLR 등 카메라 사진)가 있으면 마무리 상자 바로 앞에
-   종류마다 subtitle 자리('필름카메라 컷', 'DSLR 컷')를 둡니다. 그 자리에는 글 자리를 붙이지 않습니다(사진별 설명 없음).
-   claude 모드면 read_writing_packet(packet_id, page=0..pages-1)로 모든 쪽을 순서대로 읽고 직접 씁니다(사진 배치도 Claude가 정함).
-   gemini 모드면 prepare_writing_packet이 Gemini 작성을 바로 시작해 generation_id를 돌려줍니다. Claude는 쓰지 않고
-   gemini_draft_status(generation_id, wait_seconds=10)로 조회만 반복합니다(이때 read_writing_packet은 거부됩니다).
-   ready면 서버 점검 결과(review: critical=치명, minor=경미)가 함께 옵니다. Claude는 Gemini 원고의 문장을 직접 고치지 않습니다.
-   1차 원고에 점검 문제가 있으면 discuss_draft_revision(packet_id, claude_notes)으로 Gemini와 20년차 마케팅 전문가 수정 토의를 하고
-   (discussion_status로 조회, 최대 2라운드), 합의한 수정 방향(revision_plan)으로 revise_gemini_draft를 호출해 Gemini가 2차 원고를 씁니다
-   (Gemini 집필은 1차와 2차, 총 2번). claude_notes에는 서버 점검에 대한 판단, 자료와 다른 사실, 살릴 부분을 적습니다.
-   2차 원고(또는 문제가 없던 1차 원고)는 경미한 문제(문체, AI 상투어·키워드 반복 경고, 줄 길이, 이모지, 제목 길이, 도입 유형 등)가 남아도 고치지 않고 그대로 저장합니다. 치명 항목(타인 문장, 사실 오류, 촬영 시각 추정,
-   사진·배치 설명과 작업 과정 줄, 협찬 표기, 저장 거부 규칙, 사용자 요청 위반)만 Claude가 그 줄을 고치고, 바꾼 줄은 write_post의
-   critical_edits에 사유와 함께 적습니다. AI 상투어와 키워드 스터핑은 집필 전 프롬프트와 1차 수정 토의에서 예방·조정합니다. 사유 없이 바뀐 줄이 있거나 치명 항목이 남으면 서버가 저장을 거부합니다.
-   2차 집필이 실패하면 1차 원고를 기준으로 같은 원칙(치명 항목만 수정)을 따릅니다.
-   사실 대조 뒤 지도·영상·내 글 링크를 원래 자리에 결합합니다. 사진 배치는 Gemini 원고(blocks의 image/gallery)를 그대로 씁니다.
-   remove_lines(사진·배치 설명, 작업 과정 줄)는 지웁니다(사유: 메타 문구). unplaced_photos(놓이지 않은 사진)가 있으면 촬영 순서 자리에 넣고, skipped_photos는 이유와 함께 보고합니다. 지정 제목·메모 평가·협찬 표기는 유지합니다.
-   failed이면 Gemini에 다시 요청하지 않고, 사용자에게 실패 이유를 한 줄로 알린 뒤 claude 모드와 똑같이 같은 packet_id를
-   read_writing_packet으로 모두 읽어 Claude가 직접 씁니다. 이후 점검(dry_run)과 임시저장 단계는 같습니다.
-   write_post(dry_run 포함)에는 항상 packet_id를 넣습니다. gemini 모드에서 Gemini 결과(ready, 또는 failed 뒤 묶음 전부 읽기)가
-   없으면 서버가 거부합니다. 결과의 writer 값(gemini / claude)으로 누가 썼는지 사용자에게 보고합니다."""
+GEMINI_HANDOFF = """글감 수집 도구(scan_media·view_images·extract_video_frames·search_keywords·sponsor_reviews·fetch_sponsor_banner·load_research·my_post_links)에 writing_ref를 guide_ref로 전달합니다.
+   - place_reviews 뒤 search_keywords(10~15개) → search_keywords_status(search_id, wait_seconds=45). 협찬 글은 sponsor_reviews(+캠페인 URL 시 fetch_sponsor_banner); 제목 '[협찬]'·'내돈내산' 금지, 첫 블록 sponsored 필수.
+   - gemini 모드(EDITORIAL_DISCUSSION=true): prepare_writing_packet 직전 discuss_post_plan(텍스트 전용) → discussion_status(wait_seconds=45, 최대 2라운드) → agreed_plan·discussion_id를 Brief에 담아 prepare_writing_packet(guide_ref, place_refs, review_refs, visual_count, slots) 호출(토의 failed면 자체 전략안으로 진행).
+   - Brief에는 가이드·리뷰를 재요약하지 말고 사용자 요청·사실·관찰·정정(user_updates)·외부 근거(web_findings, URL/경로 금지)와 slots(camera_groups는 마무리 앞 '○○ 컷' subtitle만)를 넘깁니다.
+   - claude 모드는 read_writing_packet(page=0..pages-1) 후 직접 집필. gemini 모드는 반환된 generation_id를 gemini_draft_status(wait_seconds=45)로 조회(read_writing_packet 거부).
+   - 1차 원고에 점검 문제가 있으면 Claude가 고치지 말고 discuss_draft_revision → revise_gemini_draft(Gemini 2차 집필). 2차 원고(또는 문제없는 1차·2차 실패 시 1차)는 경미한 경고를 유지하고 치명 항목(타인 문장·사실 오류·촬영시각 추정·메타 문구·협찬 표기·저장 거부 규칙·사용자 요청)만 고쳐 critical_edits에 사유를 적습니다.
+   - 사실 대조 뒤 지도·영상·내 글 링크를 결합하고 remove_lines 삭제·unplaced_photos 보완 후 write_post(packet_id 필수)로 저장(failed면 read_writing_packet 후 Claude 대체 작성)."""

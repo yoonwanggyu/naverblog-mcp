@@ -261,7 +261,7 @@ def format_running(job: SyncJob) -> dict[str, Any]:
         "progress": dict(p),
         "channel_progress": job.channel_progress,
         "message": msg,
-        "next": f"같은 job_id로 youtube_sync_status(job_id='{job.job_id}', wait_seconds=10)를 다시 호출하세요.",
+        "next": f"같은 job_id로 youtube_sync_status(job_id='{job.job_id}', wait_seconds=45)를 다시 호출하세요.",
     }
     if time.monotonic() - job.last_progress_ts > STALL_TIMEOUT_SECONDS:
         out["stall_warning"] = "장시간 진행률 변화가 없습니다. 네트워크·agy 응답 지연 여부를 확인하세요."
@@ -538,11 +538,11 @@ def start_job(
     return format_running(job)
 
 
-async def status(job_id: str | None = None, wait_seconds: int = 10) -> dict[str, Any]:
+async def status(job_id: str | None = None, wait_seconds: int = 45) -> dict[str, Any]:
     """백그라운드 유튜브 전체 수집·압축 잡의 진행 상태 또는 완료 결과를 조회합니다."""
     _purge()
-    if not 0 <= wait_seconds <= 10:
-        raise ValueError("wait_seconds는 0~10초입니다.")
+    if not 0 <= wait_seconds <= 55:
+        raise ValueError("wait_seconds는 0~55초입니다.")
     if job_id:
         job = _jobs.get(job_id)
     else:
@@ -578,7 +578,7 @@ def get_completed(sync_job_id: str) -> dict[str, Any]:
             "이미 압축된 영상은 digests.json에 보존돼 있으니 fetch_youtube_updates()로 재개하세요."
         )
     if not job.task.done():
-        raise ValueError(f"유튜브 수집·압축 작업이 아직 진행 중입니다. youtube_sync_status(job_id='{sync_job_id}', wait_seconds=10)로 완료를 확인하세요.")
+        raise ValueError(f"유튜브 수집·압축 작업이 아직 진행 중입니다. youtube_sync_status(job_id='{sync_job_id}', wait_seconds=45)로 완료를 확인하세요.")
     if job.task.cancelled():
         raise ValueError("유튜브 수집·압축 작업이 취소됐습니다.")
     job.expires = time.monotonic() + TTL_SECONDS

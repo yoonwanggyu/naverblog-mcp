@@ -68,3 +68,28 @@ def load_style_guide(topic: str | None = None) -> dict:
     if not parts:
         raise FileNotFoundError(f"스타일 가이드가 없습니다: {config.DEFAULT_STYLE_GUIDE}")
     return {"sources": sources, "guide": "".join(parts)}
+
+
+def load_coordinator_digest(*, full_guide_chars: int = 0) -> str:
+    """DRAFT_WRITER=gemini일 때 메인 에이전트(Claude) 컨텍스트용 경량 조율 요약본을 조립합니다.
+
+    상세 문체·어미·분량 규칙(style/default.md·10절 내 스타일·부록 B)은 writing_ref를 통해
+    서버가 Gemini 집필 패킷에 직접 주입하므로 Claude 대화창에는 중복 적재하지 않습니다.
+    """
+    from . import writing_rules
+
+    sections = [
+        "# 조율자(Claude)용 경량 가이드 요약 (DRAFT_WRITER=gemini)",
+        f"- 전체 스타일 가이드({full_guide_chars:,}자: 기본 가이드·부록 B·10절 내 스타일·부록 C·11절)는 서버가 `writing_ref`로 Gemini 집필 패킷에 직접 주입합니다.",
+        "- Claude 역할: 폴더·사진(기본 512px, 메뉴판·가격표만 1024px)·장소·리뷰·키워드·협찬 배너·리서치 수집 → 충돌 점검 → 토의·패킷 확정 → 2차 원고 치명 항목만 수정 후 임시저장.",
+        "- 절대 규칙: 사실만 쓰기(추측·촬영시각 추정 금지), 주관 평가는 `fill` 분리, 협찬 글은 본문 첫 블록 `sponsored` 필수·제목 `'내돈내산'`/`[협찬]` 금지, 콜라주 금지, 발행 차단.",
+        f"\n{writing_rules.PRIORITIES}",
+    ]
+    yt_md = youtube_guide.load_guide_markdown()
+    if yt_md:
+        sections.append("\n---\n" + yt_md)
+    if config.STYLE_GUIDE_PATH and config.STYLE_GUIDE_PATH.is_file():
+        rules = personal_rules(config.STYLE_GUIDE_PATH.read_text(encoding="utf-8"))
+        if rules:
+            sections.append("\n---\n# 11절. 개인 고정 규칙\n\n" + rules)
+    return "\n".join(sections)

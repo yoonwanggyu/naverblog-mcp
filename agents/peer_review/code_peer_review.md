@@ -17,9 +17,14 @@
 
 ## 2. 참여 에이전트 및 역할 분리
 
-### 로컬 실행 환경
-- **Claude Code CLI**: `/opt/homebrew/bin/claude` (환경변수 `CLAUDE_PATH`로 재정의 가능)
-- **Antigravity / Gemini CLI**: `/opt/homebrew/bin/agy` (환경변수 `AGY_PATH`, 모델 `AGY_MODEL`로 재정의 가능)
+### 로컬 실행 환경 및 동적 리뷰어 전환 규칙
+- **Claude Code CLI (기본 리뷰어 — Claude Opus 5.5)**: `/opt/homebrew/bin/claude` (환경변수 `CLAUDE_PATH`로 재정의 가능)
+- **Antigravity / Gemini CLI (Clean-Context 독립 세션 — `gemini-4-neon-high`)**: `/opt/homebrew/bin/agy` (환경변수 `AGY_PATH`, 기본 모델 `gemini-4-neon-high`)
+- **클로드 사용량 소진 시 교정적 전환 규칙 (필수)**:
+  - 사용자가 **"클로드 사용량이 없다"**고 알리면 `peer_review.py --set-claude-exhausted true`(또는 `PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED=true`)를 설정해, **모든 Plan/Diff 리뷰어를 현재 대화와 완전히 분리된 독립 세션 `gemini-4-neon-high`로 고정 실행**한다.
+  - 추후 사용자가 **"클로드 사용량이 돌아왔다"**고 알리면 `peer_review.py --set-claude-exhausted false`로 복귀시켜 즉시 원래 기본인 **Claude Opus 5.5** 리뷰어로 되돌린다.
+  - `--reviewer auto` 호출 시 정상 모드에서 Claude CLI가 한도/할당량 소진 오류를 반환하면 1회에 한해 독립 세션 `gemini-4-neon-high`로 자동 폴백한다.
+- **토큰 사용량 자동 원장 기록**: `peer_review.py`는 모든 리뷰 호출의 실측 토큰(`modelUsage`, 비용) 또는 추정 토큰을 `~/.naver-blog-writer/telemetry/token_ledger.jsonl`에 자동 누적한다.
 
 ### 역할 분리 (파일 충돌 및 무한 루프 방지)
 두 에이전트가 동시에 같은 파일을 수정하지 않도록 역할을 명확히 나눈다.

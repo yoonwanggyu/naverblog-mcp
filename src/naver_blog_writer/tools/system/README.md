@@ -5,7 +5,7 @@ MCP 서버 환경 설정 점검, 네이버 및 외부 협찬 체험단 사이트
 ## 파일 목록 (파일 1개 = 도구 1개)
 - `check_setup.py`: 환경 변수, 사진 폴더 접근 권한, 브라우저 채널, 스타일·유튜브 설정, Gemini 실행 경로를 한 번에 점검
 - `login_status.py`: 영구 Chrome 프로필(`PROFILE_DIR`)의 네이버 로그인 쿠키 및 실제 글쓰기 페이지 접근 가능 여부 확인
-- `open_login_window.py`: 화면 Chrome 로그인 창을 백그라운드로 열기(인자 없음=네이버 로그인, `url`=협찬 사이트 1곳, `preset="sponsor_sites"`=주요 6개 체험단 사이트 일괄 탭; 비밀번호 미저장·소셜 OAuth 세션 쿠키 영구화)
+- `open_login_window.py`: 화면 Chrome 로그인 창을 백그라운드로 열기(인자 없음=네이버 로그인, `url`=협찬 사이트 1곳, `preset="sponsor_sites"`=주요 7개 체험단 사이트 일괄 탭; 비밀번호 미저장·소셜 OAuth 세션 쿠키 영구화)
 - `inspect_editor.py`: 실제 SmartEditor ONE DOM과 `core/editor/selectors.py` 셀렉터 매칭 여부 진단
 
 ## 이 폴더만의 규칙

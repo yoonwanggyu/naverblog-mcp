@@ -1,7 +1,7 @@
 # `prompts/` — Claude Desktop 슬래시 프롬프트 (3개)
 
 Claude Desktop 입력창의 `+` 메뉴(MCP 프롬프트)에서 바로 불러 쓰는 작업 지시 템플릿 폴더입니다.  
-**규칙: 파일 1개 = 프롬프트 1개, 파일명 = 함수명.** `__init__.py`가 자동으로 등록합니다.
+**규칙: 파일 1개 = 프롬프트 1개, 파일명 = 함수명.** `__init__.py`가 `config.MCP_TOOL_PROFILE`(`full` 3개 · `blog` `/write`·`/research` 2개 · `youtube` `/sync-youtube` 1개)에 따라 자동 등록합니다.
 
 ## 파일 목록
 - `write.py` (`/write`): 대상 폴더·제목·큰 틀·메모(모두 선택)로 네이버 블로그 초안 작성 요청

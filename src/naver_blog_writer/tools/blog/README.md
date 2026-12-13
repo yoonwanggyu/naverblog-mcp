@@ -5,7 +5,7 @@
 ## 파일 목록 (파일 1개 = 도구 1개)
 
 ### 스타일 가이드 · 내 글 · 경향 (4개)
-- `get_style_guide.py`: 내 블로그 최근 게시물(10절)과 주제별 최신 경향(부록 B)을 갱신하고 전체 스타일 가이드와 `writing_ref` 반환
+- `get_style_guide.py`: 내 블로그 최근 게시물(10절)과 주제별 최신 경향(부록 B)을 갱신하고 `writing_ref` 반환(`DRAFT_WRITER=gemini` 기본 `full=False` 시 전문은 서버 측에 보관하고 Claude에는 경량 조율 요약만 반환해 토큰 절감)
 - `recent_posts.py`: 겹침 비교 대상인 최근 글 목록(내 블로그 최근 게시물 + 임시저장 기록) 조회
 - `my_post_links.py`: 모든 글 하단에 붙일 같은 카테고리 내 다른 발행글 후보(최대 5개·추천 1건)와 고정 추천 안내 문구(`intro_text`) 조회(0건 시 생략)
 - `refresh_trends.py`: 네이버 주제별 인기글 기반 최신 경향(부록 B) 수동 갱신
@@ -13,7 +13,7 @@
 ### 폴더 · 사진 · 영상 · 썸네일 (6개)
 - `list_folders.py`: Google Drive 사진 루트에서 날짜·장소로 글 폴더 검색(오타 비교·확인 질문 포함)
 - `scan_media.py`: 폴더 내 사진·영상 목록, EXIF 촬영시각순 정렬, 묶음(`photo_groups`)·카메라 컷(`camera_groups`) 메타데이터 추출
-- `view_images.py`: 사진을 긴 변 기본 1024px로 축소해 최대 10장씩 Claude에게 `Image`로 전달
+- `view_images.py`: 사진을 긴 변 기본 512px(메뉴판·가격표 등 작은 글씨 확대 재조회 시 최대 1024px)로 축소해 최대 10장씩 Claude에게 `Image`로 전달
 - `extract_video_frames.py`: 영상에서 대표 프레임을 추출해 `Image`로 전달
 - `plan_thumbnail.py`: 대표 이미지 지정 시 1단계(`user_confirmed=False`)에서 실제 대표사진 기반 **6안(선호 17종 중 4안 + 조합 오리지널 2안 · 같은 글 폴더 분할 1안 포함)** 시각 비교 시트를 생성·macOS 미리보기로 띄워 문구·스타일을 확인받고(`reroll=True` 재추천·`style_ids` 지정·`show_all_styles=True` 17종 전체 지원), 승인 후 2단계(`user_confirmed=True`, 분할 시안은 1단계 `split_source_paths`를 `extra_source_paths`로 명시 전달)에서 일회용 `cloudflared` 업로드 주소와 Canva MCP 디자인 브리프 반환
 - `import_canva_thumbnail.py`: 사용자가 Canva 편집 링크에서 직접 확인·수정 후 `'캔바 완료'`를 알린 뒤에만(`user_approved_final=True` 강제 게이트) `export-design` URL을 공식 도메인·SSRF·Pillow 검증해 로컬 캐시 및 해당 글 Google Drive 폴더 내 `썸네일/` 하위 폴더에 자동 저장 통일

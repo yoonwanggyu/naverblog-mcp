@@ -42,6 +42,7 @@ SUITES: tuple[SuiteItem, ...] = (
     SuiteItem("unit", "peer_review_test", "tests/unit/peer_review_test.py", purpose="상호 코드 리뷰 CLI 1~2R·Fallback"),
     SuiteItem("unit", "thumbnail_test", "tests/unit/thumbnail_test.py", purpose="선호 17종+조합 12종·6안 추천·리롤·NFD·GPS 제거·SSRF 차단"),
     SuiteItem("unit", "search_keywords_test", "tests/unit/search_keywords_test.py", purpose="네이버 키워드 10~15개 검증·24h 캐시·25KiB 압축·차단 감지·표절 한정"),
+    SuiteItem("unit", "telemetry_test", "tests/unit/telemetry_test.py", purpose="토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리"),
     # L2: 통합 테스트
     SuiteItem("integration", "youtube_guide_test", "tests/integration/youtube_guide_test.py", purpose="유튜브 수집·Map-Reduce·style/ 격리"),
     SuiteItem("integration", "gemini_writer_test", "tests/integration/gemini_writer_test.py", purpose="마케팅/유튜브 토의·1·2차 집필·36개 도구 순서"),

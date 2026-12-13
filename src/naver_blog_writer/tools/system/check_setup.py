@@ -11,7 +11,7 @@ from naver_blog_writer.core.writing import editorial_council, gemini_writer, sty
 from naver_blog_writer.youtube import guide as youtube_guide
 
 from ... import config
-from ...common import media
+from ...common import media, telemetry
 
 ANNOTATIONS = ToolAnnotations(title="설치 점검", readOnlyHint=True, openWorldHint=True)
 
@@ -74,6 +74,8 @@ async def check_setup(check_browser: bool = True) -> dict:
     )
     add("하루 임시저장 한도", True, f"{history.drafts_today()}/{config.DAILY_DRAFT_LIMIT}건 사용")
     add("발행", True, "코드에서 차단됨. 발행은 사용자가 직접 합니다.")
+    add("MCP 도구 프로필", True, config.MCP_TOOL_PROFILE)
+    add("토큰 원장 (최근 24시간)", True, telemetry.format_summary_line(telemetry.summarize_ledger(hours=24.0)))
     cache = blog_reader.load_cache()
     scope = f", {cache['match_note']}" if cache.get("match_note") else ""
     add("내 스타일(같은 카테고리 최근 게시물)", True, f"{len(cache.get('posts', []))}개{scope}, 마지막으로 읽은 시각 {cache.get('synced_at') or '없음'} "

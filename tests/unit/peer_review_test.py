@@ -44,14 +44,14 @@ def fake_agy() -> None:
     send({"id": init["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}}})
     new = request("session/new")
     assert not new["params"]["mcpServers"]
-    models = [] if scenario == "no_model" else [{"modelId": "gemini-test"}]
+    models = [] if scenario == "no_model" else [{"modelId": "gemini-test"}, {"modelId": "gemini-4-neon-high"}]
     send({"id": new["id"], "result": {"sessionId": "s1", "models": {"availableModels": models}}})
     if scenario == "no_model":
         assert not sys.stdin.readline()
         return
 
     set_m = request("session/set_model")
-    assert set_m["params"] == {"sessionId": "s1", "modelId": "gemini-test"}
+    assert set_m["params"]["sessionId"] == "s1" and set_m["params"]["modelId"] in ("gemini-test", "gemini-4-neon-high")
     send({"id": set_m["id"], "result": {}})
 
     req = request("session/prompt")
@@ -254,6 +254,7 @@ def run_tests() -> None:
         base_env = {
             **os.environ,
             "HOME": str(fake_home),
+            "NBW_HOME": str(tmp / "nbw_home"),
             "NBW_NO_DOTENV": "1",
             "MEDIA_ROOTS": "/should/not/leak",
             "AGY_PATH": str(agy_bin),
@@ -406,7 +407,53 @@ def run_tests() -> None:
         assert "한글_경로_본문" in diff_out
         assert diff_out.index("+++ new file: new_helper.py +++") < diff_out.index("+++ new file: aaa_notes.md +++")
 
-    print("peer_review_test: 10항목 모두 통과")
+        # 11. --set-claude-exhausted true/false 전환 및 --reviewer auto → 독립 세션 gemini-4-neon-high 고정 라우팅
+        code, out, err = _run_cli(["--set-claude-exhausted", "true"], base_env)
+        assert code == 0 and json.loads(out)["claude_quota_exhausted"] is True, f"{out} {err}"
+        set_scenario("approve_plan_r1")
+        code, out, err = _run_cli(
+            ["--reviewer", "auto", "--mode", "plan", "--round", "1", "--context", "소진 고정 테스트"],
+            base_env,
+        )
+        assert code == 0, f"expected 0, got {code}: {out} {err}"
+        res = json.loads(out)
+        assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high"
+        assert res.get("routed_reason") == "claude_quota_exhausted_pinned_neon_high"
+
+        # 12. --set-claude-exhausted false 복귀 → 기본 Claude 복귀 + Claude 실측 modelUsage 기록 확인
+        code, out, err = _run_cli(["--set-claude-exhausted", "false"], base_env)
+        assert code == 0 and json.loads(out)["claude_quota_exhausted"] is False
+        set_scenario("revise_diff_r1")
+        code, out, err = _run_cli(
+            ["--reviewer", "auto", "--mode", "diff", "--round", "1", "--repo", str(git_repo)],
+            base_env,
+        )
+        assert code == 0, f"{out} {err}"
+        res = json.loads(out)
+        assert res["reviewer"] == "claude" and res["usage"]["tokens_exact"] is True and res["usage"]["input_tokens"] == 100
+
+        # 13. --reviewer auto 정상 모드에서 Claude 한도 오류(envelope_error) 시 1회 독립 세션 Neon High 자동 폴백
+        set_scenario("approve_plan_r1")
+        # fake_claude가 rate limit 오류를 내고 fake_agy가 approve_plan_r1을 반환하도록 별도 시나리오 파일 사용
+        claude_err_file = tmp / "claude_err_scen.txt"
+        claude_err_file.write_text("envelope_error", encoding="utf-8")
+        claude_err_bin = _make_wrapper(tmp, "fake_claude_err", "--fake-claude", claude_err_file)
+        code, out, err = _run_cli(
+            ["--reviewer", "auto", "--mode", "plan", "--round", "1", "--context", "자동 폴백 테스트"],
+            {**base_env, "CLAUDE_PATH": str(claude_err_bin)},
+        )
+        assert code == 0, f"expected 0, got {code}: {out} {err}"
+        res = json.loads(out)
+        assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high"
+        assert res.get("routed_reason") == "claude_quota_auto_fallback_neon_high"
+
+        # 14. 토큰 원장(NBW_HOME/telemetry/token_ledger.jsonl)에 리뷰 사용량 누적 기록 검증
+        ledger_file = tmp / "nbw_home" / "telemetry" / "token_ledger.jsonl"
+        assert ledger_file.is_file()
+        ledger_rows = [json.loads(ln) for ln in ledger_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(ledger_rows) >= 3 and any(r["category"] == "peer_review" and r["tokens_exact"] is True for r in ledger_rows)
+
+    print("peer_review_test: 14항목 모두 통과")
 
 
 if __name__ == "__main__":

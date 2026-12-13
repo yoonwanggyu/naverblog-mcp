@@ -3,7 +3,7 @@
 스타일 가이드 조립, 본문 포맷·린트, 작성 지침, 자료 묶음 확정, Claude↔Gemini 4 Neon 상호 토의와 **Gemini 4 Neon 1·2차 고정 집필**·점검, Canva MCP 썸네일 시각 비교 시트·일회용 터널·최종 검토 게이트·`썸네일/` 폴더 저장을 담당하는 폴더입니다.
 
 ## 파일 목록
-- `style.py`: `style/default.md` + 부록 B + 10절 + 부록 C(`style/youtube_guide.md`) + 11절 조립
+- `style.py`: `style/default.md` + 부록 B + 10절 + 부록 C(`style/youtube_guide.md`) + 11절 조립 및 `load_coordinator_digest()` 경량 조율 요약 생성
 - `formatting.py`: 한 줄 한 호흡 정리, `fill` 렌더링, 제목·협찬(`SPONSOR_PREFIX`, `sponsor_self_paid_title`)·말투·AI 티·사진 캡션(`CAPTION_NARRATION`)·키워드 스터핑 `lint`
 - `writing_rules.py`: `PRIORITIES`, `COPY_RULES`, `GEMINI_HANDOFF` 공통 작성 지침
 - `writing_sources.py`: `writing_ref`별 사진·영상 미리보기 JPEG 및 근거 자료 수집소

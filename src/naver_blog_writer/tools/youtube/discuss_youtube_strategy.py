@@ -25,7 +25,7 @@ async def discuss_youtube_strategy(
     - Round 1 (소량 direct 모드): proposal(영상 제목·원문 자막 발췌·기존 항목, initial_summary는 선택 메모)만 전달합니다.
     - Round 1 (대량 Map-Reduce 완료 후): youtube_sync_status가 ready로 돌려준 sync_job_id만 전달합니다(서버가 전체 요약집을 직접 조립해 1회 통합 토의 시작).
     - Round 2~3 (조율 필요 시): discussion_id와 claude_response(수용·반론·수정안)만 전달합니다.
-    접수 즉시 discussion_id를 반환하므로 discussion_status(discussion_id, wait_seconds=10)로 결과를 조회하세요."""
+    접수 즉시 discussion_id를 반환하므로 discussion_status(discussion_id, wait_seconds=45)로 결과를 조회하세요."""
     if discussion_id:
         if proposal is not None or sync_job_id is not None:
             raise ValueError("Round 2~3에는 proposal이나 sync_job_id 대신 discussion_id와 claude_response만 전달하세요.")

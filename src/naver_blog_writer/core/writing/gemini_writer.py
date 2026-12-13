@@ -279,7 +279,7 @@ async def start_revision(packet_id: str, revision_plan: str, discussion_summary:
     _remember(Generation(generation_id, packet_id, _spawn(packet, generation_id, 2, text), 2))
     log.info("Gemini 2차 집필 시작(%s, packet %s)", generation_id[:8], packet_id[7:15])
     return {"generation_id": generation_id, "attempt": 2, "status": "running",
-            "next": "Gemini가 2차 원고를 쓰는 중입니다. gemini_draft_status(generation_id, wait_seconds=10)로 조회만 합니다."}
+            "next": "Gemini가 2차 원고를 쓰는 중입니다. gemini_draft_status(generation_id, wait_seconds=45)로 조회만 합니다."}
 
 
 def state(packet_id: str) -> dict:
@@ -325,14 +325,14 @@ def _public(result: dict) -> dict:
     return {**result, "draft": {k: v for k, v in result["draft"].items() if k != "copy"}}
 
 
-async def status(generation_id: str | None, wait_seconds: int) -> dict:
+async def status(generation_id: str | None, wait_seconds: int = 45) -> dict:
     job = _latest
     if generation_id is not None:
         job = next((g for t in _attempts.values() for g in t.values() if g.generation_id == generation_id), None)
     if not job:
         raise ValueError("현재 서버에 해당 Gemini 생성 기록이 없습니다.")
-    if not 0 <= wait_seconds <= 10:
-        raise ValueError("wait_seconds는 0~10초입니다.")
+    if not 0 <= wait_seconds <= 55:
+        raise ValueError("wait_seconds는 0~55초입니다.")
     await asyncio.wait({job.task}, timeout=wait_seconds)
     return {"generation_id": job.generation_id, "attempt": job.attempt,
             **(_public(job.task.result()) if job.task.done() else {"status": "running"})}

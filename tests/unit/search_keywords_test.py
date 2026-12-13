@@ -75,19 +75,33 @@ def main() -> int:
     check("CAPTCHA 텍스트 감지", sk.detect_block(200, "비정상적인 접근이 감지되어 보안문자를 입력하세요", "https://search.naver.com") is not None)
     check("정상 검색 페이지 오탐 없음", sk.detect_block(200, "AI 브리핑 종로3가 키테 이자카야", "https://search.naver.com/search.naver?query=x") is None)
 
-    # 4. 크로스 키워드 종합 집계
+    # 4. 크로스 키워드 종합 집계 (+ 비블로그 AI 출처 분리 및 '열림'·상대날짜 토큰 필터링)
     rec_no_ai = {**rec, "keyword": "관철동 술집", "has_ai_briefing": False, "summary_bullets": [], "cited_sources": [], "my_rank": None}
     summary = sk.summarize_results(["종로3가 키테", "관철동 술집"], [rec, rec_no_ai], autocomplete=["종로3가 키테 예약"], place_name="키테", cache_hits=1)
     check(
-        "종합 집계: AI 브리핑 노출/미노출 분류 · 블로그 출처 스니펫만 추출 · 내 순위 · 앞배치 키워드",
+        "종합 집계: AI 브리핑 노출/미노출 분류 · 블로그/비블로그 출처 분리 · 내 순위 · 앞배치 키워드",
         summary["ai_briefing_keywords"] == ["종로3가 키테"]
         and summary["no_ai_briefing_keywords"] == ["관철동 술집"]
         and len(summary["ai_cited_blog_snippets"]) == 1
         and "스블파" == summary["ai_cited_blog_snippets"][0]["author"]
+        and len(summary["ai_cited_other_snippets"]) == 1
+        and summary["ai_cited_other_snippets"][0]["source_type"] == "방문자 리뷰"
         and summary["top_title_patterns"]["my_rankings"] == [{"keyword": "종로3가 키테", "rank": 3}]
         and "종로3가" in summary["top_title_patterns"]["leading_keywords"]
         and summary["autocomplete_suggestions"] == ["종로3가 키테 예약"],
         str({k: summary[k] for k in ("ai_briefing_keywords", "no_ai_briefing_keywords", "top_title_patterns")}),
+    )
+    toks_cleaned = sk._extract_tokens("새 창 열림 1일 전 2주 전 3개월 전 서울 3대 아인슈페너 시애틀커피하우스")
+    check(
+        "_extract_tokens: '열림'·'새창' 및 상대 날짜 토큰('1일'·'2주'·'3개월') 제외",
+        "열림" not in toks_cleaned
+        and "새창" not in toks_cleaned
+        and "1일" not in toks_cleaned
+        and "2주" not in toks_cleaned
+        and "3개월" not in toks_cleaned
+        and "아인슈페너" in toks_cleaned
+        and "시애틀커피하우스" in toks_cleaned,
+        str(toks_cleaned),
     )
 
     # 5. sanitize_for_evidence: 따옴표 감싼 URL·로컬 경로·베어 도메인 제거 및 초대용량(35KiB+) 25KiB 바이트 상한 보장

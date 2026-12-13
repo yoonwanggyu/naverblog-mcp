@@ -7,8 +7,16 @@
 - `dinnerqueen_clip_banner.html`: 디너의여왕 선정 초대권 및 범용 clipboard.js 체험단 사이트 재현본 — 숨겨진 `<textarea style="display:none">` + `data-clipboard-target` 스폰서 소스 코드 복사 버튼, 다량 지연 서브리소스(`slow-pixel`) 경합, 1×1 픽셀·위젯·키워드 복사 오탐 배제 검증용
 - `dinnerqueen_voucher_unused.html`: 실환경 초대권 사용처리 전(`/i/...`, `체험 필요`) 익명화 재현본 — 배너 DOM 없이 보이는 `초대권 사용처리` 버튼과 캠페인 가이드라인만 존재할 때 `status="voucher_unused"` 감지 및 가이드라인 확보 검증용
 - `dinnerqueen_post_use_banner.html`: 실환경 초대권 사용처리 후(`/i2/...`, `리뷰 필요`) 익명화 재현본 — `data-clipboard-target="#sponcerBannerCode"`가 숨김 `<pre>` 안의 **순수 이미지 URL**(`999001_footer.jpg`)을 가리키고 경고 일러스트(`132×80` PNG, `70×59` SVG) 및 키워드 복사(`#MainKeyword`)가 공존할 때 실제 배너 URL만 정확히 추출하는 검증용
+- `popomon_campaign_banner.html`: 실환경 포포몬 Next.js/Tailwind 캠페인 페이지(`/next/campaign/...`) 익명화 재현본 — `alt=""`인 `450×100` PNG(`bottomImgView/...`)가 텍스트 없는 스타일 `<div>`에 감싸여 있고 복사 버튼도 React `<div>`이며 캠페인 썸네일·`exclamation_icon.svg`·`commonBanner.svg`·키워드 복사 버튼이 공존할 때 상향 문맥 탐색으로 실제 배너만 정확히 추출하고 `clipboard_paste` 원본 URL을 유지하는 검증용
+- `seoulouba_campaign_banner.html`: 실환경 서울오빠(`/campaign/?c=...`) 익명화 재현본 — 중복 `#form_apply`, 복사 버튼 없음, `450×77` `/traking_code/?key=...` 대가성 라벨 추출 검증용
+- `fourblog_campaign_banner.html`: 실환경 4BLOG(`/campaign/...`) 익명화 재현본 — 뷰포트 하단 `loading="lazy"` `301×62` 배너 스크롤 로드·`a[href]` 링크 병합·플로팅 중복 버튼 대응 검증용
+- `reviewnote_campaign_banner.html`: 실환경 리뷰노트(`/campaigns/...`) 익명화 재현본 — 뷰포트 하단 `loading="lazy" width="0" height="0"` `100×51` WEBP 배너 추출 및 동일 `alt="Image"` `VISIT.webp` 아이콘 오탐 차단 검증용
+- `gangnam_live_banner.html`: 실환경 강남맛집(`/cp/?id=...`) 익명화 재현본 — 실크기 `86×35` `#협찬` 배지(`/_sp/wgs.php`) 추출 및 헤더 `"회원가입하기"` placeholder 무시 검증용
+- `reviewplace_wrv_banner.html`: 실환경 리뷰플레이스(`/pr/?id=...&request=wrv`) 익명화 재현본 — `300×70` `/blog_traffic.php` 배너 추출, `"하단의 링크를 복사"` UI 문구의 `position_hint="top"` 유지 및 `ico_blog.png` 오탐 차단 검증용
 - `naver_nexearch_ai_briefing.html`: 네이버 통합검색 AI 브리핑·요약 불릿·`'출처 12건 전체보기'` 비-링크 토글 버튼·우측 출처 패널(네이버 블로그/방문자 리뷰 혼재)·상단 섹션·연관검색어 익명화 재현본
 - `naver_blog_tab_top10.html`: 네이버 블로그 탭(관련도순) 상위 카드·`<mark>` 강조 키워드·작성 시점·내 블로그(`testblog`) 순위 판별 익명화 재현본
+- `naver_nexearch_fender_ai.html`: 실환경 네이버 Fender/SDS 통합검색 익명화 재현본 — `<a href="#" class="L7AUC">출처 9건 전체보기</a>` 동적 마운트 출처 드로어(한글 날짜·블로그/비블로그 출처 혼재), `<div data-sds-comp="Header"><span>관련 검색어</span>` 추출 및 `.atcmp_wrap` 자동완성 오탐 차단 검증용
+- `naver_blog_tab_fender.html`: 실환경 네이버 Fender/SDS 블로그 탭 익명화 재현본 — 중첩 `div.sds-comps-vertical-layout` 단일 게시글 카드 역추적, 모든 링크의 `<span class="blind">새 창 열림</span>` 제거(썸네일 링크 오매칭 차단), 작성자·상대 날짜(`1일 전`/`2주 전`)·내 블로그 3위 검증용
 
 ## 보안 및 익명화 규칙 (필수)
 - 실제 계정 ID, 쿠키, 인증 토큰, 개인정보, 실매장 전화번호·주소, 실제 추적 토큰 값은 **절대 커밋하지 않습니다.**

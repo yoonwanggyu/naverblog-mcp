@@ -38,6 +38,8 @@ _buf = io.BytesIO()
 Image.new("RGB", (200, 60), (240, 120, 40)).save(_buf, format="PNG")
 BANNER_PNG = _buf.getvalue()
 
+LARGE_DECO_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80"><rect width="320" height="80" fill="#eee"/></svg>'
+
 results: list[tuple[str, bool, str]] = []
 
 
@@ -61,8 +63,11 @@ class MockCampaignHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         host = f"http://127.0.0.1:{self.server.server_port}"
-        if self.path == "/banner.png":
+        if self.path == "/banner.png" or self.path == "/store-photo.png" or self.path == "/images/warning.png" or self.path.startswith("/bottomImgView/"):
             self._send(200, BANNER_PNG, "image/png")
+            return
+        if self.path == "/large-deco.svg":
+            self._send(200, LARGE_DECO_SVG, "image/svg+xml")
             return
         if self.path == "/redirect-ok":
             self._send(302, b"", headers={"Location": "/banner.png"})
@@ -236,6 +241,106 @@ class MockCampaignHandler(http.server.BaseHTTPRequestHandler):
                 <p>스폰서 배너를 본문 최상단에 넣어 주세요.</p>
                 <button type="button" data-clipboard-target="#bannerUrl">스폰서배너 코드 복사</button>
                 <pre id="bannerUrl" style="display:none">{proto_rel}</pre>
+              </section>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/nested-mobile-overlay":
+            html_body = f"""<!doctype html><html><head><title>모바일 오버레이 배너</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <div class="section-row">
+                <div><h2>🏳 스폰서 배너</h2></div>
+                <div class="col">
+                  <div class="flex-col">
+                    <p>블로그 게시물 내 스폰서 배너를 삽입해 주세요</p>
+                    <div class="rounded overflow-hidden">
+                      <div class="relative">
+                        <div class="overlay">우측 복사하기 버튼을 이용해주세요.</div>
+                        <img src="{host}/bottomImgView/355998/777" width="450" height="100" alt="">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/nested-php-td":
+            html_body = f"""<!doctype html><html><head><title>중첩 테이블 배너</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <table>
+                <tr>
+                  <th>스폰서배너</th>
+                  <td><div class="img-box"><a href="{host}/php-nested-link"><img src="{host}/banner.png" width="200" height="60" alt=""></a></div></td>
+                </tr>
+              </table>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/multi-img-guard":
+            html_body = f"""<!doctype html><html><head><title>다중 이미지 오탐 방지</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <div class="compact-wrapper">
+                <div class="photo-box"><img src="{host}/store-photo.png" width="300" height="200" alt="매장 사진"></div>
+                <div class="sponsor-box">
+                  <p>스폰서 배너를 본문 하단에 넣어 주세요.</p>
+                  <div class="svg-deco"><img src="{host}/large-deco.svg" width="320" height="80" alt="스폰서 배너 장식"></div>
+                  <div class="img-frame"><a href="{host}/real-banner-link"><img src="{host}/banner.png" width="200" height="60" alt=""></a></div>
+                </div>
+              </div>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/dinnerqueen-warning-guard":
+            html_body = f"""<!doctype html><html><head><title>디너의여왕 캠페인 상세</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <div class="sponsor-notice">
+                <div class="warning-title">
+                  <img src="{host}/images/warning.png" width="132" height="80" alt="주의">
+                  <span>스폰서 배너를 반드시 삽입하세요</span>
+                </div>
+                <p>실제 배너는 초대권 페이지에 있습니다.</p>
+              </div>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/dummy-anchor-dataset":
+            html_body = f"""<!doctype html><html><head><title>더미 앵커 데이터셋 테스트</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <div class="sponsor-banner-wrap">
+                <a href="#" class="copy-btn" data-banner-src="{host}/banner.png">배너 복사하기</a>
+                <a href="javascript:void(0)" class="help-btn">도움말</a>
+                <a href="{host}/real-sponsor-link"><img src="{host}/banner.png" width="200" height="60" alt="협찬"></a>
+              </div>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/hidden-multi-unloaded-guard":
+            html_body = f"""<!doctype html><html><head><title>숨김 탭 다중 미로드 이미지 오탐 방지</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <div class="tab-panel" style="display:none">
+                <p>스폰서 배너 안내</p>
+                <div class="lazy-photo-wrap"><img src="{host}/_sp/unloaded_store.png" alt=""></div>
+                <div class="other-lazy-wrap"><img src="{host}/other_photo.png" alt=""></div>
+              </div>
+            </main></body></html>"""
+            self._send(200, html_body.encode("utf-8"))
+            return
+        if self.path == "/long-section-depth0":
+            long_tail = "상세 유의사항 및 안내 문구입니다. " * 30  # 총 500자 초과
+            html_body = f"""<!doctype html><html><head><title>긴 섹션 depth 0 배너</title></head><body>
+            <header><a href="/logout">로그아웃</a></header>
+            <main>
+              <section>
+                <p>스폰서 배너를 본문 최상단에 꼭 삽입해 주세요.</p>
+                <a href="{host}/long-sec-link"><img src="{host}/banner.png" width="200" height="60" alt=""></a>
+                <p>{long_tail}</p>
               </section>
             </main></body></html>"""
             self._send(200, html_body.encode("utf-8"))
@@ -527,16 +632,16 @@ async def main() -> int:
                     str(res_skip)[:100],
                 )
 
-                # open_login_window(preset="sponsor_sites") 6개 일괄 오픈 + 타임아웃 보정 + 상호배타 검증
+                # open_login_window(preset="sponsor_sites") 7개 일괄 오픈 + 타임아웃 보정 + 상호배타 검증
                 opened_calls.clear()
                 preset_res = await open_login_window(timeout_sec=120, preset="sponsor_sites")
                 check(
-                    "open_login_window(preset='sponsor_sites') 6개 로그인 탭·최소 600초 보정",
+                    "open_login_window(preset='sponsor_sites') 7개 로그인 탭·최소 600초 보정",
                     preset_res["status"] == "opened"
                     and len(opened_calls) == 1
-                    and len(opened_calls[0][0]) == 6
+                    and len(opened_calls[0][0]) == 7
                     and opened_calls[0][1] == 600
-                    and len(preset_res.get("sites", [])) == 6,
+                    and len(preset_res.get("sites", [])) == 7,
                     str(opened_calls),
                 )
                 try:
@@ -616,16 +721,31 @@ async def main() -> int:
                 browser_mod._site_login_task = None
                 browser_mod._site_login_stop = None
 
-    # 5-6. 주요 6개 도메인 known_login_url 정규화(www 포함/제외·대소문자) 검증
+    # 5-6. 주요 7개 도메인 known_login_url 정규화(www 포함/제외·대소문자) + _infer_position UI 문구 + _banner_not_found_message 검증
     check(
-        "known_login_url 6개 주요 도메인 매칭",
+        "known_login_url 7개 주요 도메인 매칭(4blog.net 포함)",
         sb.known_login_url("WWW.SEOULOUBA.CO.KR") == "https://www.seoulouba.co.kr/bbs/login.php"
+        and sb.known_login_url("www.4blog.net") == "https://4blog.net/"
         and sb.known_login_url("xn--939au0g4vj8sq.net") == "https://xn--939au0g4vj8sq.net/bbs/login.php"
         and sb.known_login_url("reviewnote.co.kr") == "https://www.reviewnote.co.kr/sns/login"
         and sb.known_login_url("www.popomon.com") == "https://popomon.com/next/login"
         and sb.known_login_url("dinnerqueen.net") == "https://dinnerqueen.net/login/form_new"
         and sb.known_login_url("reviewplace.co.kr") == "https://www.reviewplace.co.kr/bbs/login.php"
         and sb.known_login_url("unknown-site.example") is None,
+    )
+    check(
+        "_infer_position UI 복사 문구 오탐 차단('하단의 링크를 복사'→top, '상단의 코드를 복사해 본문 하단에'→bottom)",
+        sb._infer_position("스폰서배너를 직접 삽입하시려면 하단의 링크를 복사해서 사용해주세요.") == "top"
+        and sb._infer_position("아래 코드를 복사해 블로그 본문 하단에 붙여넣기 해주세요.") == "bottom"
+        and sb._infer_position("상단의 코드를 복사해 블로그 본문 하단에 붙여넣기 해주세요.") == "bottom"
+        and sb._infer_position("글 맨 아래에 배너를 넣어 주세요.") == "bottom",
+    )
+    check(
+        "_banner_not_found_message 플랫폼별 전용 경로 안내(리뷰플레이스 wrv·디너의여왕 초대권·포포몬·4blog)",
+        "request=wrv" in sb._banner_not_found_message("www.reviewplace.co.kr", "/pr/", "id=123")
+        and "초대권" in sb._banner_not_found_message("dinnerqueen.net", "/taste/123", "")
+        and "/next/campaign/" in sb._banner_not_found_message("popomon.com", "/next/mycampaign", "state=choice")
+        and "/campaign/" in sb._banner_not_found_message("4blog.net", "/user/reviewPage/123", ""),
     )
 
     # 5-7. 소셜(OAuth) 세션 쿠키 영구화 순수 함수 단위 검증
@@ -810,6 +930,61 @@ async def main() -> int:
             and (r_proto.get("banner") or {}).get("image_url") == f"{BASE}/banner.png"
             and (r_proto.get("banner") or {}).get("link_url") is None,
             str(r_proto.get("banner"))[:120],
+        )
+
+        # 5-9b. 중첩 래퍼(모바일 오버레이·PHP td>div) 추출 및 다중 대형 이미지·대형 SVG 오탐 차단 검증
+        async with browser_session(headless=True) as (n_ctx, n_page):
+            r_mob = await sb.fetch_campaign_banner(n_ctx, n_page, f"{BASE}/nested-mobile-overlay")
+            r_php = await sb.fetch_campaign_banner(n_ctx, n_page, f"{BASE}/nested-php-td")
+            r_multi = await sb.fetch_campaign_banner(n_ctx, n_page, f"{BASE}/multi-img-guard")
+            r_hid_multi = await sb.fetch_campaign_banner(n_ctx, n_page, f"{BASE}/hidden-multi-unloaded-guard")
+            r_long_d0 = await sb.fetch_campaign_banner(n_ctx, n_page, f"{BASE}/long-section-depth0")
+            r_dq_warn = await sb.fetch_campaign_banner(n_ctx, n_page, f"{BASE}/dinnerqueen-warning-guard")
+            r_dummy_a = await sb.fetch_campaign_banner(n_ctx, n_page, f"{BASE}/dummy-anchor-dataset")
+        check(
+            "디너의여왕 warning.png(132x80·.warning-title) 단독 존재 시 배너 오탐 차단",
+            r_dq_warn.get("status") == "banner_not_found",
+            f"status={r_dq_warn.get('status')}, banner={r_dq_warn.get('banner')}",
+        )
+        check(
+            "tier1_dataset 더미 앵커(#/javascript:) 배제 후 실제 이미지 감싼 <a href> 링크 선택",
+            r_dummy_a.get("status") == "ok"
+            and (r_dummy_a.get("banner") or {}).get("link_url") == f"{BASE}/real-sponsor-link",
+            str(r_dummy_a.get("banner"))[:120],
+        )
+        check(
+            "포포몬 모바일 오버레이 중첩 div 배너(alt='') 상향 문맥 탐색 추출",
+            r_mob.get("status") == "ok"
+            and (r_mob.get("banner") or {}).get("image_url") == f"{BASE}/bottomImgView/355998/777"
+            and (r_mob.get("banner") or {}).get("link_url") is None,
+            str(r_mob.get("banner"))[:120],
+        )
+        check(
+            "PHP 테이블 <tr><th>스폰서배너</th><td><div><img></div></td></tr> 중첩 래퍼 추출",
+            r_php.get("status") == "ok"
+            and (r_php.get("banner") or {}).get("image_url") == f"{BASE}/banner.png"
+            and (r_php.get("banner") or {}).get("link_url") == f"{BASE}/php-nested-link",
+            str(r_php.get("banner"))[:120],
+        )
+        check(
+            "다중 대형 이미지 공존·대형 SVG 오탐 차단(매장 사진·SVG 배제, 실제 배너만 추출)",
+            r_multi.get("status") == "ok"
+            and (r_multi.get("banner") or {}).get("image_url") == f"{BASE}/banner.png"
+            and (r_multi.get("banner") or {}).get("link_url") == f"{BASE}/real-banner-link"
+            and (r_multi.get("banner") or {}).get("position_hint") == "bottom",
+            str(r_multi.get("banner"))[:120],
+        )
+        check(
+            "숨김 탭 다중 미로드 이미지(width/height 없음) 공존 시 상향 문맥 전염 오탐 차단",
+            r_hid_multi.get("status") == "banner_not_found",
+            f"status={r_hid_multi.get('status')}, banner={r_hid_multi.get('banner')}",
+        )
+        check(
+            "depth 0 긴 섹션(400자 초과·앞부분에 스폰서 배너 문구) 기존 앞 400자 매칭 회귀 방지",
+            r_long_d0.get("status") == "ok"
+            and (r_long_d0.get("banner") or {}).get("image_url") == f"{BASE}/banner.png"
+            and (r_long_d0.get("banner") or {}).get("link_url") == f"{BASE}/long-sec-link",
+            str(r_long_d0.get("banner"))[:120],
         )
 
         opened_urls: list[list[str]] = []

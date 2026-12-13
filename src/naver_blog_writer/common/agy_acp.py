@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .. import config
+from . import telemetry
 
 
 class _PromptPacket(Protocol):
@@ -140,8 +141,22 @@ async def run_text(exe: str, model: str, text: str, images: tuple[bytes, ...] = 
                     "--include-default-customizations=false", "--cli_dir_name", policy_dir.name, "--log-file", str(policy_dir / "acp.log"),
                     cwd=cwd, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL, limit=2**20)
+        t0 = time.monotonic()
         try:
-            return await asyncio.wait_for(turn(proc, cwd, model, text, images), timeout=timeout_s or config.AGY_TIMEOUT_S)
+            res = await asyncio.wait_for(turn(proc, cwd, model, text, images), timeout=timeout_s or config.AGY_TIMEOUT_S)
+            img_toks = sum(telemetry.estimate_image_tokens_from_bytes(b) for b in images)
+            telemetry.record_event(
+                category="agy_acp",
+                name="agy_acp.run_text",
+                model=model,
+                req_chars=len(text),
+                resp_chars=len(res),
+                image_count=len(images),
+                image_est_tokens=img_toks,
+                tokens_exact=False,
+                elapsed_ms=int((time.monotonic() - t0) * 1000),
+            )
+            return res
         finally:
             if proc.stdin:
                 proc.stdin.close()

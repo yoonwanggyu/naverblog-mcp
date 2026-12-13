@@ -492,7 +492,7 @@ async def start_round1(proposal: DiscussionProposal) -> dict:
         "round": 1,
         "max_rounds": MAX_ROUNDS,
         "status": "running",
-        "next": "Gemini와 1라운드 마케팅 토의를 시작했습니다. discussion_status(discussion_id, wait_seconds=10)로 의견을 조회하세요.",
+        "next": "Gemini와 1라운드 마케팅 토의를 시작했습니다. discussion_status(discussion_id, wait_seconds=45)로 의견을 조회하세요.",
     }
 
 
@@ -549,18 +549,18 @@ async def start_round2(discussion_id: str, claude_response: str, expected_stage:
         "max_rounds": max_r,
         "status": "running",
         "stage": disc.stage,
-        "next": f"Gemini와 {next_round}라운드 토의를 시작했습니다(최대 {max_r}라운드). discussion_status(discussion_id, wait_seconds=10)로 결과를 조회하세요.",
+        "next": f"Gemini와 {next_round}라운드 토의를 시작했습니다(최대 {max_r}라운드). discussion_status(discussion_id, wait_seconds=45)로 결과를 조회하세요.",
     }
 
 
-async def status(discussion_id: str | None = None, wait_seconds: int = 10) -> dict:
+async def status(discussion_id: str | None = None, wait_seconds: int = 45) -> dict:
     _purge()
     target_id = discussion_id or _latest_id
     disc = _discussions.get(target_id) if target_id else None
     if not disc:
         raise ValueError("현재 서버에 해당 마케팅 토의 기록이 없습니다.")
-    if not 0 <= wait_seconds <= 10:
-        raise ValueError("wait_seconds는 0~10초입니다.")
+    if not 0 <= wait_seconds <= 55:
+        raise ValueError("wait_seconds는 0~55초입니다.")
     max_r = _max_rounds(disc.stage)
     await asyncio.wait({disc.task}, timeout=wait_seconds)
     if not disc.task.done():
@@ -612,7 +612,7 @@ def verify_for_packet(
     if disc.guide_ref != guide_ref or list(disc.place_refs) != list(place_refs) or list(disc.review_refs) != list(review_refs):
         raise ValueError("토의에 사용한 가이드·장소·리뷰 참조가 이번 prepare_writing_packet 자료와 일치하지 않습니다.")
     if not disc.task.done():
-        raise ValueError("마케팅 토의가 아직 진행 중입니다. discussion_status(discussion_id, wait_seconds=10)로 완료를 확인하세요.")
+        raise ValueError("마케팅 토의가 아직 진행 중입니다. discussion_status(discussion_id, wait_seconds=45)로 완료를 확인하세요.")
     state = _task_result(disc)["status"]
     if state not in ("ready", "failed"):
         raise ValueError(f"토의 상태를 확인할 수 없습니다({state}).")
@@ -654,7 +654,7 @@ async def start_revision_round1(packet_id: str, packet_text: str, first_draft: d
     _latest_id = discussion_id
     log.info("Gemini 수정 토의 시작(%s, packet %s)", discussion_id[:12], packet_id[7:15])
     return {"discussion_id": discussion_id, "stage": "revision", "round": 1, "max_rounds": MAX_ROUNDS, "status": "running",
-            "next": "Gemini와 1차 원고 수정 토의를 시작했습니다. discussion_status(discussion_id, wait_seconds=10)로 의견을 조회하세요."}
+            "next": "Gemini와 1차 원고 수정 토의를 시작했습니다. discussion_status(discussion_id, wait_seconds=45)로 의견을 조회하세요."}
 
 
 def verify_for_revision(discussion_id: str | None, packet_id: str) -> tuple[str, dict | None]:
@@ -668,7 +668,7 @@ def verify_for_revision(discussion_id: str | None, packet_id: str) -> tuple[str,
     if disc.stage != "revision" or disc.packet_id != packet_id:
         raise ValueError("이 discussion_id는 이 자료 묶음의 1차 원고 수정 토의가 아닙니다. discuss_draft_revision의 ID를 넣으세요.")
     if not disc.task.done():
-        raise ValueError("수정 토의가 아직 진행 중입니다. discussion_status(discussion_id, wait_seconds=10)로 완료를 확인하세요.")
+        raise ValueError("수정 토의가 아직 진행 중입니다. discussion_status(discussion_id, wait_seconds=45)로 완료를 확인하세요.")
     res = _task_result(disc)
     return res["status"], res.get("feedback")
 
@@ -750,7 +750,7 @@ async def _launch_youtube_round1(
         "round": 1,
         "max_rounds": max_r,
         "status": "running",
-        "next": f"Gemini({config.AGY_MODEL})와 1라운드 유튜브 수익화 토의를 시작했습니다(최대 {max_r}라운드). discussion_status(discussion_id, wait_seconds=10)로 조회하세요.",
+        "next": f"Gemini({config.AGY_MODEL})와 1라운드 유튜브 수익화 토의를 시작했습니다(최대 {max_r}라운드). discussion_status(discussion_id, wait_seconds=45)로 조회하세요.",
     }
 
 
@@ -845,7 +845,7 @@ def verify_for_youtube(discussion_id: str) -> dict:
     if disc.stage != "youtube":
         raise ValueError(f"이 discussion_id는 '{disc.stage}' 단계 토의입니다. save_youtube_guide_updates에는 discuss_youtube_strategy의 ID만 넣을 수 있습니다.")
     if not disc.task.done():
-        raise ValueError("유튜브 수익화 토의가 아직 진행 중입니다. discussion_status(discussion_id, wait_seconds=10)로 완료를 확인하세요.")
+        raise ValueError("유튜브 수익화 토의가 아직 진행 중입니다. discussion_status(discussion_id, wait_seconds=45)로 완료를 확인하세요.")
     res = _task_result(disc)
     return {
         "discussion_id": discussion_id,

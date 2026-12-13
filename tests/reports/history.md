@@ -8,9 +8,14 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
+| `2026-12-13 20:15` | [단일 코드베이스 멀티 프로필 MCP 서버 분리 (`blog` 31개 / `youtube` 6개)](#2026-12-13-2015--단일-코드베이스-멀티-프로필-mcp-서버-분리-blog-31개--youtube-6개) | 자동 통과 · L4 확인 대기 |
+| `2026-12-13 19:51` | [Batch 3: 네이버 키워드 사전 검색 Fender/SDS 실환경 3대 버그 수정](#2026-12-13-1951--batch-3-네이버-키워드-사전-검색-fendersds-실환경-3대-버그-수정) | 자동 통과 · L4 확인 대기 |
+| `2026-12-13 19:41` | [Batch 2: 7개 협찬 체험단 실DOM 전수 실사 기반 배너 추출 개선](#2026-12-13-1941--batch-2-7개-협찬-체험단-실dom-전수-실사-기반-배너-추출-개선) | 자동 통과 · L4 확인 대기 |
+| `2026-12-13 19:28` | [Batch 1: 토큰 원장 계측 · 5대 하네스(Harness) 토큰 절감 · 리뷰어 동적 라우팅](#2026-12-13-1928--batch-1-토큰-원장-계측--5대-하네스harness-토큰-절감--리뷰어-동적-라우팅) | 자동 통과 · L4 확인 대기 |
+| `2026-12-13 00:52` | [포포몬 등 중첩 Tailwind/React 래퍼 협찬 배너 추출 수정](#2026-12-13-0052--포포몬-등-중첩-tailwindreact-래퍼-협찬-배너-추출-수정) | 자동 통과 · L4 확인 대기 |
 | `2026-12-12 23:55` | [네이버 키워드 10~15개 사전 검색(AI 브리핑·블로그 탭 상위 10개) 및 초안·`fill` 고도화](#2026-12-12-2355--네이버-키워드-1015개-사전-검색ai-브리핑블로그-탭-상위-10개-및-초안fill-고도화) | 자동 통과 · L4 확인 대기 |
-| `2026-12-10 20:45` | [썸네일 6안(선호 17종 중 4 + 조합 2 · 분할 1)·리롤 추천 엔진 개편](#2026-12-10-2045--썸네일-6안선호-17종-중-4--조합-2--분할-1리롤-추천-엔진-개편) | 자동 통과 · L4 확인 대기 |
-| `2026-12-09 15:04` | [협찬 배너 상단·하단 위치 불일치 자동 차단 가드 추가](#2026-12-09-1504--협찬-배너-상단하단-위치-불일치-자동-차단-가드-추가) | 자동 통과 · L4 7/8 통과 |
+| `2026-12-10 20:45` | [썸네일 6안(선호 17종 중 4 + 조합 2 · 분할 1)·리롤 추천 엔진 개편](#2026-12-10-2045--썸네일-6안선호-17종-중-4--조합-2--분할-1리롤-추천-엔진-개편) | 자동 통과 · L4 통과 완료 (Canva 4/4) |
+| `2026-12-09 15:04` | [협찬 배너 상단·하단 위치 불일치 자동 차단 가드 추가](#2026-12-09-1504--협찬-배너-상단하단-위치-불일치-자동-차단-가드-추가) | 자동 통과 · L4 통과 완료 (A-1~A-3) |
 | `2026-12-09 14:03` | [썸네일 시각 비교 시트·최종 검토 강제·`썸네일/` 저장 통일 · `history.md` 개편](#2026-12-09-1403--썸네일-시각-비교-시트최종-검토-강제썸네일-저장-통일--이력-가독성-개편) | 자동 통과 · L4 통과 |
 | `2026-12-09 13:17` | [미사용 초대권 안전 안내 및 디너의여왕 순수 이미지 주소 배너 추출](#2026-12-09-1317--미사용-초대권-안전-안내-및-디너의여왕-순수-이미지-주소-배너-추출) | 자동 통과 · L4 부분 통과 |
 | `2026-12-09 01:29` | [디너의여왕 배너 크래시 및 캔바 사진 업로드 429·DNS 실패 해결](#2026-12-09-0129--디너의여왕-배너-크래시-및-캔바-사진-업로드-429dns-실패-해결) | 자동 통과 · L4 6/7 통과 |
@@ -18,6 +23,214 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-13 20:15 — 단일 코드베이스 멀티 프로필 MCP 서버 분리 (`blog` 31개 / `youtube` 6개)
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: MCP 서버 1개에 블로그 글쓰기 도구(31개)와 유튜브 전략 동기화 도구(5개)를 모두 넣어 두니, **블로그를 쓸 때는 유튜브 설명서가, 반대로 3일마다 도는 유튜브 동기화(`/sync-youtube`) 때는 거대한 블로그 도구 31개와 8,640자 글쓰기 지침이 매 턴 불필요하게 딸려 올라가** 양쪽 모두 토큰을 낭비하고 있었습니다. 그렇다고 저장소나 폴더를 2개로 찢으면 공통 코드(`config`, `agy_acp`, `editorial_council`, `telemetry`, `youtube_guide.md`)를 두 군데서 중복 관리해야 하는 유지보수 문제가 생깁니다.
+
+### 어떻게 고쳤나요?
+- **단일 코드베이스 · 멀티 프로필(Single Codebase, Multi-Profile) 설계**: 주방(`naverblog-mcp` 폴더)은 1개 그대로 두고, `MCP_TOOL_PROFILE` 환경변수에 따라 Claude Desktop이 접속하는 창구(MCP 서버)만 역할별로 2개로 나누게 설계했습니다.
+  - **`MCP_TOOL_PROFILE=blog`** (`naver-blog`): 블로그 도구 **31개** + `/write`·`/research` 프롬프트만 노출 → 고정 오버헤드 **`52,210자` (기존 `69,777자` 대비 -25.2%)**
+  - **`MCP_TOOL_PROFILE=youtube`** (`naver-blog-youtube`): `sync_youtube.py`가 실제로 쓰는 **6개 도구**(유튜브 5종 + 토의 상태 조회 `discussion_status`) + `/sync-youtube` 프롬프트 + **548자 초경량 전용 지침(`YOUTUBE_INSTRUCTIONS`)**만 노출 → 고정 오버헤드 **`9,452자` (기존 대비 -86.5%, 약 1/8 수준!)**
+  - **`MCP_TOOL_PROFILE=full`** (기본값): 기존 단일 서버 사용자와 100% 하위 호환(36개 도구 + 3개 프롬프트).
+- **`check_setup` 가시화 및 로그 분리**: `check_setup`에 현재 `MCP 도구 프로필`을 표시하고, `youtube` 프로필은 `server-youtube.log`로 로그 파일을 분리해 두 서버가 동시에 떠 있어도 로그가 뒤섞이지 않게 했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: 독립 세션 **Gemini 4 Neon (High)** Diff 1라운드 **`APPROVE`** · 총 **~23,710 tok** (입력 ~23,306 + 출력 ~404 · Claude 사용량 **0** 소모)
+- 차단 결함 0건이었지만, 실사용 함정을 미리 막아 주는 **중요 운영 제안 2건**을 포착해 즉시 반영했습니다:
+  1. **두 서버 동시 활성화 시 `discussion_status` 엇갈림 경고 명시 (`README.md`)**: 블로그·유튜브 서버 둘 다 `discussion_status`를 갖고 있고 토의 상태는 각 프로세스 메모리에 저장되므로, 한 채팅에 두 서버를 동시에 켜 두면 토큰 절감이 무효화될 뿐 아니라 엉뚱한 서버의 `discussion_status`가 호출될 수 있습니다 → 채팅/예약 작업마다 해당 서버 1개만 켜서 쓰도록 `README.md`에 주의 문구를 추가했습니다.
+  2. **로그 파일 동시 쓰기 분리 (`server.py`)**: `youtube` 프로필은 `server-youtube.log`에 별도 기록하도록 분리했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: **PASS 18 · FAIL 0 · SKIP 1** (`ruff` 통과, `telemetry_test` **9/9** — `full` 36/3 · `blog` 31/2 · `youtube` 6/1 + 548자 지침 검증, `mcp_contract_test` 20/20 포함 전체 통과)
+- **상호 코드 리뷰**: 독립 세션 **Gemini 4 Neon (High)** Diff 1라운드 **`APPROVE`**
+- **사람 최종 확인(L4)**: `claude_desktop_config.json` 2개 서버 등록·재시작 후 각 서버 토글 동작 확인 대기([`latest_report.md`](./latest_report.md) C-1)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 리뷰 토큰 기록)</summary>
+
+- 수정: `src/naver_blog_writer/config.py`, `src/naver_blog_writer/tools/__init__.py`, `src/naver_blog_writer/prompts/__init__.py`, `src/naver_blog_writer/server.py`, `src/naver_blog_writer/tools/system/check_setup.py`, `tests/unit/telemetry_test.py`, `README.md`, `src/naver_blog_writer/README.md`, `src/naver_blog_writer/tools/README.md`, `src/naver_blog_writer/prompts/README.md`
+- 토큰 원장(`token_ledger.jsonl`): Diff R1 입력 ~23,306 / 출력 ~404 tok (95.0s)
+
+</details>
+
+---
+
+## 2026-12-13 19:51 — Batch 3: 네이버 키워드 사전 검색 Fender/SDS 실환경 3대 버그 수정
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: 테스트용 가상 화면(Mock)에서는 100% 통과했던 네이버 키워드 분석기가 실제 네이버 검색에 들어가자 화면 구조 개편(Fender/SDS UI) 때문에 **① 상위 글 제목 자리에 `"새 창 열림"` 같은 화면 보조 글자가 들어가고, ② AI 브리핑 출처 펼치기 버튼이 안 눌리고, ③ 관련 검색어가 통째로 비는 3가지 현장 오류**가 동시에 터졌습니다.
+
+- **문제 1 — 블로그 상위 제목 대신 `"열림"`, `"1일"`, `"2주"`만 잡힘**: 실제 네이버 블로그 검색 화면을 열어 확인해 보니, 시각장애인용 스크린리더 안내 문구(`<span class="blind">새 창 열림</span>`)가 모든 링크 안에 숨어 있었습니다. 사진 썸네일 링크도 겉으로는 글자가 없지만 속으로는 `"새 창 열림"`(6글자)을 갖고 있어서, 기존 코드가 "4글자 이상이니 제목이다!"라고 착각해 진짜 제목 대신 `"새 창 열림"`을 가져갔습니다. 또 네이버가 옛 카드 태그(`li.bx`) 대신 여러 겹의 일반 상자(`div.sds-comps-vertical-layout`)로 바꾸는 바람에 작성자 이름과 작성 날짜(`1일 전`, `2주 전`)도 놓치고 있었습니다.
+- **문제 2 — AI 브리핑 `'출처 9건 전체보기'`가 안 열리고 인용 문장이 비어 있음**: 플레이스형 AI 브리핑의 출처 펼치기 버튼이 `<button>`이 아니라 `<a href="#">` 링크 태그로 만들어져 있었습니다. 기존 코드는 "외부 사이트로 튀는 링크(`<a>`)는 절대 클릭하지 않는다"는 안전 규칙 때문에 `<a href="#">`까지 막아 버렸고, 펼쳐진 뒤에도 `"네이버 블로그"`라는 글자가 없는 한글 날짜(`2026년 07월 31일 금요일`) 형식 출처나 방문자 리뷰 출처가 버려졌습니다.
+- **문제 3 — `'관련 검색어'`가 항상 빈 목록(`[]`)으로 나옴**: 기존 코드는 `<h2>`/`<h3>` 같은 전통적인 제목 태그 안에서 `"관련 검색어"`를 찾았는데, 바뀐 네이버 화면은 `<div data-sds-comp="Header"><span>관련 검색어</span>` 구조를 쓰고 있어 한 개도 찾지 못했습니다.
+
+### 어떻게 고쳤나요?
+- **숨겨진 화면 보조 글자 제거 공용 도우미(`textNoBlind`) 도입**: 텍스트를 읽을 때 눈에는 안 보이는 스크린리더/숨김 태그(`.blind`, `.screen_out`, `.sr-only`, `[hidden]`, `noscript`, `template`)와 `"새 창 열림"` 문구를 먼저 걷어 내고, 파이썬 단어 분석기(`_extract_tokens`)에서도 `"열림"`·`"새창"` 및 상대 날짜(`1일`, `2주`, `3개월` 등)를 걸러 내도록 고쳤습니다.
+- **단일 글 경계까지 역추적하는 카드 찾기(Fender/SDS 대응)**: 특정 클래스 이름에 의존하지 않고, 블로그 글 링크에서 바깥 상자로 올라가며 **"블로그 글 주소가 딱 1개만 들어 있는 가장 넓은 상자"**를 1개의 카드로 자동 판별합니다. 덕분에 작성자·날짜·강조 키워드(`<mark>`)·진짜 제목을 한 번에 안정적으로 가져옵니다.
+- **외부 이동은 계속 막고 같은 페이지 펼치기(`<a href="#">`)만 허용**: `target="_blank"`나 실제 다른 주소로 이동하는 `<a>`는 여전히 차단하되, 주소가 `#`이나 `javascript:`인 순수 펼치기 버튼만 누르도록 안전 경계를 정교화했습니다(클릭 직후에도 `search.naver.com` 도메인 이탈 여부를 재검사). 또 한글 날짜(`YYYY년 MM월 DD일`)를 파싱하고, 블로그 출처(`ai_cited_blog_snippets`, 85% 표절 검사 대상)와 비블로그 방문자 리뷰 출처(`ai_cited_other_snippets`)를 분리해 둘 다 누락 없이 활용하게 했습니다.
+- **Fender/SDS 관련 검색어 인식 + 자동완성 함정 차단**: `[data-sds-comp="Header"] span` 제목을 인식하되, 자동완성 팝업(`.atcmp_*`의 `"추천 검색어"`)과 페이지 번호(`1`, `2`)는 제외해 진짜 관련 검색어만 추려 냈습니다.
+- **실패 먼저 재현(Failure-First) 후 영구 고정**: 실제 네이버 구조를 익명화한 픽스처 2종(`naver_nexearch_fender_ai.html`, `naver_blog_tab_fender.html`)을 먼저 만들어 수정 전 `LEADING_KWS=['열림', ...]`, `CITED_SOURCES=[]`, `RELATED=[]` 실패를 그대로 재현한 뒤 `FAIL → PASS`를 확인했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: 독립 세션 **Gemini 4 Neon (High)** Diff 1·2라운드 수행 · 총 **~52,542 tok** (입력 ~51,149 + 출력 ~1,393 · Claude 사용량 **0** 소모)
+- **Diff 1라운드에서 차단급 실버그 2건 + 성능/안전 개선 3건 포착**:
+  1. **프로필 아바타 링크 때문에 블로그 작성자 이름이 비는 버그 (`authorEl`)**: 실제 네이버 프로필 영역은 둥근 프로필 사진 링크(`<a><img><span class="blind">새 창 열림</span></a>`)가 작성자 이름 링크보다 앞에 옵니다. `querySelector`로 첫 번째 `<a>`만 잡으니 빈 아바타 링크에서 멈춰 `blog_name`이 `""`로 누락됐습니다 → `querySelectorAll`로 순회해 실제 글자가 1~40자 있는 첫 요소를 고르게 수정하고 픽스처에 아바타 링크를 추가했습니다.
+  2. **난독화 링크 안쪽 `<span>` 제목 + 썸네일 `"사진 5장"` 배지 오매칭 + 다중 게시물 카드 오염**: 실제 네이버는 바깥 `<a>`에 난독화 이름을 쓰고 안쪽 `<span>`에 `headline1`을 붙입니다. 썸네일에 `"사진 5장"`(5글자) 배지가 있으면 썸네일이 제목으로 잘못 잡힐 수 있었고, 레거시 `<article>`/`<li>`가 글 여러 개를 감싸면 메타데이터가 섞일 위험이 있었습니다 → 내부 `[class*="headline"], [class*="title"]` 검사 + 이미지 포함 썸네일 링크 후순위화 + 레거시 분기에도 단일 글(`postKeysIn(card).size > 1`) 가드를 추가해 픽스처로 고정했습니다.
+  3. **중복 제거·성능·안전 보강**: 두 스크립트에 중복된 `textNoBlind`를 `_TEXT_NO_BLIND_JS` 한 곳으로 합치고, 관련 검색어 탐색에서 수천 개 `div`마다 글자 길이를 세던 순서를 제목 매칭 뒤로 옮겼으며, `_CLICK_SOURCES_JS`에서 `target="_blank"`와 빈 `href=""`를 차단했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: **PASS 18 · FAIL 0 · SKIP 1** (`ruff` 통과, `search_keywords_test` 16/16, `search_keywords_flow_test` 9/9, `fixture_replay_test` **15/15** 포함 전체 통과)
+- **상호 코드 리뷰**: 독립 세션 **Gemini 4 Neon (High)** Diff 2라운드 **`APPROVE`** (1라운드 차단 2건 + 단순화/안전 3건 전부 반영)
+- **사람 최종 확인(L4)**: 실제 네이버 검색 10개+ 키워드 재실행 시 `'열림'`/`'1일'`/`'2주'` 제거·출처·관련 검색어 추출 확인 대기([`latest_report.md`](./latest_report.md) B-1)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 리뷰 토큰 기록)</summary>
+
+- 신규: `tests/fixtures/naver_nexearch_fender_ai.html`, `tests/fixtures/naver_blog_tab_fender.html`
+- 수정: `src/naver_blog_writer/core/analysis/search_keywords.py`, `src/naver_blog_writer/core/analysis/README.md`, `tests/unit/search_keywords_test.py`, `tests/system/fixture_replay_test.py`, `tests/fixtures/README.md`
+- 토큰 원장(`token_ledger.jsonl`): Diff R1 입력 ~24,173 / 출력 ~1,253 tok (133.5s) · Diff R2 입력 ~26,976 / 출력 ~140 tok (26.8s)
+
+</details>
+
+---
+
+## 2026-12-13 19:41 — Batch 2: 7개 협찬 체험단 실DOM 전수 실사 기반 배너 추출 개선
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: 체험단 사이트마다 배너를 숨겨 둔 방식이 제각각이었습니다. 실제 로그인된 **7개 체험단 사이트(서울오빠·4BLOG·리뷰노트·강남맛집·디너의여왕·리뷰플레이스·포포몬)**를 브라우저로 직접 들어가 구조를 비교해 보니, 추측으로 짜 둔 규칙이 걸리지 않는 **현장 함정 5가지**가 숫자와 화면으로 드러났습니다.
+
+- **함정 1 — 배너가 생각보다 작음 (치수 하한 미달)**: 기존 코드는 아이콘 오탐을 막으려고 가로 `120px` 이상만 배너로 인정했는데, 실제 **강남맛집 `#협찬` 배지는 `86×35px`**, **리뷰노트 공정위 배지는 `100×51px`**이라 진짜 배너가 탈락했습니다.
+- **함정 2 — 페이지 맨 아래 지연 로딩(`loading="lazy"`)**: **4BLOG(`301×62`)**와 **리뷰노트(`100×51`, `width="0" height="0"`)**는 배너가 화면 스크롤 한참 아래에 있어서, 페이지를 열자마자 바로 검사하면 브라우저가 이미지를 아직 안 불러와 크기가 `0×0`으로 잡히거나 배너 링크가 빠졌습니다.
+- **함정 3 — 안내 문구 착시로 상단/하단 오판**: **리뷰플레이스**는 배너를 본문 위에 넣는 곳인데 버튼 설명에 `"하단의 링크를 복사해서 사용해주세요"`라고 적혀 있어, 기존 코드가 `"하단"` 단어만 보고 본문 맨 아래(`bottom`)에 넣어야 하는 배너로 착각했습니다.
+- **함정 4 — 배너가 아예 없는 중간 페이지 진입**: **리뷰플레이스 일반 공고(`/pr/?id=...`)**, **디너의여왕 소개 페이지(`/taste/...`)**, **포포몬 목록(`/next/mycampaign`)**, **4BLOG 리뷰등록(`/user/reviewPage/...`)**처럼 로그인해도 배너 자체가 없는 페이지 URL을 넣었을 때 어디로 가야 하는지 플랫폼별 안내가 부족했습니다. (특히 크롤링·링크 자동 이동 금지 규칙을 지키면서도 정확히 안내해야 했습니다.)
+- **함정 5 — 일괄 로그인 프리셋 누락**: 자주 쓰는 7곳 중 `4blog.net`이 `open_login_window(preset="sponsor_sites")` 목록(6곳)에 빠져 있었습니다.
+
+### 어떻게 고쳤나요?
+- **전수 실DOM 실패 재현(Failure-First)부터 시작**: 수정 전 익명화 실DOM 픽스처 5종(서울오빠·4BLOG·리뷰노트·강남맛집·리뷰플레이스)을 추가해 테스트를 돌려 **11/14 (`FAIL` 3건: 4BLOG 링크 누락, 리뷰노트 미탐지, 강남맛집 미탐지)**을 먼저 확인했습니다.
+- **소형 배지 수용 + 장식 아이콘 정밀 차단**: 최소 크기를 `75×28px`로 낮추는 대신, 디너의여왕 경고 그림(`warning.png`, `132×80`, `.warning-title`), 리뷰노트 `VISIT.webp`, 리뷰플레이스 `ico_blog.png`, `.svg` 장식 아이콘을 URL·클래스 규칙으로 정밀 제외해 오탐 없이 소형 배지만 정확히 잡았습니다.
+- **클릭 없는 읽기 전용 스크롤 로드(`_reveal_lazy_images`)**: 버튼 클릭이나 페이지 이동 없이 화면을 아래로 부드럽게 스크롤해 `loading="lazy"` 배너 이미지를 로드·디코딩한 뒤 원위치로 돌아오게 했습니다.
+- **UI 복사 문구 제거 후 위치 판정(`_UI_COPY_HINT_RE`)**: `"하단의 링크를 복사"`, `"상단의 코드를 복사"`처럼 버튼 위치를 설명하는 말은 먼저 지운 뒤 본문 삽입 위치(`top`/`bottom`)를 판정해 리뷰플레이스 오판을 없앴습니다.
+- **규칙 준수(Option A) 플랫폼별 전용 경로 안내 + 7곳 로그인 프리셋**: 외부 사이트 자동 크롤링이나 링크 따라가기를 절대 하지 않는 원칙을 유지하면서, 배너가 없는 URL이 들어오면 각 사이트에서 배너가 실제로 있는 정확한 메뉴/URL 패턴(예: 리뷰플레이스 `마이페이지 > 선정된 캠페인 > 리뷰등록` `&request=wrv`)을 바로 알려 주고, `SPONSOR_SITE_LOGIN_URLS`를 **7곳**으로 확장했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: 독립 세션 **Gemini 4 Neon (High)** Diff 1·2라운드 수행 · 총 **~68,867 tok** (입력 ~68,071 + 출력 ~796 · Claude 사용량 **0** 소모)
+- **Diff 1라운드에서 차단급 버그 1건 + 개선 2건 포착**:
+  1. **가짜 링크(`<a href="#">`/`javascript:void(0)`)가 배너 클릭 주소로 잘못 붙는 버그 (`wrapFallbackLink`)**: `wrap.querySelector('a[href]')`가 래퍼 안 첫 번째 `<a>`를 무조건 고르다 보니, 복사 버튼 자체가 `<a href="#" data-banner-src="...">` 형태이면 배너의 클릭 이동 주소(`link_url`)가 현재 캠페인 주소(`https://...#`)로 오염되거나 `javascript:void(0)`에 막혀 진짜 배너 링크를 놓칠 수 있었습니다 → `#`·`javascript:` 더미 앵커를 걸러 내고 내부에 `<img>`를 감싼 실제 `<a>`를 최우선 선택하도록 고쳤으며, 회귀 테스트(`/dummy-anchor-dataset`)를 추가했습니다.
+  2. **숨겨진 `lazy` 이미지 1.2초 헛대기 제거 & 상단 복사 문구 대칭 보완**: `display:none` 탭 안의 `lazy` 이미지는 스크롤해도 로드되지 않아 매번 1.2초 끝까지 기다릴 수 있어 화면에 보이는 이미지(`getClientRects().length > 0`)만 대기하도록 개선했고, `_UI_COPY_HINT_RE`에 `"상단|위"`도 대칭 추가해 `"상단의 코드를 복사해 본문 하단에 붙여넣기"` 오판까지 막았습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: **PASS 18 · FAIL 0 · SKIP 1** (`fixture_replay_test` 11/14 FAIL → **15/15 PASS**, `sponsor_banner_test` **55/55 PASS** — 디너의여왕 `warning.png` 단독 오탐 차단·더미 앵커 차단 포함)
+- **상호 코드 리뷰**: 독립 세션 **Gemini 4 Neon (High)** Diff 2라운드 **`APPROVE`** (1라운드 차단 1건 + 개선 2건 전부 반영)
+- **사람 최종 확인(L4)**: 포포몬 및 소형·Lazy·전용 경로 체험단 실사용 확인 대기([`latest_report.md`](./latest_report.md) A-1~A-2)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 리뷰 토큰 기록)</summary>
+
+- 신규: `tests/fixtures/seoulouba_campaign_banner.html`, `tests/fixtures/fourblog_campaign_banner.html`, `tests/fixtures/reviewnote_campaign_banner.html`, `tests/fixtures/gangnam_live_banner.html`, `tests/fixtures/reviewplace_wrv_banner.html`
+- 수정: `src/naver_blog_writer/core/analysis/sponsor_banner.py`, `src/naver_blog_writer/tools/system/open_login_window.py`, `tests/integration/sponsor_banner_test.py`, `tests/system/fixture_replay_test.py`, `tests/system/live_readonly_smoke.py`, `README.md`, `CLAUDE.md`, `core/analysis/README.md`, `tools/README.md`, `tools/system/README.md`, `tests/fixtures/README.md`
+- 토큰 원장(`token_ledger.jsonl`): Diff R1 입력 ~33,253 / 출력 ~647 tok (111.6s) · Diff R2 입력 ~34,818 / 출력 ~149 tok (19.8s)
+
+</details>
+
+---
+
+## 2026-12-13 19:28 — Batch 1: 토큰 원장 계측 · 5대 하네스(Harness) 토큰 절감 · 리뷰어 동적 라우팅
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: AI 에이전트가 블로그 글을 1편 쓸 때마다 Claude 사용량이 너무 빨리 닳고 있었습니다. 감으로 추측하지 않고 **어디서 토큰이 새는지 숫자로 측정**해 보니, AI가 말을 주고받을 때마다 "대화 시작부터 등에 메고 다니는 무거운 기본 짐(고정 컨텍스트)"과 "불필요하게 큰 사진·중복 문서·잦은 상태 확인 왕복"이 눈덩이처럼 누적되고 있었습니다.
+
+- **측정 부재 (보이지 않으면 줄일 수 없음)**: 어떤 도구가 몇 토큰을 쓰는지, 사진이 몇 토큰을 먹는지, 코드 리뷰에서 얼마나 소모되는지 기록하는 장치가 없었습니다.
+- **숫자로 확인한 4대 토큰 누수 원인**:
+  1. **매 턴 고정 짐(고정 지침 + 도구 설명)이 `69,777자`**: 블로그 글 1편을 쓰는 동안 25~35번 대화가 오가는데, 매 턴마다 서버 지침(`15,338자`)과 36개 도구 설명서(`54,439자`)가 반복 입력되고 있었습니다. 글쓰기할 때 쓰지도 않는 유튜브 도구 5개 설명까지 매번 딸려 갔습니다.
+  2. **사진 해상도 과잉(`1024px` 일괄 전송)**: Claude 비전 모델은 `(가로 × 세로) ÷ 750` 공식으로 이미지 토큰을 계산합니다. 사진 25장을 처음부터 `1024×768`로 보내면 1장당 `~1,049 tok`(25장 `~26,225 tok`)를 한 번에 먹었습니다.
+  3. **문서 중복 적재(Context Bloat)**: 실제 글은 `Gemini 4 Neon`이 쓰는데도, 지휘만 하는 Claude에게 스타일 가이드 전문(`12,949자`, 내 글·경향 포함 시 `20,000자+`)을 매번 통째로 돌려주고 있었습니다.
+  4. **짧은 반복 폴링(`10초` 간격 왕복)**: 키워드 검색이나 원고 생성이 90초 걸릴 때 10초마다 `"다 됐어?"`를 물어보면, 매번 대화가 1턴씩 늘어나면서 앞에서 쌓인 모든 대화 기록과 고정 짐을 8~9번씩 통째로 다시 읽었습니다.
+- **리뷰어 쿼터 소진 시 작업 중단**: 코드 리뷰 기본 모델이 Claude인데, Claude 사용량이 바닥났을 때 자동으로 다른 모델의 독립 세션으로 전환하고 복귀 시 되돌리는 장치가 없었습니다.
+
+### 어떻게 고쳤나요?
+> **핵심 원리 — 하네스 엔지니어링(Harness Engineering)**: 모델 자체를 바꾸지 않고, **모델 바깥의 작업 환경(도구 설명·입력 크기·상태 확인 주기·역할 분리·계측 장치)을 설계해 한정된 토큰으로 최대 성능을 끌어내는 방식**을 적용했습니다.
+
+1. **비식별 3계층 토큰 원장 신설 (`common/telemetry.py`, `check_setup`)**:
+   - 모든 MCP 도구 입출력·이미지 비전 추정 토큰(`max(85, round(W*H/750))`), `agy` Gemini 호출, `peer_review.py` 코드 리뷰 호출(Claude 실제 `modelUsage` + Gemini 추정치)을 개인정보·본문 없이 `~/.naver-blog-writer/telemetry/token_ledger.jsonl`에 자동 기록합니다.
+   - `check_setup`("설치 점검해줘")에서 최근 24시간 사용량·상위 소모 도구·이미지 토큰·폴링 횟수를 한눈에 확인할 수 있습니다.
+2. **레버 1 — 고정 짐 다이어트 & 프로필 분리 (`server.py`, `config.py`, `tools/__init__.py`)**:
+   - 중복 표현을 덜어내 `server.INSTRUCTIONS`를 **`15,338자 → 8,640자`(-43.7%)**로 압축했습니다(핵심 안전 규칙 20개 계약 테스트 100% 유지).
+   - `MCP_TOOL_PROFILE=blog` 옵션을 추가해 평소 블로그 글쓰기 시 유튜브 동기화 도구 5개를 숨기면 전체 고정 오버헤드가 **`69,777자 → 52,198자`(-25.2%)**(기본 `full` 모드도 `60,389자`, `-13.5%`)로 줄어듭니다.
+3. **레버 2 — 2단계 점진적 사진 해상도 (`tools/blog/view_images.py`)**:
+   - 1차 전체 훑기 기본 해상도를 `1024px → 512px`로 낮춰 사진 1장당 비전 토큰을 **`~1,049 tok → ~262 tok`(-75.0%, 25장 기준 약 20,000 tok 절약)**으로 줄였습니다. 메뉴판·가격표처럼 작은 글씨를 읽어야 하는 사진 1~2장만 선택적으로 `max_side=1024`로 다시 확대해 봅니다.
+4. **레버 3 — 지휘자/집필자 컨텍스트 격리 (`core/writing/style.py`, `tools/blog/get_style_guide.py`)**:
+   - `DRAFT_WRITER=gemini`일 때 스타일 가이드 전문(`12,949자+`)은 서버 메모리(`writing_sources`)에 보관해 집필자인 Gemini에게만 넘기고, 지휘자인 Claude에게는 핵심 규칙만 추린 **경량 조율 요약(`1,285자`, -90.1%)**만 반환합니다(필요 시 `full=True`로 전문 열람 가능).
+5. **레버 4 — 5종 비동기 상태 조회 `45초` 롱폴링 통일**:
+   - `search_keywords_status`, `gemini_draft_status`, `discussion_status`, `youtube_sync_status`, `draft_status`(ID 지정 시)의 대기 기본값을 `10초 → 45초`(상한 55초, Claude Desktop 80초 제한 안전 여유 확보)로 통일해 불필요한 폴링 턴을 **약 75% 줄였습니다**.
+6. **레버 5 — 리뷰어 동적 라우팅 & 쿼터 보호 (`agents/peer_review/scripts/peer_review.py`)**:
+   - `--set-claude-exhausted true`로 설정(상태 파일 `~/.naver-blog-writer/peer_review_mode.json`)하면 모든 코드 리뷰가 **세션이 완전히 분리된 `Gemini 4 Neon (High)`**로 자동 고정되며, Claude 사용량이 돌아왔을 때 `--set-claude-exhausted false` 한 줄로 원래 기본인 Claude Opus 5.5로 즉시 복귀합니다. `auto` 모드에서는 예기치 못한 Claude 쿼터 오류 시 1회 자동 폴백도 수행합니다.
+7. **리포트 운영 규칙 개편 (`TESTING_POLICY.md`, `tests/reports/README.md`)**:
+   - 완료된 `[x]` L4 항목은 `history.md`에 아카이브하고 `latest_report.md`에서 제거해 미완료 항목만 깔끔하게 유지하며, `history.md`는 비전공자·면접관도 이해할 수 있는 쉬운 스토리텔링으로 적도록 규약화했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: Batch 1을 가장 먼저 적용한 덕분에, **바로 이 Batch 1~3의 코드 리뷰 6회(총 ~250,391 tok) 자체가 전부 원장에 자동 기록되고 Claude 쿼터를 단 1토큰도 쓰지 않고 완료**되었습니다! (Batch 1 리뷰: **~128,982 tok** — R1 ~81,493 + R2 ~47,489)
+- **Diff 1라운드에서 실제 누락 버그 1건 + 안전성/정확도 보강 4건 포착**:
+  1. **런타임 안내 문구에 남아 있던 `wait_seconds=10` 잔존 10곳**: 도구 파라미터 기본값은 `45초`로 바꿨는데, 실제 실행 시 도구가 Claude에게 돌려주는 `"다음 단계(next)"` 안내 문자열(`write_post.py` 3곳, `search_keywords.py` 3곳, `discuss_post_plan.py` 등)에 `wait_seconds=10`이 그대로 남아 있었습니다. 이대로 두면 Claude가 안내 문구대로 `10`을 명시 전달해 롱폴링 절감 효과가 무효화될 뻔했습니다 → 코드 전수 검색(`grep`)으로 10곳 모두 `45`로 통일해 0건 잔존을 확인했습니다.
+  2. **동기/비동기 도구 래퍼 호환, 미사용 파라미터 정리, 오류 시 토큰 기록 유실 방지**: `_wrap_with_telemetry`가 동기(`def`)·비동기(`async def`) 도구를 모두 감싸도록 보강하고, `load_coordinator_digest`의 미사용 인자를 제거했으며, 리뷰 검증 실패·자동 폴백 시에도 `usage`와 실제 사용 모델명이 원장에 정확히 남도록 수정했습니다.
+
+### 검증 및 테스트 결과
+- **전/후 핵심 지표 변화**:
+  - 고정 프롬프트+스키마: `69,777자` → **`60,389자`(-13.5%, full)** / **`52,198자`(-25.2%, blog 프로필)** (`INSTRUCTIONS` 단독 `-43.7%`)
+  - 사진 1장당 비전 토큰: `~1,049 tok` (`1024px`) → **`~262 tok` (`512px`, -75.0%)**
+  - Gemini 모드 스타일 가이드 Claude 반환량: `12,949자+` → **`1,285자`(-90.1%)**
+  - 비동기 상태 조회 폴링 턴: `10초` 간격 → **`45초` 롱폴링(왕복 ~75% 감소)**
+  - Batch 1~3 코드 리뷰 6회 Claude 소모량: **`0 tok`** (독립 `Gemini 4 Neon (High)` 자동 라우팅, 총 `~250,391 tok` 원장 계측)
+- **자동 테스트**: **PASS 18 · FAIL 0 · SKIP 1** (`telemetry_test` **9/9**, `peer_review_test` **14/14**, `draft_job_test` 3/3, `mcp_contract_test` 20/20 포함 전체 통과)
+- **상호 코드 리뷰**: 독립 세션 **Gemini 4 Neon (High)** Diff 2라운드 **`APPROVE`**
+- **사람 최종 확인(L4)**: Claude Desktop 재시작 후 `check_setup` 원장 출력 및 실글 1편 토큰 체감 확인 대기([`latest_report.md`](./latest_report.md) C-1)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 리뷰 토큰 기록)</summary>
+
+- 신규: `src/naver_blog_writer/common/telemetry.py`, `tests/unit/telemetry_test.py`
+- 수정: `src/naver_blog_writer/config.py`, `src/naver_blog_writer/common/agy_acp.py`, `src/naver_blog_writer/server.py`, `src/naver_blog_writer/tools/__init__.py`, `src/naver_blog_writer/tools/system/check_setup.py`, `src/naver_blog_writer/tools/blog/{view_images,get_style_guide,write_post,draft_status,search_keywords,search_keywords_status}.py`, `src/naver_blog_writer/tools/writing/{discuss_post_plan,discussion_status,prepare_writing_packet,gemini_draft_status}.py`, `src/naver_blog_writer/tools/youtube/{fetch_youtube_updates,youtube_sync_status,discuss_youtube_strategy}.py`, `src/naver_blog_writer/core/writing/{style,writing_rules,editorial_council,gemini_writer}.py`, `src/naver_blog_writer/youtube/sync_job.py`, `src/naver_blog_writer/prompts/{write,sync_youtube}.py`, `agents/peer_review/{code_peer_review.md,scripts/peer_review.py}`, `tests/{TESTING_POLICY.md,run_integrity.py,reports/README.md,unit/README.md,unit/peer_review_test.py,integration/gemini_writer_test.py}`, `CLAUDE.md`, `README.md`, 각 폴더 `README.md`
+- 토큰 원장(`token_ledger.jsonl`): Diff R1 입력 ~80,281 / 출력 ~1,212 tok (113.3s) · Diff R2 입력 ~47,211 / 출력 ~278 tok (33.9s)
+
+</details>
+
+---
+
+## 2026-12-13 00:52 — 포포몬 등 중첩 Tailwind/React 래퍼 협찬 배너 추출 수정
+
+### 무엇이 문제였나요?
+- 포포몬 캠페인 페이지(`popomon.com/next/campaign/355998`)에 실제 스폰서 배너가 표시되어 있는데도 `fetch_sponsor_banner`가 2회 연속 `banner_not_found`를 반환했습니다.
+- 실제 렌더링 DOM과 Next.js 번들을 확인한 결과, 포포몬은 선정된 체험단 로그인 시 `450×100` 실제 PNG 이미지(`bottomImgView/{id}/{uIdx}`, `alt=""`)를 텍스트가 없는 스타일 래퍼 `<div>` 안에 넣고, 복사 버튼도 `<button>`이 아닌 React `<div>`(`onClick` 클로저)로 렌더링했습니다. 기존 Tier 3의 `img.closest('..., div')`가 빈 `<div>`에서 바로 멈춰 상위 `"스폰서 배너"` 안내 문맥을 읽지 못한 것이 원인이었습니다.
+
+### 어떻게 고쳤나요?
+- **범용 상향 문맥 탐색 추가**: 특정 사이트 URL을 하드코딩하지 않고, `sponsor_banner.py`의 Tier 3 및 비활성 탭 폴백(`tabFallback`)에서 이미지 상위 컨테이너를 최대 6단계(`MAIN`/제외 영역 도달 전, 텍스트 400자 이하)까지 올라가며 협찬 문맥을 찾도록 개선했습니다.
+- **오탐 차단 가드 강화**: 상위 탐색 중 다른 배너 크기 이미지가 공존하는 컨테이너를 만나면 즉시 중단(`hasOtherBannerImg`)해 매장 사진·썸네일에 배너 문맥이 전염되는 오탐을 막았고, `.svg` 장식 아이콘도 제외했습니다.
+- **실패 재현(Failure-First) 픽스처 고정**: 포포몬 익명화 픽스처(`popomon_campaign_banner.html`)로 수정 전 `banner_not_found` 실패를 먼저 재현한 뒤 `FAIL → PASS` 전환을 확인하고, 모바일 오버레이·PHP 중첩 테이블·다중 이미지/미로드 숨김 이미지·대형 SVG 오탐 차단 회귀 테스트를 추가했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+- **Plan 리뷰(Claude Opus 5.5, 1라운드 `APPROVE`)**: 차단 0건. 보조 제안 2건(`hasOtherBannerImg` 불리언 함수명 단순화, 숨김·미로드 이미지 공존 오탐 회귀 테스트 추가)을 구현에 반영했습니다.
+- **Diff 리뷰 1라운드(Claude Opus 5.5) — 실제 회귀 버그 1건 + 단순화 1건 포착**:
+  1. **`depth 0` 400자 초과 긴 섹션의 기존 앞 400자 협찬 문맥 매칭 회귀** (`core/analysis/sponsor_banner.py`)
+     - **놓쳤던 문제**: 기존 Tier 3·`tabFallback`은 첫 컨테이너(`depth 0`) 텍스트를 앞 400자로 잘라 `sponsorRe`를 검사했지만, 새 `findSponsorContext`가 `depth 0`에서 400자 초과 시 `break`하고 최종 반환을 `matched: false`로 고정해 버려 앞 400자 안에 `"스폰서 배너"`가 있는 긴 섹션/비활성 탭이 탈락하는 회귀가 생겼습니다.
+     - **왜 꼭 고쳐야 했는가 (실사용 영향)**: 실제 체험단 페이지 중 본문 안내와 배너가 하나의 긴 `<section>`이나 비활성 탭(`textContent`가 400자 초과하기 쉬움) 안에 함께 들어 있는 사이트(강남맛집 등)에서 기존에 되던 배너 추출이 조용히 깨질 수 있었습니다.
+     - **수정 및 회귀 방지**: 최종 반환의 `matched`를 `sponsorRe.test(baseTxt)`로 복원해 기존 `depth 0` 앞 400자 검사 동작을 그대로 유지(상위 `depth > 0` 400자 상한 가드는 유지)하고, `sponsor_banner_test`에 500자+ 긴 섹션 앞부분 배너 회귀 테스트(`long-section-depth0`)를 추가했습니다.
+  2. **중복 이미지 URL 추출식 단순화**: 5곳에서 반복되던 `(el.currentSrc || el.src || el.getAttribute('data-src') || '').trim()`을 `imgSrc(el)` 한 줄 헬퍼로 통합했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트**: **PASS 17 · FAIL 0 · SKIP 1** (`--live` 미지정 — `ruff` 통과, `sponsor_banner_test` 51/51, `fixture_replay_test` 9/9, `mcp_contract_test` 20/20 포함 전체 통과)
+- **상호 코드 리뷰**: Claude Opus 5.5 Plan 1라운드 `APPROVE` + Diff 2라운드 **`APPROVE`** (Diff 1라운드 지적 1건·단순화 1건 전부 반영·회귀 검증 완료)
+- **사람 최종 확인(L4)**: Claude Desktop 재시작 후 실제 포포몬 선정 캠페인 URL 배너 자동 추출 및 에디터 붙여넣기 확인 대기(`[latest_report.md](./latest_report.md)` A-4)
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
+
+- 신규: `tests/fixtures/popomon_campaign_banner.html`
+- 수정: `src/naver_blog_writer/core/analysis/sponsor_banner.py`, `src/naver_blog_writer/core/analysis/README.md`, `tests/fixtures/README.md`, `tests/system/fixture_replay_test.py`, `tests/integration/sponsor_banner_test.py`, `tests/reports/latest_report.md`, `tests/reports/history.md`
+
+</details>
 
 ---
 
@@ -88,7 +301,7 @@
 ### 검증 및 테스트 결과
 - **자동 테스트**: **PASS 15 · FAIL 0 · SKIP 1** (`--live` 미지정 — `ruff` 통과, `thumbnail_test` **20/20**, `thumbnail_flow_test` **17/17**, `mcp_contract_test` **19/19** 포함 전체 통과)
 - **상호 코드 리뷰**: Claude(`claude-opus-5-5`) Plan 2라운드 `APPROVE` · Diff 2라운드 `APPROVE` (1라운드 피드백: 리포트·이력 갱신, `inset_circle` 2장 수량 일치, `get_shown_styles_for_source_sync` 재사용·미사용 `full_soft` 제거, `#19` 체크박스 직접 그리기 반영 완료)
-- **사람 최종 확인(L4)**: 실제 글 폴더 6안 비교 시트 육안 확인 · `"다른 디자인 추천해 줘"`(`reroll=True`) 확인 · 분할 시안 확정 후 Canva 분할 배경 업로드 결과 확인 대기(`[latest_report.md](./latest_report.md)` B-4)
+- **사람 최종 확인(L4)**: **통과 완료 (Canva 4/4 확인 완료)** — `check_setup` `cloudflared` 확인, 1단계 6안 비교 시트 macOS 미리보기, 2·3단계 Canva 최종 검토 및 `썸네일/` 저장 통일, 리롤(`reroll=True`)·분할 시안 Canva 업로드 실사용 확인 완료 (`2026-12-13` `latest_report.md`에서 아카이브됨)
 
 <details>
 <summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>
@@ -115,7 +328,7 @@
 ### 검증 및 테스트 결과
 - **자동 테스트**: **PASS 15 · FAIL 0 · SKIP 1** (`--live` 미지정 — 협찬 배너 통합 테스트 **46/46 통과**: `dry_run` 경고·`dry_run=False` 저장 거부·최상단 허용·하단 배너 상단 차단·마무리 상자 없음/구형 캐시 호환 모두 검증)
 - **상호 코드 리뷰**: Claude(`claude-opus-5-5`) Plan 2라운드 승인 · Diff 1·2라운드 피드백(L4 부분 확인 경계 통일·`dry_run` 경고 테스트 추가·수치 일치) 반영 완료
-- **사람 최종 확인(L4)**: 7/8 항목 통과 완료(`2026-12-09 14:35` 아실리아 청담점 기준), A-3(미사용 초대권 창 오픈·가드 적용 후 최상단 자동 배치)만 다음 체험단에서 최종 재확인 대기
+- **사람 최종 확인(L4)**: **통과 완료 (A-1~A-3 확인 완료)** — 강남맛집 무크래시·배너 추출, 네이버 에디터 배너 표시·대표사진 배지·순서, 미사용 초대권 게이트 및 사용 후 배너 삽입 확인 완료 (`2026-12-13` `latest_report.md`에서 아카이브됨)
 
 <details>
 <summary>기술 상세 보기 (변경 파일 · 세부 항목)</summary>

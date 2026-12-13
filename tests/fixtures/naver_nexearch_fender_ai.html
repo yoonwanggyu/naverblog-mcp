@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>시애틀커피하우스 청계천점 : 네이버 통합검색</title>
+  <style>
+    .blind { position: absolute; clip: rect(0 0 0 0); width: 1px; height: 1px; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <!-- 자동완성 레이어 함정 (.atcmp_wrap): 관련 검색어 오탐 방지용 -->
+  <div class="atcmp_wrap" style="display:none">
+    <h3>추천 검색어</h3>
+    <a href="?query=자동완성함정키워드">자동완성함정키워드</a>
+  </div>
+
+  <!-- 네이버 Fender/SDS 통합검색 AI 브리핑 + 플레이스 출처 <a href="#"> 토글 -->
+  <section class="sc_new" data-block-id="ai-briefing/prs_template_aib_answer_desk.ts">
+    <div class="fds-aib-root place_section_content">
+      <div class="fds-aib-header">
+        <span>AI 브리핑</span>
+      </div>
+      <div class="fds-aib-body">
+        <ul>
+          <li>아인슈페너(4,800원)와 66번 국도라떼(3,800원)가 대표 인기 메뉴입니다.</li>
+          <li>청계천 바로 앞에 위치해 테이크아웃 산책 코스로 많이 찾습니다.</li>
+        </ul>
+      </div>
+      <div class="fds-aib-footer">
+        <a href="#" class="L7AUC" onclick="mountSources(); return false;">출처 9건 전체보기</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 클릭 시 동적 마운트되는 출처 드로어(실제 네이버 React 동작 재현) -->
+  <div id="drawerHost"></div>
+  <script>
+    function mountSources() {
+      var host = document.getElementById('drawerHost');
+      if (host.dataset.mounted) return;
+      host.dataset.mounted = '1';
+      host.innerHTML =
+        '<aside id="srcDrawer" role="region">' +
+          '<div>출처 9건</div>' +
+          '<ul>' +
+            '<li>' +
+              '<a href="https://blog.naver.com/sample_coffee/223999000111">' +
+                '<strong class="name">yeonisfree</strong>' +
+                '<span>2026년 07월 31일 금요일</span>' +
+                '<span>크림이 쫀득한 아인슈페너와 고소한 국도라떼 조합이 정말 좋았습니다</span>' +
+              '</a>' +
+            '</li>' +
+            '<li>' +
+              '<strong class="author">coffee_lover</strong>' +
+              '<span>2026년 08월 02일 일요일</span>' +
+              '<p>청계천 산책하면서 테이크아웃하기 좋은 아인슈페너 맛집이에요</p>' +
+            '</li>' +
+          '</ul>' +
+        '</aside>';
+    }
+  </script>
+
+  <!-- 네이버 Fender/SDS 관련 검색어 (h2/h3/strong 없이 data-sds-comp="Header" span 사용) -->
+  <div class="sds-comps-vertical-layout sds-related-box">
+    <div data-sds-comp="Header">
+      <span class="sds-comps-text sds-comps-text-type-headline1">관련 검색어</span>
+    </div>
+    <div class="sds-comps-list">
+      <a href="/search.naver?query=%EC%B2%AD%EA%B3%84%EC%B2%9C+%EC%B9%B4%ED%8E%98">청계천 카페<span class="blind">새 창 열림</span></a>
+      <a href="/search.naver?query=%EC%A2%85%EA%B0%81+%EC%95%84%EC%9D%B8%EC%8A%88%ED%8E%98%EB%84%88">종각 아인슈페너<span class="blind">새 창 열림</span></a>
+      <a href="/search.naver?query=%EC%8B%9C%EC%95%A0%ED%8B%80%EC%BB%A4%ED%94%BC%ED%95%98%EC%9A%B0%EC%8A%A4+%EB%A9%94%EB%89%B4">시애틀커피하우스 메뉴</a>
+      <a href="#page1">1</a>
+      <a href="#more">더보기</a>
+    </div>
+  </div>
+</body>
+</html>

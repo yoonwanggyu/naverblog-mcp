@@ -28,7 +28,7 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
 3. 장소 글이면 find_place(query=장소명, folder=폴더 경로)로 위치를 찾는다. place_block은 place 블록으로(도입 바로 다음), checklist_line은 지도 아래 정보 줄(📍)에 쓴다. confident=false면 후보를 보여 주고 나에게 묻는다.
    위치가 정해지면 장소마다 반드시 place_reviews(place_id=...)로 같은 장소의 최신 리뷰 10편을 분석한다(안 하면 저장이 거부된다). 그 글들의 문장, 제목, 소제목은 쓰지 않고,
    less_covered(덜 다룬 내용)를 내 사진과 메모로 채워 차별점을 만들고, section_expressions(구역별 표현 재료)는 fill 추천 문구에 재구성해 활용한다.
-   place_reviews 직후(토의 전)에는 search_keywords(keywords=최소 10개~최대 15개 후보 키워드, guide_ref=writing_ref, place_name=...)로 네이버 통합검색(AI 브리핑·출처 스니펫·연관어)과 블로그 탭 상위 10개(제목·스니펫·강조 키워드·내 순위)를 사전 분석하고, search_keywords_status(search_id, wait_seconds=10)로 완료(ready/blocked)까지 확인한다(실행 중 다른 브라우저 도구 동시 호출 금지; READ_OTHER_BLOGS=false면 생략). 여기서 도출된 AI 브리핑 노출 키워드·필수 포인트·제목 어순을 전략 1순위로 반영한다(단, 내 사진·메모·확인 사실과 교집합만 사실로 서술).
+   place_reviews 직후(토의 전)에는 search_keywords(keywords=최소 10개~최대 15개 후보 키워드, guide_ref=writing_ref, place_name=...)로 네이버 통합검색(AI 브리핑·출처 스니펫·연관어)과 블로그 탭 상위 10개(제목·스니펫·강조 키워드·내 순위)를 사전 분석하고, search_keywords_status(search_id, wait_seconds=45)로 완료(ready/blocked)까지 확인한다(실행 중 다른 브라우저 도구 동시 호출 금지; READ_OTHER_BLOGS=false면 생략). 여기서 도출된 AI 브리핑 노출 키워드·필수 포인트·제목 어순을 전략 1순위로 반영한다(단, 내 사진·메모·확인 사실과 교집합만 사실로 서술).
    협찬 글일 때만 search_keywords 뒤(토의 전)에 sponsor_reviews(platform=협찬 사이트/플랫폼명, topic=글 주제, guide_ref=writing_ref)를 호출해 해당 사이트 언급 블로그들의 협찬 글 구성과 표기 패턴을 참고한다. 체험단 캠페인 URL이 주어지면 다른 브라우저로 우회하지 말고 fetch_sponsor_banner(url=캠페인 URL, guide_ref=writing_ref)로 배너(banner_ref)와 가이드라인을 함께 수집한다(write_post의 banner_ref는 클립보드 붙여넣기로 원본 외부 추적 img src와 링크를 그대로 유지한다). needs_login=True가 반환되면 로그인 창이 자동으로 열리므로 즉시 중단하고, 사용자가 '로그인 완료'라고 답한 뒤에만 fetch_sponsor_banner를 재호출한다(로그인 중 미리 재호출 금지; skip_login=True는 사용자가 로그인·배너 없이 진행하겠다고 직접 말한 경우에만 사용). status=voucher_unused(STOP_AND_WAIT_FOR_USER_ACTION)가 반환되면 미사용 초대권·체험권 상태이므로 즉시 중단하고 방문 완료 여부를 먼저 물은 뒤, 방문 완료 시 열린 초대권 창에서 사용자가 직접 사용처리를 누르고 '사용처리 완료'라고 답했을 때만 같은 URL로 재호출한다(방문 전이면 누르지 않도록 안내). 협찬 글 제목에는 '[협찬]'을 붙이지 않고(사용자 직접 요청 시 예외), 본문 첫 블록(sponsored)에 명확한 협찬 표기를 반드시 둔다('내돈내산' 금지). 배너(banner 블록)는 sponsored를 대체하지 않으며 상단 배너는 blocks[0](sponsored 직후), 하단 배너는 마무리 상자 뒤에 둔다.
 4. {COPY_RULES}
 5. 웹 리서치 기준 확인(사람 글쓰기 · 네이버 AI 브리핑 인용):
@@ -45,6 +45,6 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
    write_post(dry_run=true, main_keyword=..., hook_pattern=...)로 정리 결과를 확인한다. claude 모드면 lint_warnings(마침표, 같은 어미 반복, 촬영 시각, 긴 줄 같은 말투 경고 포함)는 고칠 수 있는 만큼, overlap_warnings는 모두 고친다.
    gemini 모드면 Gemini 원고를 직접 고치지 않는다: 1차 원고에 문제가 있으면 수정 토의(discuss_draft_revision) 뒤 Gemini 2차 집필(revise_gemini_draft),
    2차 원고의 경미한 경고는 그대로 두고 치명 항목만 고쳐 critical_edits에 사유를 적는다(draft_review로 확인).
-9. write_post로 작업을 접수한다. 접수는 성공이 아니다. draft_status(job_id, wait_seconds=10)로 확인하고 running이면 같은 ID로 조회만 계속한다. 접수 응답을 놓치면 draft_status()로 최근 작업 제목과 상태를 확인한다. saved일 때만 임시저장을 보고한다. 검증은 1회만 하고, 불일치·저장 미확인·실패·상태 불명이면 재전송하지 말고 결과를 알린다.
+9. write_post로 작업을 접수한다. 접수는 성공이 아니다. draft_status(job_id, wait_seconds=45)로 확인하고 running이면 같은 ID로 조회만 계속한다. 접수 응답을 놓치면 draft_status()로 최근 작업 제목과 상태를 확인한다. saved일 때만 임시저장을 보고한다. 검증은 1회만 하고, 불일치·저장 미확인·실패·상태 불명이면 재전송하지 말고 결과를 알린다.
 10. 끝나면 제목, 소제목 목록, 사진 수, 글자 수, 검증 결과, 내가 발행 전에 할 일(직접 입력 자리 N곳과 주제, 추천 문구 줄 정리, 확인필요 N곳, 카테고리 선택, 사진 모자이크 확인 등)을 짧게 알려 준다.
 """

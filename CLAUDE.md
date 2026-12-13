@@ -28,7 +28,7 @@
                       → discuss_youtube_strategy (최대 3R) → save_youtube_guide_updates
                       → style/youtube_guide.md (부록 C) · style/youtube_issues.md 자동 갱신
 ```
-- **80초 타임아웃 대응**: `write_post`, Gemini 집필/토의, 대량 유튜브 수집은 접수 즉시 ID를 반환하고 `*_status(..., wait_seconds=10)`로 조회합니다.
+- **80초 타임아웃 대응 & 토큰 절약**: `write_post`, Gemini 집필/토의, 대량 유튜브 수집, 네이버 키워드 검색은 접수 즉시 ID를 반환하고 `*_status(..., wait_seconds=45)` 롱폴링(0~55초, 완료 시 즉시 반환)으로 빈 폴링 턴을 줄입니다. `view_images`는 기본 `max_side=512`(글자 판독 1~2장만 `1024`), `DRAFT_WRITER=gemini` 시 `get_style_guide`는 경량 조율 요약만 Claude에 반환(전체 가이드는 `writing_ref`로 Gemini에 직접 주입), 모든 MCP·ACP·리뷰 호출은 `~/.naver-blog-writer/telemetry/token_ledger.jsonl`에 자동 계측합니다.
 
 ---
 
@@ -54,7 +54,7 @@ naverblog-mcp/
 │   └── youtube_issues.md                         # 유튜브 최근 이슈·알고리즘 (열람 전용, .gitignore 제외)
 ├── src/naver_blog_writer/                        # 핵심 MCP 서버 코드 (+ 각 폴더 README.md, 아래 4절 참조)
 │   ├── server.py · config.py · login_cli.py
-│   ├── common/                                   # [공통 기반] 5개 (+ README.md)
+│   ├── common/                                   # [공통 기반] 6개 (+ README.md)
 │   ├── youtube/                                  # [유튜브 전용] 2개 (+ README.md)
 │   ├── core/                                     # [블로그 핵심 로직] 하위 3개 패키지 (editor 6·analysis 8·writing 9, 각 README.md)
 │   ├── tools/                                    # [MCP 도구] blog/·writing/·youtube/·system/ 36개 (+ 각 폴더 README.md)
@@ -67,13 +67,13 @@ naverblog-mcp/
 ## 4. `src/` 코드 분리 및 작성 규칙 (새 코드 작업 시 필수)
 0. **폴더 `README.md` 필독 및 동기화**: 프로젝트 내 모든 주요 폴더(`src/naver_blog_writer/`, `common/`, `youtube/`, `core/`, `core/{editor,analysis,writing}/`, `tools/`, `tools/{blog,writing,youtube,system}/`, `prompts/`, `agents/`, `docs/`, `style/`, `tests/`, `tests/{unit,integration,system,acceptance,fixtures,mock_editor,reports}/`)에는 각 폴더의 역할·파일 목록·규칙을 담은 `README.md`를 유지한다. 코드를 수정하거나 새 파일을 추가하기 전에 **반드시 해당 폴더의 `README.md`를 먼저 읽고 세부 규칙을 따르며**, 파일 추가·이동·삭제 시 해당 폴더 및 상위 폴더의 `README.md`도 함께 갱신한다.
 1. **어디에 파일을 둘 것인가**:
-   - **`common/`**: 여러 기능에서 공통으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`).
+   - **`common/`**: 여러 기능에서 공통으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`, `telemetry`).
    - **`youtube/`**: 유튜브 채널 수집·Map-Reduce 압축·가이드 렌더링 전용 로직 (`guide`, `sync_job`; `style/youtube_guide.md` 최대 20개 · `style/youtube_issues.md` 최대 12개).
    - **`core/editor/`**: 네이버 브라우저 세션·발행 이중 차단·SmartEditor ONE 조작·비동기 임시저장·이력·겹침 검사 (`browser`, `editor`, `selectors`, `draft_jobs`, `history`, `archive`).
    - **`core/analysis/`**: 내 블로그·장소·같은 장소/협찬 리뷰·네이버 키워드/AI 브리핑 사전 검색·협찬 캠페인 배너·최근 30일 경향 분석 (`blog_reader`, `post_analysis`, `place`, `place_reviews`, `search_keywords`, `sponsor_reviews`, `sponsor_banner`, `trends`).
    - **`core/writing/`**: 스타일 조립·포맷/린트·작성 지침·자료 묶음·Claude↔Gemini 토의·집필·점검·Canva 썸네일 브리프/일회용 터널/검증 다운로드 (`style`, `formatting`, `writing_rules`, `writing_sources`, `writing_packet`, `editorial_council`, `gemini_writer`, `draft_review`, `thumbnail`).
    - **`tools/<분류>/<도구명>.py`**: Claude가 호출하는 MCP 도구 (`blog/`, `writing/`, `youtube/`, `system/`). **파일 1개 = 도구 1개, 파일명 = 함수명 = 도구명**, `ANNOTATIONS = ToolAnnotations(...)` 정의 후 `tools/__init__.py`의 `TOOLS`에 등록.
-     - 도구 작성 기준: 한국어 docstring(언제 쓰는지·주의점 2~5줄), 입력 검증 실패는 `ValueError` 예외 / 브라우저 작업 실패는 `FAILED ...` 문자열 반환, 이미지 반환은 `mcp.server.fastmcp.Image` 한 번에 최대 10장·긴 변 1024px 기본, 오래 걸리는 도구는 `ctx.report_progress`, 사용자를 기다리는 도구(로그인)는 호출을 붙잡지 않고 창만 연 뒤 상태 도구로 확인.
+     - 도구 작성 기준: 한국어 docstring(언제 쓰는지·주의점 2~5줄), 입력 검증 실패는 `ValueError` 예외 / 브라우저 작업 실패는 `FAILED ...` 문자열 반환, 이미지 반환은 `mcp.server.fastmcp.Image` 한 번에 최대 10장·긴 변 512px 기본(글자 판독 1~2장만 1024px), 오래 걸리는 도구는 `ctx.report_progress`, 사용자를 기다리는 도구(로그인)는 호출을 붙잡지 않고 창만 연 뒤 상태 도구로 확인.
    - **`prompts/<프롬프트명>.py`**: Claude Desktop `+` 메뉴 슬래시 프롬프트.
 2. **의존성 방향 (계층 규칙)**:
    - `prompts/ · tools/ → core/{editor,analysis,writing}/ · youtube/ → common/ → config`
@@ -99,12 +99,12 @@ naverblog-mcp/
     - ③ 최근 30일 반응 상위 경향 10편(7일 캐시)
     - ④ 협찬 참고 블로그 5편(24시간 캐시)
     - ⑤ 유튜브 공개 채널 `/videos` 탭
-    - ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 해당 사이트 로그인 창·`preset="sponsor_sites"` 6개 사이트 로그인 창이나, 미사용 초대권·체험권 페이지를 사용자가 직접 확인·사용처리하도록 창만 여는 것(자동 클릭 없음)은 크롤링·외부 버튼 클릭에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④·⑧ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략)
+    - ⑥ 사용자가 직접 제공한 협찬 캠페인 URL 1건(해당 페이지와 배너 이미지만 읽기 전용 수집, 링크 따라가기·크롤링·외부 버튼 클릭 금지; 비로그인 시 해당 사이트 로그인 창·`preset="sponsor_sites"` 7개 사이트 로그인 창이나, 미사용 초대권·체험권 페이지를 사용자가 직접 확인·사용처리하도록 창만 여는 것(자동 클릭 없음)은 크롤링·외부 버튼 클릭에 해당하지 않음; `READ_OTHER_BLOGS=false`면 ②~④·⑧ 및 외부 웹 리서치 생략, ⑥은 사용자 직접 제공 URL이므로 허용; `READ_YOUTUBE=false`면 ⑤ 생략)
     - ⑦ 사용자가 승인·확정한 Canva MCP `export-design` 공식 HTTPS 썸네일 URL 1건(`import_canva_thumbnail`, `user_approved_final=true` 최종 검토 게이트 통과 필수; Canva 공식 호스트 화이트리스트·SSRF 사설 IP 차단·리다이렉트 재검증·Pillow 검증·GPS 제거 후 로컬 캐시 및 해당 글 폴더 내 `썸네일/` 하위 폴더에 자동 저장 통일; 1단계 `plan_thumbnail(user_confirmed=false)`에서는 로컬 Pillow로 실제 대표사진 기반 6안(선호 17종 중 4안 + 조합 오리지널 2안, 같은 글 폴더 사진 분할 1안 포함; `reroll=true` 재추천·`show_all_styles=true` 선호 17종 전체) 시각 비교 시트를 생성해 macOS 미리보기로 보여 주며 외부 전송 없음; 로컬 대표사진 또는 사용자가 확인한 분할 합성 배경 1장 업로드 보조용 `cloudflared` 터널은 `user_confirmed=true` 승인 직후에만 120초/최대 5회 GET/192비트 난수 URL/GPS 제거로 구동, 분할 시안은 1단계 `split_source_paths`를 `extra_source_paths`로 명시 전달 필수(2단계 자동 재수집 금지), 동일 구성 재호출 시에만 기존 터널 재사용(쿼터 초기화·TTL 연장))
     - ⑧ 네이버 통합검색(AI 브리핑 요약·출처 스니펫·연관검색어)·블로그 탭 상위 10개 SERP 메타데이터 및 보조 자동완성(`ac.search.naver.com/nx/ac`) (`search_keywords`, 키워드 최소 10개~최대 15개, 타인 블로그 본문 추가 열람 금지, 키워드 간 랜덤 휴식 2.5~4.5초 및 5개마다 6.0~9.0초 배치 휴식, 24시간 원자적 캐시, CAPTCHA/HTTP 403·429 감지 시 우회 없이 즉시 중단, `READ_OTHER_BLOGS=false`면 생략).
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용, 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
 - **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 `docs/smarteditor_notes.md`를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
-- **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py`로 반대편 에이전트(Claude ↔ Gemini)의 Plan/Diff 리뷰를 거친다. 단, 피드백을 무조건 수용하지 않고 Driver가 타당성·단순성을 독립 재검토해 진짜 필요한 수정만 반영한다.
+- **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py --reviewer auto`로 반대편 에이전트(기본 Claude Opus 5.5; 클로드 사용량 소진 시 `--set-claude-exhausted true`로 독립 세션 `gemini-4-neon-high` 고정, 복귀 시 `--set-claude-exhausted false`)의 Plan/Diff 리뷰를 거친다. 단, 피드백을 무조건 수용하지 않고 Driver가 타당성·단순성을 독립 재검토해 진짜 필요한 수정만 반영한다.
 - **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트 통과만으로 완료 보고하지 않는다. 모든 코드 변경은 `tests/TESTING_POLICY.md`의 5단계 프로토콜에 따라 `tests/run_integrity.py`(정적 `ruff` → L1 단위 → L2 통합 → L3 시스템 계약·실패 DOM 픽스처)를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 체크리스트를 `tests/reports/latest_report.md`와 `tests/reports/history.md`에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
 - **기술 스택**: Python 3.10+, `uv` (`uv.lock` 유지, 새 패키지는 `uv add`), MCP Python SDK **1.x FastMCP** (`mcp[cli]>=1.25,<2`), Playwright async API, Pillow + pillow-heif, imageio-ffmpeg, yt-dlp, (선택 CLI) `cloudflared` (Canva 썸네일 일회용 업로드 터널, `brew install cloudflared`).
 

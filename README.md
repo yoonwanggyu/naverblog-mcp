@@ -26,7 +26,7 @@ Google Drive for desktop으로 동기화한 사진·영상과 블로그 자료�
 naverblog-mcp/
 ├── src/naver_blog_writer/       # MCP 서버 본체 (+ 전 폴더 README.md)
 │   ├── server.py, config.py     # MCP 등록·작업 지침, 환경 설정
-│   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes)
+│   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes, telemetry)
 │   ├── youtube/                 # 유튜브 채널 수집·Map-Reduce 압축·가이드 생성
 │   ├── core/                    # 네이버 블로그 핵심 로직 (editor/·analysis/·writing/)
 │   ├── tools/                   # Claude가 호출하는 MCP 도구 36개 (blog/·writing/·youtube/·system/)
@@ -54,7 +54,7 @@ naverblog-mcp/
 - **핵심 역할 분리**: `Claude Desktop`은 자료 수집·전략 판단·Canva 썸네일 지시·최종 검증을, `로컬 MCP 서버`는 파일·브라우저 제어와 안전 가드·썸네일 비교 시트/터널을, **Gemini 4 Neon**(`agy` ACP)은 공동 기획·요약 압축·**1·2차 고정 원고 집필**을, `Canva MCP`는 사용자 Canva 계정의 대표 썸네일 제작·편집을 맡습니다.
 - **로컬 stdio MCP + 전용 Chrome 프로필**: 비밀번호를 코드나 파일에 저장하지 않고, 사용자가 직접 로그인한 Chrome 프로필만 재사용해 계정 보안과 실제 에디터 호환성을 확보했습니다.
 - **Canva MCP 썸네일 연동(3단계 확인 · 저장 통일)**: 대표 이미지를 지정하면 ① 로컬에서 실제 내 사진에 추천 6안 레이아웃을 입힌 비교 시트를 macOS 미리보기로 보여 주고 문구·스타일을 고르게 한 뒤, ② `cloudflared` 일회용 HTTPS 터널(120초·최대 5회 GET·GPS 제거·동일 사진 재사용)로 Canva에 제작해 반드시 **사용자 최종 검토**('캔바 완료')를 받으며, ③ 확정된 `export-design` URL만 공식 도메인·SSRF·Pillow 검증 후 **해당 글 Google Drive 폴더의 `썸네일/` 하위 폴더**에 자동 저장합니다(`cloudflared` 미설치 시 수동 드래그 폴백).
-- **왜 비동기 접수(ID 반환 + 10초 폴링)를 쓰는가**: Claude Desktop의 80초 도구 응답 제한을 넘지 않으면서, 토의·원고 생성·임시저장 진행 상황을 안정적으로 추적하기 위해서입니다.
+- **왜 비동기 접수(ID 반환 + 45초 롱폴링)를 쓰는가**: Claude Desktop의 80초 도구 응답 제한을 넘지 않으면서, 불필요한 폴링 턴과 토큰 낭비 없이 토의·원고 생성·임시저장 진행 상황을 안정적으로 추적하기 위해서입니다.
 
 ---
 
@@ -162,7 +162,7 @@ naverblog-mcp/
 | [`write_post`](./src/naver_blog_writer/tools/blog/write_post.py) | `dry_run`으로 포맷·린트·겹침을 점검하거나 SmartEditor ONE 임시저장을 비동기 접수합니다(`banner_ref`는 클립보드 붙여넣기로 외부 추적 URL 유지). |
 | [`draft_status`](./src/naver_blog_writer/tools/blog/draft_status.py) | `job_id`로 임시저장 진행 단계와 완료 신호(`saved`)를 확인합니다. |
 | [`check_setup`](./src/naver_blog_writer/tools/system/check_setup.py) | 사진 폴더·가이드·브라우저·로그인·Gemini 경로 등 설치 상태를 한 번에 점검합니다. |
-| [`open_login_window`](./src/naver_blog_writer/tools/system/open_login_window.py) | 네이버 또는 협찬 체험단 사이트(`url` 단일 / `preset="sponsor_sites"` 6곳 일괄) 로그인 Chrome 창을 엽니다(OAuth 세션 쿠키 영구화 지원). |
+| [`open_login_window`](./src/naver_blog_writer/tools/system/open_login_window.py) | 네이버 또는 협찬 체험단 사이트(`url` 단일 / `preset="sponsor_sites"` 7곳 일괄) 로그인 Chrome 창을 엽니다(OAuth 세션 쿠키 영구화 지원). |
 | [`login_status`](./src/naver_blog_writer/tools/system/login_status.py) | 영구 브라우저 프로필에 유효한 네이버 로그인이 있는지 확인합니다. |
 | [`inspect_editor`](./src/naver_blog_writer/tools/system/inspect_editor.py) | 입력이나 저장 없이 실제 SmartEditor ONE DOM과 셀렉터 매칭을 진단합니다. |
 
@@ -206,7 +206,7 @@ AI 에이전트가 코드를 수정하고 **자신이 만든 단위·Mock 테스
 - **03. 시스템·무결성 테스트 (`L3`, `tests/system/` + `tests/fixtures/`)**: Mock과 실사용의 괴리를 막는 핵심 단계입니다.
   - `mcp_contract_test`: LLM이 도구 설명만 읽고 오판하지 않도록 도구 스키마·`INSTRUCTIONS`·프롬프트 계약, 보안 불변식, 전 폴더 `README.md` 존재 여부를 자동 검사합니다.
   - `fixture_replay_test`: 실제 운영 중 발생한 실패 사례(예: 강남맛집 비활성 `'캠페인가이드'` 탭 안 스폰서배너)를 개인정보·토큰을 제거한 익명화 픽스처(`fixtures/`)로 먼저 실패 재현(Failure-First)한 뒤 영구 회귀를 차단합니다.
-  - `live_readonly_smoke --live`: 쓰기·발행 없이 격리된 Chrome으로 주요 체험단 6개 사이트 도달성과 발행 가드 오탐 0건을 점검합니다.
+  - `live_readonly_smoke --live`: 쓰기·발행 없이 격리된 Chrome으로 주요 체험단 7개 사이트 도달성과 발행 가드 오탐 0건을 점검합니다.
 - **04. 인수 테스트 (`L4`, `tests/acceptance/` + `tests/reports/`)**: 자동 실행기([`tests/run_integrity.py`](./tests/run_integrity.py))가 [`latest_report.md`](./tests/reports/latest_report.md)에 통과 결과뿐 아니라 **Mock 한계**(실환경 미검증 경계)와 **사람이 Claude Desktop에서 1~2분 안에 확인할 체크리스트**를 정리하고, 모든 수정·장애 해결 이력은 [`history.md`](./tests/reports/history.md)에 날짜·문제점·해결 방법·결과 순으로 누적합니다.
 
 ```bash
@@ -284,8 +284,30 @@ brew install cloudflared
 }
 ```
 
+#### (권장 · 토큰 절감) 블로그 / 유튜브 2개 서버 프로필 분리 등록
+같은 `naverblog-mcp` 코드베이스 그대로 `MCP_TOOL_PROFILE` 환경변수만 나누면, 평소 블로그 글쓰기(`blog`, 도구 31개)와 유튜브 전략 동기화(`youtube`, 도구 6개 + 초경량 지침)가 서로의 도구 스키마를 전혀 올리지 않아 고정 토큰을 크게 절약할 수 있습니다.
+
+> **중요**: 두 서버를 한 채팅에 동시에 켜 두면 도구가 합쳐져(`31+6=37개`) 절감 효과가 사라지고 각 서버 메모리에 저장되는 `discussion_status`가 엇갈릴 수 있습니다. Claude Desktop의 **도구(커넥터) 스위치**에서 평소 글쓰기 대화에는 `naver-blog`만 켜고, `/sync-youtube` 대화·예약 작업에는 `naver-blog-youtube`만 켜서 사용하세요.
+
+```json
+{
+  "mcpServers": {
+    "naver-blog": {
+      "command": "/opt/homebrew/bin/uv",
+      "args": ["--directory", "/Users/내이름/naverblog-mcp", "run", "naver-blog-writer"],
+      "env": { "MCP_TOOL_PROFILE": "blog" }
+    },
+    "naver-blog-youtube": {
+      "command": "/opt/homebrew/bin/uv",
+      "args": ["--directory", "/Users/내이름/naverblog-mcp", "run", "naver-blog-writer"],
+      "env": { "MCP_TOOL_PROFILE": "youtube" }
+    }
+  }
+}
+```
+
 ### 3. 로그인과 첫 요청
 
-Claude Desktop을 `⌘Q`로 완전히 종료한 뒤 다시 열고 **설정 → 개발자**에서 `naver-blog`가 표시되는지 확인합니다. 새 대화에서 “네이버 로그인 창 열어줘”로 네이버에 직접 로그인하고(협찬 체험단 6곳을 한꺼번에 로그인하려면 `open_login_window(preset="sponsor_sites")` 요청), “설치 점검해줘”로 확인한 뒤 글을 요청합니다. 코드나 `.env`를 바꾼 뒤에도 Claude Desktop을 재시작합니다.
+Claude Desktop을 `⌘Q`로 완전히 종료한 뒤 다시 열고 **설정 → 개발자**에서 `naver-blog`가 표시되는지 확인합니다. 새 대화에서 “네이버 로그인 창 열어줘”로 네이버에 직접 로그인하고(협찬 체험단 7곳을 한꺼번에 로그인하려면 `open_login_window(preset="sponsor_sites")` 요청), “설치 점검해줘”로 확인한 뒤 글을 요청합니다. 코드나 `.env`를 바꾼 뒤에도 Claude Desktop을 재시작합니다.
 
 연결이 안 되면 설정의 두 절대경로를 먼저 확인합니다. 저장 결과가 애매하면 같은 글을 다시 요청하기 전에 “최근 임시저장 상태 확인해 줘”라고 물어봅니다. 개발 규칙과 상세 문서는 [`CLAUDE.md`](./CLAUDE.md), 기본 서버 로그는 `~/.naver-blog-writer/server.log`에 있습니다. 라이선스는 [MIT](./LICENSE)입니다.

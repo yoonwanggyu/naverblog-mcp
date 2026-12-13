@@ -18,6 +18,6 @@
 - `revise_gemini_draft.py`: 수정 토의 합의안(`revision_plan`)을 바탕으로 Gemini 2차 집필 백그라운드 작업 시작
 
 ## 이 폴더만의 규칙
-- 80초 타임아웃 방지를 위해 오래 걸리는 토의·집필은 즉시 ID를 반환하고 `*_status(..., wait_seconds=10)`로 조회합니다.
+- 80초 타임아웃 방지를 위해 오래 걸리는 토의·집필은 즉시 ID를 반환하고 `*_status(..., wait_seconds=45)`로 조회합니다.
 - `tools/writing/` 내부에서 핵심 로직을 import할 때는 자신과 이름이 겹치지 않도록 반드시 절대 import(`from naver_blog_writer.core.writing import ...`)를 사용합니다.
 - 도구 추가·변경 시 `tools/__init__.py`와 상위 [`tools/README.md`](../README.md)를 함께 갱신합니다.

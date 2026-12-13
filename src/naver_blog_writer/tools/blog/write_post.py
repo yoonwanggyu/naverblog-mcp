@@ -177,7 +177,7 @@ def _require_writer(packet_id: str | None) -> tuple[str, dict | None]:
         raise ValueError("이 packet_id로 Gemini 문안을 만든 기록이 없습니다(서버를 다시 시작하면 사라집니다). "
                          "prepare_writing_packet으로 자료를 확정하면 Gemini 작성이 시작됩니다. gemini_draft_status로 결과를 확인하세요.")
     if state == "running":
-        raise ValueError("Gemini 문안을 아직 만드는 중입니다. gemini_draft_status(generation_id, wait_seconds=10)로 ready나 failed를 확인하세요.")
+        raise ValueError("Gemini 문안을 아직 만드는 중입니다. gemini_draft_status(generation_id, wait_seconds=45)로 ready나 failed를 확인하세요.")
     if state == "failed":
         if not writing_packet.fully_read(packet_id):
             raise ValueError("Gemini 문안이 실패했습니다. 같은 packet_id를 read_writing_packet(packet_id, page=0..pages-1)로 "
@@ -190,7 +190,7 @@ def _require_writer(packet_id: str | None) -> tuple[str, dict | None]:
             "Claude가 직접 고치지 말고 discuss_draft_revision으로 Gemini와 수정 토의 → revise_gemini_draft로 2차 집필 → "
             "gemini_draft_status로 2차 원고를 받은 뒤 다시 호출하세요.")
     if st["attempt2"] == "running":
-        raise ValueError("Gemini 2차 원고를 아직 쓰는 중입니다. gemini_draft_status(generation_id, wait_seconds=10)로 확인하세요.")
+        raise ValueError("Gemini 2차 원고를 아직 쓰는 중입니다. gemini_draft_status(generation_id, wait_seconds=45)로 확인하세요.")
     writer = {None: "gemini", "ready": "gemini (2차)", "failed": "gemini (1차, 2차 실패)"}[st["attempt2"]]
     return writer, st["base"]
 
@@ -359,41 +359,12 @@ async def write_post(
     critical_edits: list[CriticalEdit] | None = None,
     ctx: Context | None = None,
 ) -> list:
-    """네이버 블로그 에디터에 제목과 블록을 순서대로 입력하고 임시저장합니다. 발행은 하지 않습니다(코드에서 차단).
+    """네이버 블로그 에디터에 제목과 블록을 순서대로 입력하고 임시저장합니다(발행은 코드 차단).
 
-    - 먼저 get_style_guide를 호출해야 합니다(최근 게시물을 읽지 않았으면 거부합니다).
-    - 장소 글은 장소마다 place_reviews를 먼저 호출해야 합니다(24시간 안의 기록이 없으면 거부, 읽기 실패 기록이면 안내만).
-    - critical_edits(gemini 모드): Gemini 원고에서 Claude가 바꾸거나 새로 쓴 줄과 사유. 사유는 치명 항목(타인 문장, 사실 오류, 촬영 시각 추정,
-      메타 문구, 협찬 표기, 저장 거부 규칙, 사용자 요청)만 됩니다. 경미한 경고(문체, 줄 길이, 이모지, 제목 길이, 도입 유형 등)는 고치지 않고 그대로 저장합니다.
-      사유 없이 바뀐 줄이 있거나 치명 항목이 남아 있으면 실제 저장을 거부합니다(dry_run의 draft_review에 표시).
-    - packet_id: prepare_writing_packet의 packet_id. get_style_guide의 draft_writer가 gemini면 필수입니다. 그 묶음의 Gemini 문안이
-      ready였거나, failed 뒤 read_writing_packet으로 모든 쪽을 읽었을 때만 받습니다(Claude가 Gemini 단계를 건너뛰면 거부).
-    - 맛 평가, 외관 후기, 분위기 감상, 느낀 점, 추천 여부 같은 주관 평가와 사진 속 음식의 이름과 설명은 쓰지 말고
-      fill 블록(topic, suggestions 2~3개, 음식은 정식 메뉴명)을 넣습니다.
-      '[이 부분에 직접 입력하시기 바랍니다]' 아래에 추천 문구 3줄이 머리말 없이 들어갑니다.
-    - text는 한 줄 한 호흡(15~28자)으로 \\n을 넣어 쓰고, 생각이 바뀌는 곳에 빈 줄을 둡니다. 32자가 넘는 줄은 자동으로 나눕니다.
-      본문은 TEXT_ALIGN(기본 가운데) 정렬로 들어갑니다.
-    - subtitle은 인용구로(style로 모양 선택, 기본 세로선), divider는 구분선으로, place는 지도 첨부로 들어갑니다. place는 find_place의 place_block(place_id 포함)을 그대로 씁니다.
-    - quote는 글 맨 끝 마무리 상자입니다(말풍선, 포스트잇, 프레임). 추천 상황 한 줄과 댓글, 공감, 이웃추가 같은 참여 문구를 2~4줄로 씁니다.
-    - link는 모든 글 하단에 같은 카테고리(도메인) 내 내 블로그 다른 발행글 1개를 붙이는 카드입니다(my_post_links의 url, 0건이면 생략). 바로 앞 text에
-      my_post_links의 intro_text(고정 4줄)를 그대로 둡니다. 주소 줄 아래에 지도처럼 미리보기 카드가 들어갑니다.
-    - 사진과 영상은 scan_media의 order(촬영 시각) 순서대로 넣습니다. 첫 사진(대표 사진)만 예외입니다.
-      사진 수는 스스로 줄이지 않습니다(흐린 사진, 거의 같은 사진, 개인정보 사진만 빼고 보고). 서버에 장수 제한은 없습니다.
-    - gallery는 사진 여러 장을 한 블록으로 넣습니다. layout은 strip(나란히 2~3장, 개별 사진을 옆으로 붙여 크기 조절 가능)과 slide(슬라이드, 4장 이상) 중(콜라주는 쓰지 않음)
-      작성자가 고릅니다. 사진 이름 묶음(photo_groups), 글 유형(post_kind), 같은 장소 리뷰·내 글·최신 경향의 photo_layout을 보고
-      가독성 있게 정합니다(스타일 가이드 4-6절). dry_run의 layout_preview로 모바일 화면 순서를 확인하고 고친 뒤 저장합니다.
-    - video는 폴더의 영상 파일을 그대로 올립니다(위치 정보 제거). 폴더에 영상이 여러 개면 사용자에게 고르게 한 뒤
-      고른 영상만 user_selected=true로 넣습니다. 영상 업로드는 크기에 따라 시간이 걸립니다.
-    - sponsored: 협찬이면 명확한 대가성 표기 문구를 넣습니다(본문 맨 첫 블록으로 항상 최우선 입력). 제목에는 '[협찬]'을 붙이지 않고,
-      '내돈내산'은 쓸 수 없습니다(누락된 협찬 표기·'내돈내산' 제목은 저장 거부). banner 블록은 sponsored 텍스트 표기를 대체하지 않으며,
-      상단 배너는 blocks[0](sponsored 직후), 하단 배너는 마무리 상자(quote) 뒤에 둡니다.
-      banner_ref를 넘기면 HEADLESS=false(기본)에서 로컬 파일 업로드가 아니라 클립보드 붙여넣기(clipboard_paste)로 원본 외부 추적 img src와 링크를 그대로 유지합니다(path는 사용자가 이미지 파일을 직접 준 백업 업로드용).
-    - tags: 최소 10개~최대 30개(네이버 한도). 식당명·위치·커플데이트·핵심 메뉴 등 검색 노출에 유리한 태그를 본문 끝에 #태그로 넣습니다.
-    - main_keyword, hook_pattern(도입 유형): 최근 글과 겹치는지 비교하는 데 쓰고, 기록에도 남깁니다. 항상 채웁니다.
-    - dry_run=true: 브라우저 없이 정리 결과와 경고(lint, 겹침)만 돌려줍니다. 먼저 한 번 호출하세요.
-    - 검증은 저장 직전 텍스트 대조 1회입니다. 불일치가 있어도 저장하고 보고만 합니다. 재시도는 사용자에게 먼저 묻습니다.
-    - 실제 저장은 접수 즉시 job_id를 반환합니다(성공 아님). draft_status(job_id, wait_seconds=10)로 완료까지 조회하세요.
-      응답을 놓쳤으면 write_post를 다시 호출하지 말고 draft_status()로 확인합니다. review_seconds는 저장 후 창을 열어 두는 시간입니다.
+    - 사전 필수: get_style_guide, 장소 글은 place_reviews, gemini 모드는 packet_id(2차 원고의 치명 항목만 critical_edits로 수정).
+    - 블록 규칙: 주관 평가·음식 설명은 fill(추천 3줄), text는 한 줄 한 호흡(15~28자), place는 place_block 그대로, gallery는 strip(2~3장)·slide(4장 이상, 콜라주 금지), link는 같은 카테고리 내 글 1개(앞에 intro_text).
+    - 협찬 규칙: 제목 '[협찬]'·'내돈내산' 금지, 첫 블록 sponsored 필수. banner는 sponsored를 대체하지 않으며 상단은 blocks[0], 하단은 마무리 상자 뒤. banner_ref는 HEADLESS=false에서 로컬 업로드가 아니라 클립보드 붙여넣기(clipboard_paste)로 원본 외부 추적 img src와 링크를 유지(path는 로컬 백업 업로드용).
+    - tags 10~30개, main_keyword·hook_pattern 필수. 먼저 dry_run=true로 점검 후 실제 저장(접수 즉시 job_id 반환 → draft_status(job_id, wait_seconds=45)로 saved 확인, 검증 1회·실패 시 재전송 금지).
     """
     title = formatting.clean_line(title)
     if not title:
@@ -481,7 +452,7 @@ async def write_post(
     job = draft_jobs.start(title, digest, work)
     claude_edits = {k: draft_check["edit_report"][k] for k in ("changed", "removed", "kept")} if draft_check else None
     return [json.dumps({**job.snapshot(), "writer": writer, "claude_edits": claude_edits, "message": "임시저장 작업을 접수했습니다. 아직 저장 성공이 아닙니다. "
-                        "draft_status(job_id, wait_seconds=10)로 확인하세요."}, ensure_ascii=False)]
+                        "draft_status(job_id, wait_seconds=45)로 확인하세요."}, ensure_ascii=False)]
 
 
 async def _process(title: str, blocks: list[Block], tags: list[str] | None, main_keyword: str | None,

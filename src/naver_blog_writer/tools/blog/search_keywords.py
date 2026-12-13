@@ -50,7 +50,7 @@ async def search_keywords(
     사전 분석합니다(타인 블로그 본문은 열지 않음).
     - 모든 키워드가 24시간 캐시에 적중하면 Chrome을 열지 않고 즉시 status='ready' 결과를 반환합니다.
     - 미적중 키워드가 있으면 키워드 간 랜덤 휴식·5개마다 배치 휴식으로 백그라운드 실행하고 즉시 search_id를 반환하므로
-      search_keywords_status(search_id, wait_seconds=10)로 완료까지 조회하세요(실행 중 다른 브라우저 도구 동시 호출 금지).
+      search_keywords_status(search_id, wait_seconds=45)로 완료까지 조회하세요(실행 중 다른 브라우저 도구 동시 호출 금지).
     - READ_OTHER_BLOGS=false면 건너뜁니다. CAPTCHA/차단 감지 시 우회 없이 즉시 중단하고 status='blocked'를 반환합니다."""
     if not config.READ_OTHER_BLOGS:
         return {"skipped": True, "note": "READ_OTHER_BLOGS=false라 네이버 키워드·AI 브리핑 사전 검색을 생략합니다."}
@@ -72,7 +72,7 @@ async def search_keywords(
     # 백그라운드 태스크 생성 전에 활성 검색 잡과 브라우저 잠금을 먼저 확인
     if (running := core.active_job()) is not None:
         raise ProfileBusyError(
-            f"다른 네이버 키워드 검색 작업이 진행 중입니다. search_keywords_status(search_id='{running.search_id}', wait_seconds=10)로 확인하세요."
+            f"다른 네이버 키워드 검색 작업이 진행 중입니다. search_keywords_status(search_id='{running.search_id}', wait_seconds=45)로 확인하세요."
         )
     if browser.is_busy():
         raise ProfileBusyError("다른 브라우저 작업이나 로그인 창이 실행 중입니다. 완료된 뒤 search_keywords를 호출하세요.")
@@ -101,7 +101,7 @@ async def search_keywords(
         "cache_hits": len(cached),
         "next": (
             f"네이버 키워드 {len(clean_kws)}개(캐시 {len(cached)}개) 사전 검색을 시작했습니다. "
-            f"search_keywords_status(search_id='{job.search_id}', wait_seconds=10)로 완료까지 조회하세요. "
+            f"search_keywords_status(search_id='{job.search_id}', wait_seconds=45)로 완료까지 조회하세요. "
             "진행 중에는 다른 브라우저 도구를 동시에 호출하지 마세요."
         ),
     }

@@ -12,15 +12,11 @@ from .refresh_trends import Topic
 ANNOTATIONS = ToolAnnotations(title="스타일 가이드 읽기 (내 글 5개, 최신 경향 반영)", readOnlyHint=True, openWorldHint=True)
 
 
-async def get_style_guide(topic: Topic = "맛집", refresh: bool = True) -> dict:
-    """블로그 글쓰기 요청이면 가장 먼저 호출합니다. '써줘', '정리해줘', '후기' 등 표현과 상관없이 글쓰기 요청이면 항상 호출합니다.
+async def get_style_guide(topic: Topic = "맛집", refresh: bool = True, full: bool = False) -> dict:
+    """블로그 글쓰기 요청이면 가장 먼저 호출합니다. topic은 맛집·카페·데이트·여행·해외여행·쇼핑·결혼준비·취업준비 중 하나.
 
-    topic: 쓸 글의 주제(맛집, 카페, 데이트, 여행, 해외여행, 쇼핑, 결혼준비, 취업준비). 식당 후기는 '맛집'.
-    1) 화면에 보이는 브라우저로 내 블로그(NAVER_BLOG_ID)의 같은 카테고리(예: FOOD.zip) 최근 게시물을 최대 5개 읽어 '내 스타일'(10절)을 새로 만듭니다.
-    2) 그 주제의 '최신 경향'(부록 B)이 7일보다 오래됐으면 네이버 주제별 인기글을 다시 분석합니다(최대 15편, 수치만).
-       READ_OTHER_BLOGS=false면 이 단계는 건너뜁니다.
-    3) 기본 가이드 + 최신 경향(부록 B) + 내 스타일(10절) + 유튜브 글 작성 요령(부록 C) + 개인 고정 규칙(11절)을 합친 전체 가이드를 돌려줍니다. 이 가이드대로만 씁니다.
-    최근 게시물은 말투의 기준이자, 새 글이 겹치지 않는지 write_post가 검사하는 비교 대상입니다.
+    내 블로그 최근 게시물(최대 5편)로 10절 '내 스타일'을 갱신하고, READ_OTHER_BLOGS=true면 부록 B(7일 주기)도 갱신합니다.
+    DRAFT_WRITER=gemini일 때는 전체 가이드를 writing_ref로 서버 메모리에 보관해 Gemini 패킷에 직접 주입하고, Claude에게는 충돌 점검·조율용 경량 요약만 반환해 토큰을 절약합니다(전체 원문은 full=True).
     """
     trends.topic_info(topic)
     sync: dict = {"refreshed": False}
@@ -57,8 +53,15 @@ async def get_style_guide(topic: Topic = "맛집", refresh: bool = True) -> dict
     elif not config.BLOG_ID:
         sync = {"refreshed": False, "error": "NAVER_BLOG_ID가 없어 최근 게시물을 읽지 않았습니다."}
     out = style.load_style_guide(topic)
-    out["writing_ref"] = writing_sources.remember("guide", {"topic": topic, "guide": out["guide"], "read_other_blogs": config.READ_OTHER_BLOGS})
+    full_guide = out["guide"]
+    out["writing_ref"] = writing_sources.remember("guide", {"topic": topic, "guide": full_guide, "read_other_blogs": config.READ_OTHER_BLOGS})
     out["draft_writer"] = config.DRAFT_WRITER
+    out["full_guide_chars"] = len(full_guide)
+    if config.DRAFT_WRITER == "gemini" and not full:
+        out["guide"] = style.load_coordinator_digest(full_guide_chars=len(full_guide))
+        out["guide_mode"] = "coordinator_digest"
+    else:
+        out["guide_mode"] = "full"
     out["recent_posts_sync"] = sync
     out["trend_sync"] = trend
     return out
