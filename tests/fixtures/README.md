@@ -17,6 +17,9 @@
 - `naver_blog_tab_top10.html`: 네이버 블로그 탭(관련도순) 상위 카드·`<mark>` 강조 키워드·작성 시점·내 블로그(`testblog`) 순위 판별 익명화 재현본
 - `naver_nexearch_fender_ai.html`: 실환경 네이버 Fender/SDS 통합검색 익명화 재현본 — `<a href="#" class="L7AUC">출처 9건 전체보기</a>` 동적 마운트 출처 드로어(한글 날짜·블로그/비블로그 출처 혼재), `<div data-sds-comp="Header"><span>관련 검색어</span>` 추출 및 `.atcmp_wrap` 자동완성 오탐 차단 검증용
 - `naver_blog_tab_fender.html`: 실환경 네이버 Fender/SDS 블로그 탭 익명화 재현본 — 중첩 `div.sds-comps-vertical-layout` 단일 게시글 카드 역추적, 모든 링크의 `<span class="blind">새 창 열림</span>` 제거(썸네일 링크 오매칭 차단), 작성자·상대 날짜(`1일 전`/`2주 전`)·내 블로그 3위 검증용
+- `naver_blog_tab_date_link.html`: 실환경 네이버 Fender/SDS 블로그 탭 날짜 링크 함정 익명화 재현본 — `.sds-comps-profile-source` 및 중첩 `<ul><li>` 안의 게시물 동일 URL 날짜 링크(`1일 전`/`12시간 전`) 선행 + 난독화 제목 클래스(`font-size: 18px`) + 블로그명(`오늘도 뜬 썬`) 내 `'오늘'` 날짜 오탐 방지 검증용
+- `naver_nexearch_place_ai.html`: 실환경 네이버 플레이스 통합검색 AI 브리핑 익명화 재현본 — `#place-app-root > #place-main-section-root` 내부에서 인기 메뉴 순위 섹션(`1 순위 변동 없음 ...`)과 비동기 지연 렌더링되는 플레이스 AI 브리핑 섹션(요약 `<li>` + `map.naver.com` 리뷰 출처 카드 `<li>`)이 공존할 때 상위 모듈 탈출·메뉴 순위 오추출 0건 및 요약·출처 정확 추출 검증용
+- `naver_nexearch_fender_inline_ai.html`: 실환경 네이버 Fender 인라인 AI 브리핑(`data-block-id="ai-briefing/..."`) 익명화 재현본 — `<li>`/`<p>` 0개, 본문이 `div.sds-comps-text-type-body1` + 인라인 `<button>` 출처 배지 + `.fds-aib-placeitem-card`로 구성된 구조에서 요약 문단 정확 추출 검증용
 
 ## 보안 및 익명화 규칙 (필수)
 - 실제 계정 ID, 쿠키, 인증 토큰, 개인정보, 실매장 전화번호·주소, 실제 추적 토큰 값은 **절대 커밋하지 않습니다.**

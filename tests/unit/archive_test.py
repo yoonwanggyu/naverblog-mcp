@@ -129,4 +129,39 @@ rep_intro = draft_review.edit_report(
 )
 check("Gemini 원고에 하단 고정 추천 안내 + link 결합 시 unexplained 0건",
       rep_intro["changed"] == 0 and rep_intro["unexplained"] == [], str(rep_intro))
+
+# 순수 객관 사실 줄(메뉴명+가격, 브레이크타임·영업시간)은 타인 문장 표절 오탐 제외, 주관 감상/서술 복제는 계속 차단(2026-12-14 노말키친 오탐)
+REVIEW_FACTS = (
+    "봉골레&가리비 오일파스타 16,000원\n"
+    "치킨 크림 리조또 18,000원\n"
+    "애플 고르곤졸라 피자 19,000원\n"
+    "비스크 오일 파스타 20,000원\n"
+    "브레이크타임은 15:00~17:00이라\n"
+    "치킨 크림 리조또 18,000원인데 꾸덕하고 고소해서 진짜 맛있었어요\n"
+    "브레이크타임 15:00~17:00 피해서 갔는데 파스타가 인생 맛집이었어요\n"
+    "크림 리조또 18,000원인데 양이 푸짐하고 느끼하지 않아요\n"
+    "평일 11:30~15:00 런치 구성이 알차고 양이 푸짐해요"
+)
+archive.place_reviews.load_recent_for_overlap = lambda: [{"title": "노말키친 후기", "subtitles": [], "body": REVIEW_FACTS}]
+fact_only_body = (
+    "봉골레&가리비 오일파스타 16,000원\n"
+    "치킨 크림 리조또 18,000원\n"
+    "- 애플 고르곤졸라 피자 19,000원\n"
+    "비스크 오일 파스타 20,000원\n"
+    "브레이크타임은 **15:00~17:00**이라\n"
+    "매일 11:30~21:00 (라스트오더 20:30)"
+)
+check("순수 메뉴+가격·브레이크타임 사실 줄은 타인 문장 오탐 없음",
+      archive.copied_lines(fact_only_body, ("노말키친 혜화",)) == [],
+      str(archive.copied_lines(fact_only_body, ("노말키친 혜화",))))
+copied_with_price = archive.copied_lines(
+    "치킨 크림 리조또 18,000원인데 꾸덕하고 고소해서 진짜 맛있었어요\n"
+    "브레이크타임 15:00~17:00 피해서 갔는데 파스타가 인생 맛집이었어요\n"
+    "크림 리조또 18,000원인데 양이 푸짐하고 느끼하지 않아요\n"
+    "평일 11:30~15:00 런치 구성이 알차고 양이 푸짐해요",
+    ("노말키친 혜화",),
+)
+check("가격·시간이 포함돼도 감상·서술 절이 붙은 타인 리뷰 복제는 계속 85% 차단",
+      len(copied_with_price) == 4,
+      str(copied_with_price))
 sys.exit(0 if all(results) else 1)

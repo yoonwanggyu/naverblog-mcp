@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>혜화역 파스타 : 네이버 블로그검색</title>
+  <style>
+    .blind { position: absolute; clip: rect(0 0 0 0); width: 1px; height: 1px; overflow: hidden; }
+    .obf-lg-span { font-size: 18px; font-weight: 600; }
+    .obf-body-span { font-size: 16px; font-weight: 400; }
+    .obf-meta-link { font-size: 13px; font-weight: 400; }
+  </style>
+</head>
+<body>
+  <!-- 실환경 네이버 Fender/SDS 블로그 탭 3종 함정:
+       1) sds-comps-profile-source 안 게시물 동일 URL 날짜 링크('1일 전') 선행 + 난독화 제목 클래스
+       2) 프로필 날짜 링크('12시간 전')가 작은 <li> 안에 감싸진 구조(closest('li') 함정)
+       3) 블로그명('오늘도 뜬 썬')에 '오늘' 포함 + 실제 날짜 '5일 전' -->
+  <div class="sds-comps-vertical-layout sds-comps-full-layout">
+    <!-- 카드 1: sds-comps-profile-source 날짜 링크 선행 + 난독화 클래스 제목(18px) + fds-ugc-ellipsis2 스니펫 -->
+    <div class="sds-comps-vertical-layout sds-comps-full-layout card-live-1">
+      <div class="sds-comps-horizontal-layout sds-comps-inline-layout sds-comps-profile-source">
+        <a href="https://blog.naver.com/author_x" class="obf-meta-link"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt=""><span class="blind">새 창 열림</span></a>
+        <a href="https://blog.naver.com/author_x" class="obf-meta-link">소보루마미<span class="blind">새 창 열림</span></a>
+        <a href="https://blog.naver.com/author_x/224514833849" class="obf-meta-link">1일 전<span class="blind">새 창 열림</span></a>
+      </div>
+      <div class="sds-comps-vertical-layout">
+        <a href="https://blog.naver.com/author_x/224514833849" class="obf_lnk_a1">
+          <span class="obf-lg-span"><mark>혜화역 파스타</mark> 노말키친 대학로 데이트 2인 메뉴 후기</span><span class="blind">새 창 열림</span>
+        </a>
+      </div>
+      <div class="sds-comps-vertical-layout">
+        <a href="https://blog.naver.com/author_x/224514833849" class="kfjKNuJwswCSl5l6 fds-ugc-ellipsis2">
+          <span class="sds-comps-text sds-comps-text-type-body1 obf-body-span">성균관로6길 골목 안쪽에 자리한 파스타 전문점으로 치킨 크림 리조또가 인기 메뉴예요</span><span class="blind">새 창 열림</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- 카드 2: 날짜 링크가 <ul><li> 안에 들어 있어 a.closest('li')가 카드 전체가 아닌 날짜 <li>에 갇히는 함정 -->
+    <div class="sds-comps-vertical-layout sds-comps-full-layout card-live-2">
+      <ul class="sds-comps-profile meta-ul">
+        <li><a href="https://blog.naver.com/author_y" class="obf-meta-link">혜화산책<span class="blind">새 창 열림</span></a></li>
+        <li><a href="https://blog.naver.com/author_y/224514833850" class="obf-meta-link">12시간 전<span class="blind">새 창 열림</span></a></li>
+      </ul>
+      <div class="sds-comps-vertical-layout">
+        <a href="https://blog.naver.com/author_y/224514833850" class="obf_link_title_2">
+          <span class="sds-comps-text sds-comps-text-type-headline1 obf-title-span">대학로 <mark>파스타</mark> 소개팅 장소 추천 조용한 양식집</span><span class="blind">새 창 열림</span>
+        </a>
+      </div>
+      <div class="sds-comps-vertical-layout">
+        <a href="https://blog.naver.com/author_y/224514833850" class="kfjKNuJwswCSl5l6 fds-ugc-ellipsis2">
+          <span class="sds-comps-text sds-comps-text-type-body1 obf-body-span">2인석과 4인석이 넉넉해 소개팅이나 커플 데이트 식사로 잘 어울려요</span><span class="blind">새 창 열림</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- 카드 3: 블로그명에 '오늘' 포함('오늘도 뜬 썬') + 실제 작성일 '5일 전' -->
+    <div class="sds-comps-vertical-layout sds-comps-full-layout card-live-3">
+      <div class="sds-comps-horizontal-layout sds-comps-profile-source">
+        <a href="https://blog.naver.com/author_z" class="obf-meta-link">오늘도 뜬 썬<span class="blind">새 창 열림</span></a>
+        <a href="https://blog.naver.com/author_z/224514833851" class="obf-meta-link">5일 전<span class="blind">새 창 열림</span></a>
+      </div>
+      <div class="sds-comps-vertical-layout">
+        <a href="https://blog.naver.com/author_z/224514833851" class="obf_link_title_3">
+          <span class="sds-comps-text sds-comps-text-type-headline1 obf-title-span">성균관대 <mark>혜화역 파스타</mark> 주말 런치 솔직 기록</span><span class="blind">새 창 열림</span>
+        </a>
+      </div>
+      <div class="sds-comps-vertical-layout">
+        <a href="https://blog.naver.com/author_z/224514833851" class="kfjKNuJwswCSl5l6 fds-ugc-ellipsis2">
+          <span class="sds-comps-text sds-comps-text-type-body1 obf-body-span">혜화역 4번 출구에서 걸어가기 편하고 로제 파스타와 리조또 조합이 알찼어요</span><span class="blind">새 창 열림</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

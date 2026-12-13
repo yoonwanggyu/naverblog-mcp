@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>노말키친 혜화 : 네이버 통합검색</title>
+</head>
+<body>
+  <!-- 실환경 플레이스 통합검색 구조 재현:
+       #place-app-root > #place-main-section-root 안에
+       (1) 플레이스 정보 + 인기 메뉴 순위 <section class="sc_new">
+       (2) 비동기 지연 렌더링되는 플레이스 AI 브리핑 <section class="sc_new"> (요약 li + map.naver.com 출처 카드 li 공존) -->
+  <div id="main_pack" class="main_pack">
+    <div id="place-app-root" class="place-app-root sds-token-root place_on_pcnx">
+      <div id="place-main-section-root">
+        <div>
+          <section class="sc_new">
+            <h2>플레이스 플러스 노말키친 혜화</h2>
+            <div>별점 4.92 리뷰 2,042 길찾기 거리뷰 공유</div>
+            <ul class="popular_menu_rank">
+              <li>1 순위 변동 없음 봉골레&amp;가리비 오일파스타</li>
+              <li>2 순위 상승 치킨크림리조또</li>
+              <li>3 순위 상승 망고에이드</li>
+              <li>대표 애플고르곤졸라 피자 19,000원</li>
+              <li>대표 비스크오일 파스타 20,000원</li>
+            </ul>
+          </section>
+
+          <section class="sc_new" id="placeAiSec">
+            <div class="api_subject_bx eLFy_">
+              <div class="mod_title_area">
+                <div class="title_wrap">
+                  <h2 class="title"><strong class="bByor">AI 브리핑</strong></h2>
+                </div>
+              </div>
+              <div class="place_section_content" id="placeAiBody"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 실제 네이버처럼 AI 브리핑 본문이 180ms 뒤 비동기 하이드레이션되는 상황 재현
+    setTimeout(function () {
+      var body = document.getElementById('placeAiBody');
+      body.innerHTML =
+        '<div class="yQ08i">' +
+          '<p class="XOgRw">사용자 리뷰를 요약해 드립니다.</p>' +
+          '<ul>' +
+            '<li class="cqLJy"><div class="XOgRw">노말키친 혜화는 혜화역 인근의 인기 있는 양식 레스토랑으로 다양한 파스타와 피자 메뉴로 유명합니다.</div><div class="M3Uo3"><a class="pobMv" href="#">매리 +2</a></div></li>' +
+            '<li class="cqLJy"><div class="XOgRw">특히 오일 파스타와 애플 고르곤졸라 피자가 많은 손님들에게 사랑받고 있으며 아늑한 분위기로 데이트 장소로 적합합니다.</div><div class="M3Uo3"><a class="pobMv" href="#">howlsmovingcastle +2</a></div></li>' +
+            '<li class="cqLJy"><div class="XOgRw">2인석부터 6인 테이블까지 다양한 좌석이 마련되어 있어 소규모 모임부터 단체 모임까지 수용 가능합니다.</div><div class="M3Uo3"><a class="pobMv" href="#">온온 +2</a></div></li>' +
+          '</ul>' +
+        '</div>' +
+        '<div class="qp_d4">' +
+          '<div class="ZsVuy"><a class="L7AUC" href="#" role="button" onclick="return false;">출처 9건 전체보기</a></div>' +
+          '<div class="pui__ZDFM2o">' +
+            '<ul>' +
+              '<li class="KYuWl">' +
+                '<a class="V9C8h" href="https://map.naver.com/p/entry/place/1390630768?lng=126.99">' +
+                  '<div class="cTK3m">1</div>' +
+                  '<div class="VqFpF">매리</div>' +
+                  '<div class="m3EPB">26.03.09. 2026년 03월 09일 월요일</div>' +
+                  '<div class="FFzpU">파스타부터 피자, 스테이크까지 다양한 메뉴가 있는 혜화양식맛집으로 리조또와 봉골레를 주문했어요.</div>' +
+                '</a>' +
+              '</li>' +
+              '<li class="KYuWl">' +
+                '<a class="V9C8h" href="https://map.naver.com/p/entry/place/1390630768?lng=126.99">' +
+                  '<div class="cTK3m">2</div>' +
+                  '<div class="VqFpF">오늘도 뜬 썬</div>' +
+                  '<div class="m3EPB">26.12.07. 2026년 12월 07일 월요일</div>' +
+                  '<div class="FFzpU">오늘도 2인 테이블부터 4인, 최대 6인 테이블까지 있어서 연말 모임과 데이트 장소로 좋겠어요.</div>' +
+                '</a>' +
+              '</li>' +
+            '</ul>' +
+          '</div>' +
+        '</div>';
+    }, 180);
+  </script>
+</body>
+</html>

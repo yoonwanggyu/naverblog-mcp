@@ -311,6 +311,37 @@ def main() -> int:
             and not media.has_gps(sheet6_a),
             f"6안={sz6}, 17종={sz17}",
         )
+
+        # 5-1. badge_text="" 명시 시 style.recommended_topics[0]('국내여행') 폴백 뱃지를 그리지 않음 + 전체 29종 빈 뱃지/서브 안전 렌더링
+        neutral_sq = Image.new("RGB", (480, 480), (40, 40, 40))
+        ref13 = thumbnail.STYLE_BY_ID["ref_13"]
+        ar, ag, ab = ref13.accent_color
+
+        def _count_accent_px(img: Image.Image) -> int:
+            pixels = getattr(img, "get_flattened_data", img.getdata)()
+            return sum(
+                1 for r, g, b in pixels
+                if abs(r - ar) <= 12 and abs(g - ag) <= 12 and abs(b - ab) <= 12
+            )
+
+        tile_no_badge = thumbnail._render_style_tile(neutral_sq, ref13, ["노말키친 혜화"], subtitle="", badge_text="")
+        tile_with_badge = thumbnail._render_style_tile(neutral_sq, ref13, ["노말키친 혜화"], subtitle="", badge_text="혜화 맛집")
+        all_empty_ok = all(
+            thumbnail._render_style_tile(
+                neutral_sq,
+                st,
+                ["노말키친 혜화"],
+                subtitle="",
+                badge_text="",
+                extra_images=[neutral_sq, neutral_sq] if st.needs_multi_photos else None,
+            ).size == (480, 480)
+            for st in thumbnail.ALL_STYLES
+        )
+        check(
+            "badge_text='' 명시 시 기본 토픽('국내여행') 뱃지 미렌더링 + 29종 전체 빈 뱃지/서브 무오류",
+            _count_accent_px(tile_no_badge) == 0 and _count_accent_px(tile_with_badge) > 200 and all_empty_ok,
+            f"no_badge_accent_px={_count_accent_px(tile_no_badge)}, with_badge_accent_px={_count_accent_px(tile_with_badge)}",
+        )
         thumbnail.save_last_plan_sync(p)
         check(
             "last_plan.json 원자 저장 및 글 폴더 복원",

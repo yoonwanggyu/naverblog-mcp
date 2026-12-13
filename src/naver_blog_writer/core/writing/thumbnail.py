@@ -1467,8 +1467,8 @@ def _render_style_tile(
     """실제 대표사진(및 분할 시 보조 사진) 정방형 타일 위에 구조화 레시피 기반 시각 목업을 렌더링합니다."""
     size = base_sq.size[0]
     lines = title_lines[:2] or ["블로그 썸네일"]
-    sub = subtitle or "직접 다녀온 솔직 후기"
-    badge = badge_text or (style.recommended_topics[0].upper() if style.recommended_topics else "REVIEW")
+    sub = (subtitle or "").strip()
+    badge = (badge_text or "").strip()
 
     f_title = _load_font(33 if style.font_mood != "italic_bold" else 36, mood=style.font_mood, bold=True)
     f_title_sm = _load_font(28, mood=style.font_mood, bold=True)
@@ -1506,19 +1506,21 @@ def _render_style_tile(
         # 세로 영문 포인트 띠 텍스트(회전 붙여넣기)
         v_txt = Image.new("RGBA", (size - 40, rib_w), (0, 0, 0, 0))
         vd = ImageDraw.Draw(v_txt)
-        vd.text((16, 12), f"{badge}  ·  BLOG.ZIP", fill=(255, 255, 255, 235), font=f_badge)
+        ribbon_label = f"{badge}  ·  BLOG.ZIP" if badge else "BLOG.ZIP"
+        vd.text((16, 12), ribbon_label, fill=(255, 255, 255, 235), font=f_badge)
         rot = v_txt.rotate(90, expand=True)
         tile.paste(rot, (0, 20), rot)
         left_x = rib_w + 18
 
     if style.accent_mode in ("corner_note", "color_tag_and_note"):
-        note = badge if (style.accent_mode == "corner_note" and badge) else sub[:12]
-        nb = d.textbbox((0, 0), note, font=f_badge)
-        nw = nb[2] - nb[0]
-        _draw_text_with_effect(tile, (size - nw - 24, 20), note, f_badge, (255, 255, 255), outline=True)
+        note = badge if (style.accent_mode == "corner_note" and badge) else (sub[:12] if sub else "")
+        if note:
+            nb = d.textbbox((0, 0), note, font=f_badge)
+            nw = nb[2] - nb[0]
+            _draw_text_with_effect(tile, (size - nw - 24, 20), note, f_badge, (255, 255, 255), outline=True)
 
     if style.accent_mode == "editorial_header":
-        hdr = f"{badge}  ·  EDITORIAL"
+        hdr = f"{badge}  ·  EDITORIAL" if badge else "EDITORIAL"
         hb = d.textbbox((0, 0), hdr, font=f_badge)
         hw = hb[2] - hb[0]
         _draw_text_with_effect(tile, ((size - hw) // 2, 18), hdr, f_badge, (245, 242, 236))
@@ -1530,40 +1532,52 @@ def _render_style_tile(
         for ln in lines:
             d.text((36, ty), ln[:14], fill=(42, 38, 34), font=f_title_sm)
             ty += 38
-        d.rounded_rectangle([22, size - 118, 268, size - 22], radius=8, fill=(255, 255, 255), outline=(215, 215, 220), width=2)
-        for row_y, row_txt, row_font, row_col in (
-            (size - 102, badge, f_badge, (45, 50, 60)),
-            (size - 72, sub[:14], f_sub, (70, 75, 85)),
-        ):
-            d.rounded_rectangle([34, row_y + 2, 48, row_y + 16], radius=3, outline=(72, 118, 92), width=2)
-            d.line([(37, row_y + 9), (40, row_y + 13), (46, row_y + 5)], fill=(72, 118, 92), width=2)
-            d.text((56, row_y), row_txt, fill=row_col, font=row_font)
+        check_rows = [
+            (row_txt, row_font, row_col)
+            for row_txt, row_font, row_col in (
+                (badge, f_badge, (45, 50, 60)),
+                (sub[:14], f_sub, (70, 75, 85)),
+            )
+            if row_txt
+        ]
+        if check_rows:
+            box_h = 34 + len(check_rows) * 30
+            y_top = size - 22 - box_h
+            d.rounded_rectangle([22, y_top, 268, size - 22], radius=8, fill=(255, 255, 255), outline=(215, 215, 220), width=2)
+            for i, (row_txt, row_font, row_col) in enumerate(check_rows):
+                row_y = y_top + 16 + i * 30
+                d.rounded_rectangle([34, row_y + 2, 48, row_y + 16], radius=3, outline=(72, 118, 92), width=2)
+                d.line([(37, row_y + 9), (40, row_y + 13), (46, row_y + 5)], fill=(72, 118, 92), width=2)
+                d.text((56, row_y), row_txt, fill=row_col, font=row_font)
         return tile
 
     if style.accent_mode == "hashtag_bar":
-        d.rectangle([0, size - 68, size, size], fill=(255, 255, 255))
-        pills = [f"#{badge}", f"#{sub[:9]}"] if sub else [f"#{badge}"]
-        px = 22
-        for pill in pills:
-            pb = d.textbbox((0, 0), pill, font=f_badge)
-            pw, ph = pb[2] - pb[0], pb[3] - pb[1]
-            d.rounded_rectangle([px, size - 52, min(size - 18, px + pw + 22), size - 52 + ph + 12], radius=14, fill=(236, 242, 252))
-            d.text((px + 11, size - 47), pill, fill=style.accent_color, font=f_badge)
-            px += pw + 30
+        pills = [f"#{x}" for x in (badge, sub[:9]) if x]
+        if pills:
+            d.rectangle([0, size - 68, size, size], fill=(255, 255, 255))
+            px = 22
+            for pill in pills:
+                pb = d.textbbox((0, 0), pill, font=f_badge)
+                pw, ph = pb[2] - pb[0], pb[3] - pb[1]
+                d.rounded_rectangle([px, size - 52, min(size - 18, px + pw + 22), size - 52 + ph + 12], radius=14, fill=(236, 242, 252))
+                d.text((px + 11, size - 47), pill, fill=style.accent_color, font=f_badge)
+                px += pw + 30
 
     # 4) 하단 화이트바 / 크림 프레임 전용 텍스트 배치
     if style.layout_mode in ("bottom_white_bar", "top_frame"):
         if style.layout_mode == "top_frame":
-            bb = d.textbbox((0, 0), badge, font=f_badge)
-            bw, bh = bb[2] - bb[0], bb[3] - bb[1]
-            d.rounded_rectangle([40, 40, 40 + bw + 20, 40 + bh + 12], radius=10, fill=style.accent_color)
-            d.text((50, 45), badge, fill=(255, 255, 255), font=f_badge)
+            if badge:
+                bb = d.textbbox((0, 0), badge, font=f_badge)
+                bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+                d.rounded_rectangle([40, 40, 40 + bw + 20, 40 + bh + 12], radius=10, fill=style.accent_color)
+                d.text((50, 45), badge, fill=(255, 255, 255), font=f_badge)
             y = int(size * 0.62) + 42
         else:
             y = int(size * 0.76) + 14
-        sb = d.textbbox((0, 0), sub, font=f_sub)
-        d.text(((size - (sb[2] - sb[0])) // 2, y), sub, fill=(116, 112, 108), font=f_sub)
-        y += 26
+        if sub:
+            sb = d.textbbox((0, 0), sub, font=f_sub)
+            d.text(((size - (sb[2] - sb[0])) // 2, y), sub, fill=(116, 112, 108), font=f_sub)
+            y += 26
         for ln in lines:
             tb = d.textbbox((0, 0), ln, font=f_title_sm)
             d.text(((size - (tb[2] - tb[0])) // 2, y), ln, fill=(32, 30, 28), font=f_title_sm)
@@ -1577,7 +1591,8 @@ def _render_style_tile(
             col = (255, 255, 255) if (idx == 0 or style.emphasis_mode != "two_tone") else (255, 224, 112)
             _draw_text_with_effect(tile, (left_x, y), ln, f_title_sm, col, italic=(style.font_mood == "italic_bold"))
             y += 38
-        d.text((left_x, size - 36), sub, fill=(212, 216, 224), font=f_sub)
+        if sub:
+            d.text((left_x, size - 36), sub, fill=(212, 216, 224), font=f_sub)
         return tile
 
     # 6) 소프트 베일 중앙 카드
@@ -1587,12 +1602,13 @@ def _render_style_tile(
             bb = d.textbbox((0, 0), ln, font=f_title)
             d.text(((size - (bb[2] - bb[0])) // 2, y), ln, fill=(52, 38, 32), font=f_title)
             y += 44
-        sb = d.textbbox((0, 0), sub, font=f_sub)
-        sw, sh = sb[2] - sb[0], sb[3] - sb[1]
-        px0 = max(36, (size - sw) // 2 - 18)
-        px1 = min(size - 36, (size + sw) // 2 + 18)
-        d.rounded_rectangle([px0, y + 10, px1, y + 10 + sh + 16], radius=16, fill=(255, 255, 255), outline=(210, 178, 160), width=1)
-        d.text(((size - sw) // 2, y + 17), sub, fill=(92, 68, 56), font=f_sub)
+        if sub:
+            sb = d.textbbox((0, 0), sub, font=f_sub)
+            sw, sh = sb[2] - sb[0], sb[3] - sb[1]
+            px0 = max(36, (size - sw) // 2 - 18)
+            px1 = min(size - 36, (size + sw) // 2 + 18)
+            d.rounded_rectangle([px0, y + 10, px1, y + 10 + sh + 16], radius=16, fill=(255, 255, 255), outline=(210, 178, 160), width=1)
+            d.text(((size - sw) // 2, y + 17), sub, fill=(92, 68, 56), font=f_sub)
         return tile
 
     # 7) 일반 풀블리드/분할 사진 위 위치별(top_center / top_left / center / mid_left / diagonal / bottom_left / bottom_center) 컴포저
@@ -1612,20 +1628,20 @@ def _render_style_tile(
     else:  # bottom_left
         y = size - 168
 
-    # 타이틀 위 배지/말풍선/알약
-    if style.accent_mode == "sticker_bubble":
+    # 타이틀 위 배지/말풍선/알약 (badge가 비어 있으면 기본 토픽 폴백 없이 미렌더링)
+    if style.accent_mode == "sticker_bubble" and badge:
         bb = d.textbbox((0, 0), badge, font=f_badge)
         bw, bh = bb[2] - bb[0], bb[3] - bb[1]
         bx = size - bw - 48
         d.rounded_rectangle([bx, 22, bx + bw + 26, 22 + bh + 16], radius=14, fill=(255, 255, 255), outline=(40, 42, 48), width=2)
         d.text((bx + 13, 28), badge, fill=(32, 34, 40), font=f_badge)
-    elif style.accent_mode in ("color_tag", "color_tag_and_note"):
+    elif style.accent_mode in ("color_tag", "color_tag_and_note") and badge:
         bb = d.textbbox((0, 0), badge, font=f_badge)
         bw, bh = bb[2] - bb[0], bb[3] - bb[1]
         d.rounded_rectangle([left_x, y - bh - 20, left_x + bw + 22, y - 6], radius=6, fill=style.accent_color)
         d.text((left_x + 11, y - bh - 15), badge, fill=(255, 255, 255), font=f_badge)
     elif style.accent_mode == "double_pill":
-        tags = [badge, sub[:8]] if sub else [badge]
+        tags = [x for x in (badge, sub[:8]) if x]
         px = left_x
         for tg in tags:
             pb = d.textbbox((0, 0), tg, font=f_badge)
@@ -1690,19 +1706,19 @@ def _render_style_tile(
         d.line([(left_x, min(size - 50, title_y + 4)), (left_x + 120, min(size - 50, title_y + 4))], fill=(240, 242, 246), width=2)
         title_y += 14
 
-    if style.accent_mode == "sub_color_badge":
+    if sub and style.accent_mode == "sub_color_badge":
         sb = d.textbbox((0, 0), sub, font=f_badge)
         sw, sh = sb[2] - sb[0], sb[3] - sb[1]
         bx0 = max(24, (size - sw - 26) // 2)
         d.rounded_rectangle([bx0, title_y + 6, bx0 + sw + 26, title_y + 6 + sh + 14], radius=6, fill=style.accent_color)
         d.text((bx0 + 13, title_y + 12), sub, fill=(255, 255, 255), font=f_badge)
-    elif style.accent_mode == "sticker_bubble":
+    elif sub and style.accent_mode == "sticker_bubble":
         sb = d.textbbox((0, 0), sub, font=f_badge)
         sw, sh = sb[2] - sb[0], sb[3] - sb[1]
         bx0 = max(24, (size - sw - 24) // 2)
         d.rounded_rectangle([bx0, title_y + 4, bx0 + sw + 24, title_y + 4 + sh + 12], radius=12, fill=style.accent_color)
         d.text((bx0 + 12, title_y + 9), sub, fill=(255, 255, 255), font=f_badge)
-    elif style.accent_mode != "hashtag_bar" and pos != "diagonal":
+    elif sub and style.accent_mode != "hashtag_bar" and pos != "diagonal":
         sb = d.textbbox((0, 0), sub, font=f_sub)
         sw = sb[2] - sb[0]
         sx = max(20, (size - sw) // 2) if centered else left_x

@@ -18,7 +18,13 @@ import unicodedata
 from difflib import SequenceMatcher
 
 from naver_blog_writer.core.analysis import blog_reader, place_reviews, search_keywords, sponsor_reviews
-from naver_blog_writer.core.writing.formatting import fact_line, is_own_link_intro_line, split_sentences
+from naver_blog_writer.core.writing.formatting import (
+    clean_line,
+    fact_line,
+    is_own_link_intro_line,
+    split_sentences,
+    visible,
+)
 
 from ... import config
 
@@ -71,6 +77,52 @@ def _sim(a: str, b: str) -> float:
 _FACT_CONT = re.compile(r"^[\s/·*\-]*(?:[월화수목금토일](?:요일)?\s?[~∼,·-]|평일|주말|매일|브레이크|BT\b|라스트\s?오더|L\.?O\b|휴무|정기\s?휴무)"
                         r"[^\n]{0,40}?\d{1,2}\s?[:시]|^[\s(]*\d{2,4}-\d{3,4}-\d{4}")
 
+# 본문 중간에 독립적으로 나오는 객관 사실 단문(메뉴명+가격, 브레이크타임/영업시간/전화번호) — 구조적 골격 검증으로 표절 우회 차단.
+_OBJ_PRICE = re.compile(r"\d{1,3}(?:,\d{3})+원|\d{3,6}원")
+_OBJ_PRICE_TAIL = re.compile(r"^(?:\s*\([^)]{1,12}\))?\s*(?:대)?\s*(?:이에요|예요|입니다|이라|이래요)?[.!~]?$")
+_OBJ_TIME_RANGE = re.compile(r"\d{1,2}:\d{2}\s*[~∼\-]\s*\d{1,2}:\d{2}|\d{1,2}시(?:\s*\d{1,2}분)?\s*[~∼\-]\s*\d{1,2}시(?:\s*\d{1,2}분)?")
+_OBJ_TIME_SINGLE = re.compile(r"\d{1,2}:\d{2}|\d{1,2}시(?:\s*\d{1,2}분)?")
+_OBJ_PHONE = re.compile(r"\d{2,4}-\d{3,4}-\d{4}")
+_OBJ_SCHED_KW = re.compile(
+    r"영업\s*시간|운영\s*시간|영업|운영|브레이크\s*타임|브레이크|BT\b|라스트\s*오더|L\.?O\b|"
+    r"정기\s*휴무|휴무일|휴무|평일|주말|매일|런치|디너|오픈|마감|전화\s*번호|전화|문의|[월화수목금토일](?:요일)?"
+)
+_OBJ_PREDICATE = re.compile(
+    r"(?:해요|어요|아요|네요|군요|답니다|거든요|습니다|세요|는데|지만|인데|해서|라서|이고|하고)(?:[\s.!~?]|$)"
+    r"|맛있|좋았|추천|먹었|시켰|느꼈|생각|기대|최고|아쉬|만족|갔어|왔어|들렀|주문|즐겼|기다렸|웨이팅|푸짐|알차|느끼"
+)
+_OBJ_SCHED_PARTICLE = re.compile(r"(?:이에요|예요|입니다|이라|이래요|까지|부터|[은는이가에])(?=$|[\s.,!~()/:·\-])")
+_OBJ_LEADING_BULLET = re.compile(r"^[\s•·\-–▶▪︎●○*]+")
+
+
+def _is_objective_fact_line(line: str) -> bool:
+    """주관·서술 절 없이 메뉴명+가격 또는 영업/브레이크타임/전화번호 골격만 가진 짧은 객관 사실 줄인지 판별합니다."""
+    plain = _OBJ_LEADING_BULLET.sub("", visible(clean_line(line or ""))).strip()
+    if not plain or len(plain) > 48:
+        return False
+    # 1) 순수 메뉴명 + 가격 줄: 마지막 가격 뒤는 짧은 괄호/단순 계사만 허용하고 앞부분에도 서술·감상 절이 없어야 함
+    if len(plain) <= 42:
+        price_matches = list(_OBJ_PRICE.finditer(plain))
+        if price_matches:
+            last_m = price_matches[-1]
+            prefix = plain[:last_m.start()].strip()
+            tail = plain[last_m.end():].strip()
+            if _OBJ_PRICE_TAIL.fullmatch(tail) and not _OBJ_PREDICATE.search(prefix):
+                return True
+    # 2) 순수 영업/브레이크타임/라스트오더/전화번호 줄: 일정 토큰·시간·전화번호 제거 후 잔여 텍스트가 8자 이하이고 서술어 없음
+    if _OBJ_SCHED_KW.search(plain) and (_OBJ_TIME_RANGE.search(plain) or _OBJ_PHONE.search(plain)):
+        if _OBJ_PREDICATE.search(plain):
+            return False
+        residue = _OBJ_TIME_RANGE.sub(" ", plain)
+        residue = _OBJ_TIME_SINGLE.sub(" ", residue)
+        residue = _OBJ_PHONE.sub(" ", residue)
+        residue = _OBJ_SCHED_KW.sub(" ", residue)
+        residue = _OBJ_SCHED_PARTICLE.sub(" ", residue)
+        residue = re.sub(r"[\s()\[\]{},./:~∼\-·|!?;'\"]+", "", residue)
+        if len(residue) <= 8:
+            return True
+    return False
+
 
 def _name_only(line: str, place_names: tuple[str, ...]) -> bool:
     """상호명과 짧은 어미·조사만 있는 줄('**더타코부스 X 잭 다니엘 을지로점**이에요 🥃'). 같은 가게면 누구 글이든 같습니다."""
@@ -80,7 +132,8 @@ def _name_only(line: str, place_names: tuple[str, ...]) -> bool:
 
 def _sentences(body: str, place_names: tuple[str, ...] = ()) -> list[str]:
     """줄마다, 그리고 문장 부호마다 나눈 문장. 마침표 없이 줄만 바꿔 쓰는 블로그 글도 한 줄씩 비교합니다.
-    가게 정보 줄(📍 주소, 📞 전화 등)과 그 바로 다음의 사실 이어짐 줄, 상호명만 있는 줄은 같은 가게면 같을 수밖에 없으므로 비교하지 않습니다."""
+    가게 정보 줄(📍 주소, 📞 전화 등)과 그 바로 다음의 사실 이어짐 줄, 순수 객관 사실(메뉴+가격·영업/브레이크타임), 상호명만 있는 줄은
+    같은 가게면 같을 수밖에 없으므로 비교하지 않습니다."""
     out: list[str] = []
     prev_fact = False
     for line in (body or "").split("\n"):
@@ -91,9 +144,11 @@ def _sentences(body: str, place_names: tuple[str, ...] = ()) -> list[str]:
             prev_fact = True
             continue
         prev_fact = False
+        if _is_objective_fact_line(line):
+            continue
         if place_names and _name_only(line, place_names):
             continue
-        out += [s for s in split_sentences(line) if s.strip()]
+        out += [s for s in split_sentences(line) if s.strip() and not _is_objective_fact_line(s)]
     return out
 
 

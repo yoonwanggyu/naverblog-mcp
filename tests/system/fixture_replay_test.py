@@ -142,6 +142,18 @@ class FixtureServerHandler(http.server.BaseHTTPRequestHandler):
             time.sleep(0.35)
             self._send(200, BANNER_PNG, "image/png")
             return
+        if self.path.startswith("/naver-nexearch-place-ai"):
+            raw = (FIXTURES_DIR / "naver_nexearch_place_ai.html").read_text(encoding="utf-8")
+            self._send(200, raw.encode("utf-8"))
+            return
+        if self.path.startswith("/naver-nexearch-inline-ai"):
+            raw = (FIXTURES_DIR / "naver_nexearch_fender_inline_ai.html").read_text(encoding="utf-8")
+            self._send(200, raw.encode("utf-8"))
+            return
+        if self.path.startswith("/naver-blog-tab-date-link"):
+            raw = (FIXTURES_DIR / "naver_blog_tab_date_link.html").read_text(encoding="utf-8")
+            self._send(200, raw.encode("utf-8"))
+            return
         if self.path.startswith("/naver-nexearch-fender"):
             raw = (FIXTURES_DIR / "naver_nexearch_fender_ai.html").read_text(encoding="utf-8")
             self._send(200, raw.encode("utf-8"))
@@ -463,6 +475,67 @@ async def main() -> int:
         and f_rel == ["청계천 카페", "종각 아인슈페너", "시애틀커피하우스 메뉴"]
         and "자동완성함정키워드" not in f_rel,
         f"posts={len(f_posts)}, lead={f_lead[:5]}, sources={len(f_sources)}, rel={f_rel}",
+    )
+
+    # 16~18. 실사용(노말키친 혜화) 3대 SERP 버그 재현:
+    # 16) 블로그 탭 날짜 링크('1일 전'·'12시간 전') 제목 탈취 + '오늘도 뜬 썬' 날짜 오탐 방지
+    # 17) 플레이스 통합검색 비동기 AI 브리핑: 인기 메뉴 순위('1 순위 변동 없음') 오추출 차단 + 실제 요약/출처 2건 추출
+    # 18) Fender 인라인 AI 브리핑(<li>/<p> 0개, div.sds-comps-text-type-body1): 요약 문단 추출 + 플레이스 카드 제외
+    orig_nex3, orig_blog3 = sk.NEXEARCH_URL, sk.BLOG_TAB_URL
+    try:
+        sk.NEXEARCH_URL = f"{BASE}/naver-nexearch-place-ai?query={{query}}"
+        sk.BLOG_TAB_URL = f"{BASE}/naver-blog-tab-date-link?query={{query}}"
+        async with browser_session(headless=True) as (_ctx, page):
+            prec, pblock = await sk.analyze_single_keyword(page, "노말키친 혜화", ai_wait_s=1.2)
+            sk.NEXEARCH_URL = f"{BASE}/naver-nexearch-inline-ai?query={{query}}"
+            irec, iblock = await sk.analyze_single_keyword(page, "대학로 데이트 코스", ai_wait_s=0.6)
+    finally:
+        sk.NEXEARCH_URL, sk.BLOG_TAB_URL = orig_nex3, orig_blog3
+
+    p_posts = (prec or {}).get("top_posts") or []
+    p_sum = sk.summarize_results(["노말키친 혜화"], [prec]) if prec else {}
+    p_lead = (p_sum.get("top_title_patterns") or {}).get("leading_keywords") or []
+    check(
+        "실패 재현 픽스처 16: 블로그 탭 날짜 링크('1일 전'·'12시간 전') 제목 탈취 차단·'오늘도 뜬 썬' 날짜('5일 전') 정확 추출",
+        pblock is None
+        and len(p_posts) == 3
+        and p_posts[0].get("title", "").startswith("혜화역 파스타 노말키친")
+        and p_posts[1].get("title", "").startswith("대학로 파스타 소개팅")
+        and p_posts[2].get("title", "").startswith("성균관대 혜화역 파스타")
+        and p_posts[0].get("date_text") == "1일 전"
+        and p_posts[1].get("date_text") == "12시간 전"
+        and p_posts[2].get("date_text") == "5일 전"
+        and "혜화역" in p_lead
+        and "파스타" in p_lead,
+        f"titles={[p.get('title') for p in p_posts]}, dates={[p.get('date_text') for p in p_posts]}, lead={p_lead[:5]}",
+    )
+
+    p_bullets = (prec or {}).get("summary_bullets") or []
+    p_sources = (prec or {}).get("cited_sources") or []
+    check(
+        "실패 재현 픽스처 17: 플레이스 AI 브리핑 비동기 대기·인기 메뉴 순위('1 순위 변동 없음') 오추출 0건·실제 요약 3건+출처 2건 추출",
+        pblock is None
+        and (prec or {}).get("has_ai_briefing") is True
+        and len(p_bullets) == 3
+        and not any("순위" in b or "대표 애플고르곤졸라" in b for b in p_bullets)
+        and all("+2" not in b for b in p_bullets)
+        and any("양식 레스토랑" in b for b in p_bullets)
+        and len(p_sources) == 2
+        and any(s.get("author") == "매리" and "리조또" in s.get("snippet", "") for s in p_sources)
+        and any(s.get("author") == "오늘도 뜬 썬" and s.get("snippet", "").startswith("오늘도 2인 테이블") for s in p_sources),
+        f"has_ai={(prec or {}).get('has_ai_briefing')}, bullets={p_bullets[:2]}, sources={len(p_sources)}",
+    )
+
+    i_bullets = (irec or {}).get("summary_bullets") or []
+    check(
+        "실패 재현 픽스처 18: Fender 인라인 AI 브리핑(<li>/<p> 0개, div 본문) 요약 3건 추출·인라인 배지 및 플레이스 카드 제외",
+        iblock is None
+        and (irec or {}).get("has_ai_briefing") is True
+        and len(i_bullets) == 3
+        and any("낙산공원 산책" in b for b in i_bullets)
+        and all("유체이 +1" not in b and "쎄려니 +7" not in b for b in i_bullets)
+        and not any("샘플레스토랑" in b for b in i_bullets),
+        f"has_ai={(irec or {}).get('has_ai_briefing')}, bullets={i_bullets[:2]}",
     )
 
     failed = [n for n, ok, _ in results if not ok]

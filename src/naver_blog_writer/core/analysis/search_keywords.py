@@ -107,11 +107,18 @@ _EXTRACT_NEXEARCH_JS = (
     + r"""
   const bodyText = clean(document.body ? document.body.innerText : '').slice(0, 6000);
 
-  // 1) AI 브리핑 영역 탐색 (Fender/SDS data-block-id 우선 + 시맨틱 라벨 역추적)
+  // 1) AI 브리핑 영역 탐색 (Fender/SDS data-block-id 우선 + 단일 모듈 경계 엄격 준수 역추적)
+  const isMultiModuleRoot = (node) => {
+    if (!node || node === document.body) return true;
+    const id = (node.id || '').toLowerCase();
+    if (id === 'place-app-root' || id === 'place-main-section-root' || id === 'main_pack' || id === 'content') return true;
+    if (node.querySelectorAll('section, .sc_new').length >= 2) return true;
+    return false;
+  };
   let aiRoot = null;
   for (const el of document.querySelectorAll('[data-block-id*="ai-briefing"], .fds-aib-root')) {
     const txt = textNoBlind(el);
-    if (txt.includes('AI 브리핑') && txt.length >= 40 && txt.length <= 4500 && el.querySelectorAll('li,p,a').length >= 2) {
+    if (txt.includes('AI 브리핑') && txt.length >= 40 && txt.length <= 6000) {
       aiRoot = el;
       break;
     }
@@ -119,14 +126,26 @@ _EXTRACT_NEXEARCH_JS = (
   if (!aiRoot) {
     const headingCandidates = [...document.querySelectorAll('h1,h2,h3,h4,strong,span,div,p')];
     for (const el of headingCandidates) {
+      if (el.children.length > 2) continue;
       const t = textNoBlind(el);
       if (t === 'AI 브리핑' || (t.startsWith('AI 브리핑') && t.length <= 24)) {
         let cur = el.parentElement;
-        for (let d = 0; d < 7 && cur && cur !== document.body; d++) {
+        for (let d = 0; d < 7 && cur && !isMultiModuleRoot(cur); d++) {
+          const isBoundary = Boolean(
+            cur.tagName === 'SECTION'
+            || cur.classList.contains('sc_new')
+            || cur.classList.contains('api_subject_bx')
+            || cur.getAttribute('role') === 'region'
+            || cur.hasAttribute('data-block-id')
+          );
           const txt = textNoBlind(cur);
-          if (txt.length >= 40 && txt.length <= 4500 && (cur.querySelectorAll('li,p,a').length >= 2)) {
+          if (txt.length >= 40 && txt.length <= 6000 && cur.querySelectorAll('li,p,a,div').length >= 2) {
             aiRoot = cur;
-            if (cur.tagName === 'SECTION' || cur.getAttribute('role') === 'region' || txt.includes('출처')) break;
+            if (isBoundary || txt.includes('출처')) break;
+          } else if (isBoundary) {
+            // 단일 모듈 경계(section/.sc_new/.api_subject_bx)에 도달했는데 아직 비동기 로딩 중이면
+            // 상위 #place-main-section-root로 탈출하지 않고 중단해 폴링 대기를 유도합니다.
+            break;
           }
           cur = cur.parentElement;
         }
@@ -135,29 +154,90 @@ _EXTRACT_NEXEARCH_JS = (
     }
   }
 
+  // 요약 본문에서 인라인 출처 배지(button, a[href="#"] '매리 +2' 등)와 blind 텍스트를 제거해 순수 요약문만 추출
+  const textBullet = (el) => {
+    if (!el) return '';
+    let out = '';
+    let lastBlock = null;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const p = n.parentElement;
+      if (!p) continue;
+      if (p.closest('.blind, .screen_out, .sr-only, [hidden], script, style, noscript, template')) continue;
+      const citeBtn = p.closest('button, a[href="#"], a[role="button"]');
+      if (citeBtn) {
+        const ct = textNoBlind(citeBtn);
+        if (citeBtn.tagName === 'BUTTON' || (ct.length <= 32 && /\+\d+$/.test(ct))) continue;
+      }
+      const blk = p.closest('div,p,li,tr,td,th,h1,h2,h3,h4,section,article,header,footer,dt,dd');
+      if (out && blk !== lastBlock && !/\s$/.test(out)) out += ' ';
+      lastBlock = blk;
+      out += (n.nodeValue || '');
+    }
+    return clean(out)
+      .replace(/새\s*창\s*열림/g, ' ')
+      .replace(/\s+\S{1,24}\s*\+\d+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  // 구조적으로 출처 카드 <li>인지 판별(플레이스 AI 브리핑의 <li class="KYuWl"><a href="map.naver.com/..."> 등)
+  const isSourceCardLi = (el) => {
+    if (!el) return false;
+    if (el.matches('[data-ai-source], .source_card')) return true;
+    const t = textNoBlind(el);
+    if (/^\d+\s+\S+\s+\d{2,4}\.\d{1,2}\.\d{1,2}\.?/.test(t)) return true;
+    const extLink = el.querySelector('a[href^="http"]');
+    if (extLink && t.length > 0) {
+      const lt = textNoBlind(extLink);
+      if (lt.length / t.length >= 0.65) return true;
+    }
+    return false;
+  };
+
   const bullets = [];
   const sources = [];
   const seenBullets = new Set();
   const seenSources = new Set();
 
+  const tryPushBullet = (el) => {
+    if (bullets.length >= 10) return;
+    const t = textBullet(el).replace(/^[•◦·\-–]\s*/, '');
+    if (t.length < 12 || t.length > 380) return;
+    if (/^(?:AI 브리핑|출처\s*\d+|AI 답변으로|도움이 되셨|도움이 됐어요|사용자 리뷰를 요약해 드립니다|펼쳐서 더보기|접기)/.test(t)) return;
+    if (/(?:정리|요약)하면\s*다음과\s*같습니다/.test(t)) return;
+    if (t.includes('출처') && t.includes('전체보기')) return;
+    if (/^\d+\s*순위\s*(?:변동|상승|하락)/.test(t) || /^대표\s+.+\d{1,3}(?:,\d{3})*원$/.test(t)) return;
+    if (!seenBullets.has(t)) {
+      seenBullets.add(t);
+      bullets.push(t);
+    }
+  };
+
   if (aiRoot) {
-    // 요약 불릿 추출
+    // 1) 표준 요약 불릿(li, p, [data-ai-bullet]) 추출 (출처 카드 li·플레이스 카드 제외)
     for (const el of aiRoot.querySelectorAll('li, p, [data-ai-bullet]')) {
-      if (el.closest('button, a, [data-ai-source], .source_card')) continue;
-      const t = textNoBlind(el).replace(/^[•◦·\-–]\s*/, '');
-      if (t.length < 12 || t.length > 260) continue;
-      if (/^(AI 브리핑|출처\s*\d+|AI 답변으로|도움이 되셨)/.test(t)) continue;
-      if (/(?:정리|요약)하면\s*다음과\s*같습니다/.test(t)) continue;
-      if (t.includes('출처') && t.includes('전체보기')) continue;
-      if (!seenBullets.has(t)) {
-        seenBullets.add(t);
-        bullets.push(t);
-      }
+      if (el.closest('button, a, [data-ai-source], .source_card, .fds-aib-placeitem-card, .fds-aib-header-container, .mod_title_area')) continue;
+      if (el.tagName === 'LI' && isSourceCardLi(el)) continue;
+      tryPushBullet(el);
       if (bullets.length >= 10) break;
+    }
+    // 2) Fender 인라인 AI 브리핑(<li>/<p> 0개, div.sds-comps-text-type-body1 본문) 폴백 추출
+    if (bullets.length === 0) {
+      const bodyDivs = aiRoot.querySelectorAll('[class*="sds-comps-text-type-body"], [data-sds-comp="Text"], div');
+      for (const el of bodyDivs) {
+        if (el.closest('button, a, [data-ai-source], .source_card, .fds-aib-placeitem-card, .fds-aib-header-container, .mod_title_area')) continue;
+        // 중첩 래퍼 div가 아닌 말단 본문 블록만 채택 (내부 인라인 출처 버튼 래퍼 div는 제외)
+        const hasBodyChildDiv = [...el.querySelectorAll('div')].some(ch => textBullet(ch).length >= 15);
+        if (hasBodyChildDiv) continue;
+        tryPushBullet(el);
+        if (bullets.length >= 10) break;
+      }
     }
   }
 
-  // 출처 카드 추출 (AI 브리핑 내부 카드 + 클릭 후 열린 우측 출처 패널 모두 탐색)
+  // 출처 카드 추출 (AI 브리핑 내부 카드 + 플레이스 리뷰 출처 li + 클릭 후 열린 우측 출처 패널 모두 탐색)
   const sourceRoots = [];
   if (aiRoot) sourceRoots.push(aiRoot);
   for (const el of document.querySelectorAll('aside, section, [role="dialog"], [role="region"], [data-ai-sources-drawer], div')) {
@@ -176,17 +256,42 @@ _EXTRACT_NEXEARCH_JS = (
     const link = card.matches('a[href]') ? card : card.querySelector('a[href]');
     const href = link ? (link.getAttribute('href') || '') : '';
     const isBlog = /blog\.naver\.com/i.test(href) || txt.includes('네이버 블로그');
-    const isVisitor = txt.includes('방문자 리뷰');
-    const dateM = txt.match(/\d{4}년\s*\d{1,2}월\s*\d{1,2}일(?:\s*[월화수목금토일]요일)?|\d{2,4}\.\d{1,2}\.\d{1,2}\.?|\d+\s*(?:일|주|시간)\s*전|어제|오늘/);
-    const dateStr = dateM ? dateM[0] : '';
+    const isPlaceReview = /map\.naver\.com\/.*\/place\//i.test(href);
+    const isVisitor = txt.includes('방문자 리뷰') || isPlaceReview;
+    const longDateRe = /\d{4}년\s*\d{1,2}월\s*\d{1,2}일(?:\s*[월화수목금토일]요일)?/;
+    const shortDateRe = /\d{2,4}\.\d{1,2}\.\d{1,2}\.?/;
+    const relNumDateRe = /\d+\s*(?:분|시간|일|주|개월|년)\s*전/;
+    const relWordDateRe = /(?:^|[\s·|])(방금\s*전|방금|어제|오늘)(?=$|[\s·|])/;
+    const isDateOnlyCell = (s) => /^(?:\d{4}년\s*\d{1,2}월\s*\d{1,2}일(?:\s*[월화수목금토일]요일)?|\d{2,4}\.\d{1,2}\.\d{1,2}\.?|\d+\s*(?:분|시간|일|주|개월|년)\s*전|방금\s*전|방금|어제|오늘)(?:\s+(?:\d{4}년\s*\d{1,2}월\s*\d{1,2}일(?:\s*[월화수목금토일]요일)?|\d{2,4}\.\d{1,2}\.\d{1,2}\.?))?$/.test(s);
+    const longDateM = txt.match(longDateRe);
+    const shortDateM = txt.match(shortDateRe);
+    const relNumM = (!longDateM && !shortDateM) ? txt.match(relNumDateRe) : null;
+    const relWordM = (!longDateM && !shortDateM && !relNumM) ? txt.match(relWordDateRe) : null;
+    const relDateStr = (relNumM && relNumM[0]) || (relWordM && relWordM[1]) || '';
+    const dateStr = (longDateM && longDateM[0]) || (shortDateM && shortDateM[0]) || relDateStr;
     if (requireMeta && !isBlog && !isVisitor && !dateStr) return;
     const sourceType = isBlog ? '네이버 블로그' : (isVisitor ? '방문자 리뷰' : '기타');
-    const authorEl = card.querySelector('[data-author], .author, .name, strong, cite');
-    const author = authorEl ? textNoBlind(authorEl).slice(0, 30) : '';
-    // 스니펫 정리: 날짜/출처유형/작성자 헤더 및 모든 가운뎃점 제거
-    let snippet = txt;
-    for (const rm of [author, dateStr, '네이버 블로그', '방문자 리뷰']) {
+    let authorEl = card.querySelector('[data-author], .author, .name, strong, cite');
+    let author = authorEl ? textNoBlind(authorEl).slice(0, 30) : '';
+    if (!author && (isPlaceReview || card.tagName === 'LI')) {
+      for (const ch of card.querySelectorAll('div, span')) {
+        if (ch.children.length > 0) continue;
+        const ct = textNoBlind(ch);
+        if (ct.length >= 1 && ct.length <= 25 && !/^\d+$/.test(ct) && !isDateOnlyCell(ct)) {
+          author = ct;
+          break;
+        }
+      }
+    }
+    // 스니펫 정리: 선행 순번·작성자·명시적 날짜(또는 선택된 단독 상대 날짜)·출처유형 헤더 및 가운뎃점 제거
+    let snippet = txt.replace(/^\d+\s+/, '');
+    for (const rm of [author, longDateM ? longDateM[0] : '', shortDateM ? shortDateM[0] : '', '네이버 블로그', '방문자 리뷰']) {
       if (rm) snippet = snippet.replace(rm, ' ');
+    }
+    if (relNumM) {
+      snippet = snippet.replace(relNumM[0], ' ');
+    } else if (relWordM) {
+      snippet = snippet.replace(relWordDateRe, ' ');
     }
     snippet = clean(snippet.replace(/·/g, ' ')).replace(/^["“”'\s]+|["“”'\s]+$/g, '').slice(0, 180);
     if (snippet.length < 10) return;
@@ -200,12 +305,14 @@ _EXTRACT_NEXEARCH_JS = (
   for (const root of sourceRoots) {
     const isAiRoot = root === aiRoot;
     const sel = isAiRoot
-      ? '[data-ai-source], .source_card, a[href*="blog.naver.com"]'
+      ? '[data-ai-source], .source_card, a[href*="blog.naver.com"], li'
       : '[data-ai-source], .source_card, article, li, a[href*="blog.naver.com"]';
     const cards = root.querySelectorAll(sel);
     for (const c of cards) {
       if (sources.length >= 12) break;
-      pushSource(c, !isAiRoot);
+      if (isAiRoot && c.tagName === 'LI' && !isSourceCardLi(c)) continue;
+      if (c.closest('.fds-aib-placeitem-card')) continue;
+      pushSource(c, !isAiRoot || c.tagName === 'LI');
     }
   }
 
@@ -324,68 +431,123 @@ _EXTRACT_BLOG_TAB_JS = (
     }
     return keys;
   };
+  const isDateOnlyText = (t) => /^(?:\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}\.?|\d{4}년\s*\d{1,2}월\s*\d{1,2}일|\d+\s*(?:분|시간|일|주|개월|년)\s*전|방금\s*전|방금|어제|오늘)$/.test(t);
+  const isProfileLink = (el) => Boolean(
+    el.closest('.sds-comps-profile, .sds-comps-profile-source, [class*="profile"], .user_info, .sub_name, .sub_info')
+  );
+  const isMediaOrBadgeLink = (el, t) => Boolean(
+    el.querySelector('img') || /^(?:사진|이미지|동영상)\s*\d+|^\d+:\d+$|^\+\d+$/.test(t)
+  );
   const isSnippetLink = (el) => Boolean(
-    el.matches('.dsc_link, .dsc_txt, .api_txt_lines.dsc_txt, .fds-ug-body, .fds-ug-content, [data-snippet]')
-    || el.closest('.fds-ug-body, .fds-ug-content')
+    el.matches('.dsc_link, .dsc_txt, .api_txt_lines.dsc_txt, .fds-ug-body, .fds-ug-content, .fds-ugc-ellipsis2, .fds-ugc-ellipsis3, [data-snippet]')
+    || el.closest('.fds-ug-body, .fds-ug-content, .fds-ugc-ellipsis2, .fds-ugc-ellipsis3')
+    || (el.querySelector('[class*="type-body"]') && !el.querySelector('[class*="headline"]'))
   );
   const isTitleStyled = (el) => Boolean(
     /(?:headline|title|tit)/i.test(el.className || '')
     || el.querySelector('[class*="headline"], [class*="title"]')
   );
+  const maxVisibleFontSize = (el) => {
+    let mx = parseFloat(window.getComputedStyle(el).fontSize) || 0;
+    for (const ch of el.querySelectorAll('span, div, p, strong, mark, h1, h2, h3, h4')) {
+      if (ch.closest('.blind, .screen_out, .sr-only, [hidden]')) continue;
+      const ct = textNoBlind(ch);
+      if (ct.length < 4) continue;
+      const fs = parseFloat(window.getComputedStyle(ch).fontSize) || 0;
+      if (fs > mx) mx = fs;
+    }
+    return mx;
+  };
+  const extractDate = (str) => {
+    if (!str) return '';
+    const explicit = str.match(/\d{4}\.\d{1,2}\.\d{1,2}\.?|\d{4}년\s*\d{1,2}월\s*\d{1,2}일|\d+\s*(?:분|시간|일|주|개월|년)\s*전/);
+    if (explicit) return explicit[0];
+    const standalone = str.match(/(?:^|[\s·|])(방금\s*전|방금|어제|오늘)(?=$|[\s·|])/);
+    return standalone ? standalone[1] : '';
+  };
 
   const bodySample = clean(document.body ? document.body.innerText : '').slice(0, 1200);
   const items = [];
-  const seen = new Set();
 
-  // 블로그 글 링크(blog.naver.com/<id>/<logNo>)를 기준으로 카드 단위 역추적
-  const postLinks = [...document.querySelectorAll('a[href*="blog.naver.com/"]')];
-  for (const a of postLinks) {
-    if (items.length >= 10) break;
+  // 1) 모든 게시물 링크를 key(blogId/logNo) 단위로 먼저 묶어 날짜 링크 선행·작은 <li> 함정 원천 차단
+  const groups = new Map();
+  for (const a of document.querySelectorAll('a[href*="blog.naver.com/"]')) {
     const parsed = extractKey(a.getAttribute('href') || '');
     if (!parsed) continue;
-    const key = parsed.key;
-    if (seen.has(key)) continue;
-    const linkText = textNoBlind(a);
-    if (linkText.length < 4) continue;
+    let g = groups.get(parsed.key);
+    if (!g) {
+      g = {blogId: parsed.blogId, key: parsed.key, links: []};
+      groups.set(parsed.key, g);
+    }
+    g.links.push(a);
+  }
 
-    // 카드 루트 찾기: 레거시 태그 우선(단일 게시물 검증), Fender/SDS는 단일 게시글(key 1개)만 포함하는 가장 넓은 조상 탐색
-    let card = a.closest('li, article, [data-blog-card], .bx, .view_wrap, .detail_box');
-    if (card && postKeysIn(card).size > 1) card = null;
-    if (!card) {
-      let cur = a.parentElement;
-      for (let d = 0; d < 8 && cur && cur !== document.body; d++) {
-        if (postKeysIn(cur).size > 1) break;
-        const cLen = textNoBlind(cur).length;
-        if (cLen <= 1800) {
-          card = cur;
-        } else {
-          break;
-        }
-        cur = cur.parentElement;
+  for (const g of groups.values()) {
+    if (items.length >= 10) break;
+    // 2) 그룹 내 모든 링크를 포괄하는 최소 공통 조상(LCA)에서 출발해 단일 게시물 최대 카드 루트 탐색
+    let lca = g.links[0];
+    for (let i = 1; i < g.links.length; i++) {
+      const target = g.links[i];
+      while (lca && lca !== document.body && !lca.contains(target)) {
+        lca = lca.parentElement;
       }
     }
-    if (!card) card = a.parentElement || a;
-
-    // 같은 카드에서 썸네일(배지 텍스트 포함)·스니펫 링크가 아니라 실제 제목 링크를 우선 선택
-    let titleEl = card.querySelector('.title_link, .api_txt_lines.total_tit, a.tit, [data-title]');
-    if (!titleEl) {
-      const sameKeyLinks = [...card.querySelectorAll('a[href*="blog.naver.com/"]')].filter(el => {
-        const p = extractKey(el.getAttribute('href') || '');
-        return p && p.key === key && textNoBlind(el).length >= 4;
-      });
-      titleEl =
-        sameKeyLinks.find(el => !isSnippetLink(el) && isTitleStyled(el)) ||
-        sameKeyLinks.find(el => !isSnippetLink(el) && !el.querySelector('img') && textNoBlind(el).length <= 120) ||
-        sameKeyLinks.find(el => !isSnippetLink(el) && textNoBlind(el).length <= 120) ||
-        sameKeyLinks.find(el => !isSnippetLink(el)) ||
-        a;
+    let card = (lca && lca !== document.body && postKeysIn(lca).size <= 1) ? lca : (g.links[0].parentElement || g.links[0]);
+    let cur = card.parentElement;
+    for (let d = 0; d < 8 && cur && cur !== document.body; d++) {
+      if (postKeysIn(cur).size > 1) break;
+      if (textNoBlind(cur).length <= 2200) {
+        card = cur;
+      } else {
+        break;
+      }
+      cur = cur.parentElement;
     }
-    const title = textNoBlind(titleEl) || linkText;
-    if (title.length < 4) continue;
 
-    // 스니펫 탐색
+    // 3) 하드 배제(날짜·프로필·이미지배지·스니펫) + 시맨틱/타이포그래피(fontSize) 점수화로 실제 제목 선택
+    let titleEl = null;
+    const legacyTitle = card.querySelector('.title_link, .api_txt_lines.total_tit, a.tit, [data-title]');
+    if (legacyTitle) {
+      const lt = textNoBlind(legacyTitle);
+      if (lt.length >= 4 && !isDateOnlyText(lt) && !isProfileLink(legacyTitle)) {
+        titleEl = legacyTitle;
+      }
+    }
+    if (!titleEl) {
+      let bestScore = -1e9;
+      for (const el of g.links) {
+        const t = textNoBlind(el);
+        if (t.length < 4) continue;
+        if (isDateOnlyText(t) || isProfileLink(el) || isMediaOrBadgeLink(el, t) || isSnippetLink(el)) continue;
+        let score = 0;
+        if (el.matches('.title_link, .api_txt_lines.total_tit, a.tit, [data-title]') || el.closest('h1,h2,h3,h4')) score += 100;
+        if (isTitleStyled(el)) score += 60;
+        score += maxVisibleFontSize(el) * 2;
+        if (t.length >= 8 && t.length <= 110) score += 15;
+        else if (t.length > 140) score -= 20;
+        if (score > bestScore) {
+          bestScore = score;
+          titleEl = el;
+        }
+      }
+    }
+    if (!titleEl) {
+      // 모든 후보가 스니펫/배지뿐일 때도 날짜·프로필 링크만은 절대 제목으로 삼지 않음
+      titleEl = g.links.find(el => {
+        const t = textNoBlind(el);
+        return t.length >= 4 && !isDateOnlyText(t) && !isProfileLink(el) && !el.querySelector('img');
+      }) || null;
+    }
+    if (!titleEl) continue;
+    const title = textNoBlind(titleEl);
+    if (title.length < 4 || isDateOnlyText(title)) continue;
+
+    // 4) 스니펫 탐색 (실환경 Fender .fds-ugc-ellipsis2 지원)
     let snippet = '';
-    const snipEl = card.querySelector('.dsc_link, .dsc_txt, .api_txt_lines.dsc_txt, .fds-ug-body, .fds-ug-content, [data-snippet], p');
+    const snipEl =
+      card.querySelector('.dsc_link, .dsc_txt, .api_txt_lines.dsc_txt, .fds-ug-body, .fds-ug-content, .fds-ugc-ellipsis2, .fds-ugc-ellipsis3, [data-snippet], p')
+      || g.links.find(el => el !== titleEl && isSnippetLink(el))
+      || null;
     if (snipEl && snipEl !== titleEl) {
       snippet = textNoBlind(snipEl);
     } else {
@@ -393,31 +555,33 @@ _EXTRACT_BLOG_TAB_JS = (
       snippet = rest.slice(0, 220);
     }
 
-    // 작성자(블로그명) 및 날짜 추출: 아바타 이미지 링크(빈 텍스트)를 건너뛰고 실제 텍스트 작성자 요소 선택
+    // 5) 작성자(블로그명) 및 날짜 추출('오늘도 뜬 썬' 같은 블로그명 내 '오늘' 오탐 차단)
     const authorCandidates = [
-      ...card.querySelectorAll('.name, .user_info a, .sub_txt.sub_name, [data-author], .sds-comps-profile a, [class*="profile"] a'),
+      ...card.querySelectorAll('.name, .user_info a, .sub_txt.sub_name, [data-author], .sds-comps-profile a, .sds-comps-profile-source a, [class*="profile"] a'),
     ];
     let authorEl = authorCandidates.find(el => {
+      const href = el.getAttribute('href') || '';
       const t = textNoBlind(el);
-      return t.length >= 1 && t.length <= 40;
+      return !extractKey(href) && t.length >= 1 && t.length <= 40 && !isDateOnlyText(t);
     }) || null;
     if (!authorEl) {
       authorEl = [...card.querySelectorAll('a[href*="blog.naver.com/"]')].find(el => {
         const href = el.getAttribute('href') || '';
         const t = textNoBlind(el);
-        return !extractKey(href) && t.length >= 1 && t.length <= 40;
+        return !extractKey(href) && t.length >= 1 && t.length <= 40 && !isDateOnlyText(t);
       }) || null;
     }
     const blogName = authorEl ? textNoBlind(authorEl).slice(0, 40) : '';
-    const cardTxt = textNoBlind(card);
-    const dateM = cardTxt.match(/\d{4}\.\d{1,2}\.\d{1,2}\.?|\d{4}년\s*\d{1,2}월\s*\d{1,2}일|\d+\s*(?:분|시간|일|주|개월|년)\s*전|방금|어제|오늘/);
-    const dateText = dateM ? dateM[0] : '';
+    const profileBox = card.querySelector('.sds-comps-profile, .sds-comps-profile-source, [class*="profile"], .user_info, .sub_info, .sub_time');
+    const profileTxt = profileBox ? textNoBlind(profileBox).replace(blogName, ' ') : '';
+    const cardTxtNoMeta = textNoBlind(card).replace(blogName, ' ').replace(title, ' ');
+    const dateText = extractDate(profileTxt) || extractDate(cardTxtNoMeta);
 
     // <mark>/<b>로 강조된 매칭 키워드 수집
     const hl = [];
     const seenHl = new Set();
     for (const mk of card.querySelectorAll('mark, b, strong')) {
-      if (mk.closest('.user_info, .sub_name, .sds-comps-profile')) continue;
+      if (mk.closest('.user_info, .sub_name, .sds-comps-profile, .sds-comps-profile-source')) continue;
       const t = textNoBlind(mk);
       if (t.length >= 2 && t.length <= 30 && !seenHl.has(t)) {
         seenHl.add(t);
@@ -426,10 +590,9 @@ _EXTRACT_BLOG_TAB_JS = (
       if (hl.length >= 12) break;
     }
 
-    seen.add(key);
     items.push({
       rank: items.length + 1,
-      blog_id: parsed.blogId,
+      blog_id: g.blogId,
       blog_name: blogName,
       date_text: dateText,
       title: title.slice(0, 120),
