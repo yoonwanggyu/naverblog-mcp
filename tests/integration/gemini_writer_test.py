@@ -722,6 +722,43 @@ async def test():
     assert editorial_council.MAX_ROUNDS == 2
     assert editorial_council.MAX_ROUNDS_BY_STAGE == {"plan": 2, "revision": 2, "youtube": 3}
 
+    # 실사용 회귀: 500자 초과(650자) 서술형 토의 항목(photo_layout_advice 등) 정상 통과 + 2000자 초과 거부 + SERP 지침 포함
+    long_advice = "사진 31장 배치 전략 상세: " + ("메뉴판 7장은 슬라이드로 묶고 대표 음식 컷은 개별로 배치해 가독성을 높입니다. " * 16)
+    assert 500 < len(long_advice) < 2000
+    long_plan_resp = json.dumps({
+        "round": 1,
+        "consensus_ready": True,
+        "critique": [long_advice],
+        "keyword_and_title": [long_advice],
+        "hook_and_structure": ["상황형 도입"],
+        "tone_and_vocab": ["10절 구어체"],
+        "differentiation": ["12월 한정 세트"],
+        "photo_layout_advice": [long_advice],
+        "must_avoid": ["과장 금지"],
+        "youtube_conflicts": [],
+        "recommended_plan": {
+            "target_keywords": {"main": "일산 크리스마스 술집", "sub": ["밤리단길술집", "정발산 술집"]},
+            "title_direction": long_advice,
+            "hook_strategy": {"pattern": "상황형", "direction": long_advice},
+            "tone_and_vocab": {"keep_style": ["~요체"], "avoid_cliches": ["완벽한 조화"]},
+            "differentiation": [long_advice],
+            "structure_plan": [long_advice],
+            "photo_layout_strategy": long_advice,
+            "ai_briefing_strategy": [long_advice],
+            "discussion_summary": long_advice,
+        },
+    }, ensure_ascii=False)
+    parsed_long = editorial_council.parse_feedback(long_plan_resp, 1, "plan")
+    assert parsed_long["photo_layout_advice"][0] == long_advice.strip()
+    too_long_resp = long_plan_resp.replace(long_advice, "가" * 2100, 1)
+    try:
+        editorial_council.parse_feedback(too_long_resp, 1, "plan")
+    except ValueError as e:
+        assert "2000" in str(e) or "at most" in str(e), str(e)
+    else:
+        raise AssertionError("2000자 초과 토의 응답이 통과했습니다")
+    assert "blog_exposed_keywords" in editorial_council.COUNCIL_OUTPUT and "clip_only_keywords" in editorial_council.COUNCIL_OUTPUT
+
     # 유튜브 수익화 전문가 토의(stage="youtube"): 7가지 회귀 검증
     yt_prop = YoutubeStrategyProposal(
         videos=[YoutubeVideoDigest(video_id="vid_01", title="블로그 제목 수익화 핵심", published_at="2026-12-01",

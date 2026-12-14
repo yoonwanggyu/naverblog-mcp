@@ -59,8 +59,26 @@ AI_CLICHE = re.compile(
     r"다양한\s?측면|현명한\s?선택|완벽한\s?조화|특별한\s?경험|오감을\s?만족|"
     r"여기부터는\s?직접\s?결제"
 )
-# 음식 생김새를 사진 보고 해설하는 줄(음식 이름과 설명은 fill의 추천 문구로만 씁니다)
+# 음식 생김새를 사진 보고 해설하는 줄(음식 이름과 설명은 fill의 추천 문구로만 씁니다).
+# 고유 음식 표현은 항상 감지하되, '놓여/모양/색이/담겨/올라가/올라와'처럼 공간·가구·간판 묘사에도 흔한 단어는
+# 매장 인테리어 주어가 같은 줄에 있으면 오탐하지 않도록 분리합니다(유리잔·유리컵 등 음료 용기는 제외 대상 아님).
+_FOOD_APPEARANCE_STRICT = re.compile(r"접시|한\s?점|단면|윤기|빼곡|그을린|껍질|속이\s?꽉|토핑|소스가|소스 위")
+_FOOD_APPEARANCE_CTX = re.compile(r"올라가|올라와|놓여|담겨|색이|모양")
+_SPACE_SUBJECT = re.compile(
+    r"테이블|의자|좌석|바\s*좌석|창가|유리창|통유리|유리문|간판|로고|벽면|포스터|"
+    r"크리스마스\s*트리|미니\s*트리|조명|테라스|입구|매장|실내|매장\s*홀|홀\s*(?:좌석|테이블|쪽|에는)|선반|인형|배너|소품"
+)
 PHOTO_NARRATION = re.compile(r"접시|한\s?점|단면|올라가|올라와|놓여|담겨|색이|윤기|모양|빼곡|그을린|껍질|속이\s?꽉|토핑|소스가|소스 위")
+
+
+def is_photo_narration(line: str) -> bool:
+    """음식 생김새 해설 줄인지 판별합니다(매장 인테리어·소품 사실 묘사 오탐 방지)."""
+    plain = visible(clean_line(line or ""))
+    if not plain:
+        return False
+    if _FOOD_APPEARANCE_STRICT.search(plain):
+        return True
+    return bool(_FOOD_APPEARANCE_CTX.search(plain) and not _SPACE_SUBJECT.search(plain))
 # 가격·시간·거리·수량 등 구체 정보 없이 사진 속 사물만 건조하게 호명하는 짧은 캡션형 단문(20자 이하·숫자 없음·줄 전체 일치만 감지)
 CAPTION_NARRATION = re.compile(
     r"^(?:가게|매장|식당|카페|주문한|기본|전체|안쪽)?\s*"
@@ -470,7 +488,7 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
         if total_kw_hits >= 6:
             w.append(f"본문에서 키워드 '{kw}'가 {total_kw_hits}번 반복됩니다(정보 줄 제외). "
                      "키워드를 억지로 반복하지 말고 3~5번 안쪽으로 자연스럽게 녹이세요(3-2절).")
-    narration = [x for x in body if PHOTO_NARRATION.search(x)]
+    narration = [x for x in body if is_photo_narration(x)]
     if narration:
         w.append(f"음식 생김새를 해설하는 줄 {len(narration)}개: {[x[:20] for x in narration[:3]]}. 음식 이름과 설명은 본문에 쓰지 말고 "
                  "fill 블록의 추천 문구로만 넣으세요(스타일 가이드 2-1절).")

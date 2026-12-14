@@ -8,7 +8,8 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
-| `2026-12-14 01:36` | [실사용 5대 버그 구조적 근본 수정 (SERP 경계·제목 점수화·표절 골격·메타 능동화·빈 뱃지)](#2026-12-14-0136--실사용-5대-버그-구조적-근본-수정-serp-경계제목-점수화표절-골격메타-능동화빈-뱃지) | 자동 통과 · 라이브 3키워드 확인 · L4 대기 |
+| `2026-12-14 16:19` | [실사용(`밤의한잔`) 발견 3대 구조 버그 수정 (토의 500자 폴백·SERP 판세 제목 반영·인테리어 린트 오탐)](#2026-12-14-1619--실사용밤의한잔-발견-3대-구조-버그-수정-토의-500자-폴백serp-판세-제목-반영인테리어-린트-오탐) | 자동 통과 · Plan/Diff 1R `APPROVE` · L4 대기 |
+| `2026-12-14 01:36` | [실사용 5대 버그 구조적 근본 수정 (SERP 경계·제목 점수화·표절 골격·메타 능동화·빈 뱃지)](#2026-12-14-0136--실사용-5대-버그-구조적-근본-수정-serp-경계제목-점수화표절-골격메타-능동화빈-뱃지) | 자동 통과 · L4 통과 완료 (B-1) |
 | `2026-12-13 20:15` | [단일 코드베이스 멀티 프로필 MCP 서버 분리 (`blog` 31개 / `youtube` 6개)](#2026-12-13-2015--단일-코드베이스-멀티-프로필-mcp-서버-분리-blog-31개--youtube-6개) | 자동 통과 · L4 확인 대기 |
 | `2026-12-13 19:51` | [Batch 3: 네이버 키워드 사전 검색 Fender/SDS 실환경 3대 버그 수정](#2026-12-13-1951--batch-3-네이버-키워드-사전-검색-fendersds-실환경-3대-버그-수정) | 자동 통과 · L4 확인 대기 |
 | `2026-12-13 19:41` | [Batch 2: 7개 협찬 체험단 실DOM 전수 실사 기반 배너 추출 개선](#2026-12-13-1941--batch-2-7개-협찬-체험단-실dom-전수-실사-기반-배너-추출-개선) | 자동 통과 · L4 확인 대기 |
@@ -24,6 +25,41 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-14 16:19 — 실사용(`밤의한잔`) 발견 3대 구조 버그 수정 (토의 500자 폴백·SERP 판세 제목 반영·인테리어 린트 오탐)
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: `밤의한잔(26.12.11)` 실제 협찬 포스팅을 처음부터 임시저장까지 끝까지 실행한 결과, 직전 5대 수정 사항은 연쇄 오류 0건으로 모두 정상 통과(L4 B-1 완료)했지만 **별개의 실사용 구조 문제 3건**이 드러났습니다.
+
+1. **마케팅 토의 500자 제한 폴백 버그 (`editorial_council.py`)**: 서술형 토의 필드(`photo_layout_advice`, `keyword_and_title`, `critique`, `direction` 등)까지 짧은 식별자용 `Short(max_length=500)`로 묶어 두어, 사진 31장의 상세 배치 조언을 500자 넘게 적은 Gemini 정상 응답이 `ValidationError` → `status="failed"`로 폴백되면서 **핵심 마케팅·제목 토의 자체가 생략**됐습니다.
+2. **네이버 SERP 판세의 제목 반영 누락 (`search_keywords.py` · `editorial_council.py`)**: `keyword_scorecard` 안에 통합검색 첫 화면 블로그 노출 여부(`top_section_has_blog`)·최신 7일 비중(`recent_7d_in_top10`)·클립 전용 여부가 이미 수집돼 있었으나, 요약 최상단에 정렬 분류되지 않아 *"실제로 블로그가 상단에 꽂히는 키워드(`일산 크리스마스 술집` 9/10, `일산 연말 모임 술집` 8/10, `정발산 술집` 7/10)"*가 제목 설계에서 빠지기 쉬웠습니다.
+3. **`PHOTO_NARRATION` 인테리어 사실 묘사 경미 오탐 (`formatting.py`)**: `META_LINE` 치명 오탐은 사라졌으나, 별도 경미 린트 `PHOTO_NARRATION`이 문맥 없이 `놓여`·`모양`을 잡아 `"바 테이블 6석이 나란히 놓여 있어요"`, `"창가 쪽 유리에는 초승달 모양의"`, `"캠핑 의자가 놓여 있고"`를 음식 생김새 해설로 경미 경고했습니다.
+
+### 어떻게 고쳤나요?
+- **식별자(`Short` 500자) vs 서술형 토의(`CouncilText` 2,000자) 분리 (`editorial_council.py`)**: 키워드·ID는 `Short(500)`를 유지하고, `CouncilFeedback`·`AgreedPlan`·`RevisionFix/Keep`·`YoutubeStrategyFeedback`의 모든 서술형 필드는 `CouncilText(2,000)`로 분리해 정상 상세 전략 응답의 폴백 무산을 차단했습니다. 동시에 프롬프트에 핵심 위주 간결 작성 지침과 `blog_exposed_keywords`·`clip_only_keywords` SERP 판세 반영 지침을 명시했습니다.
+- **SERP 판세 결정론적 분류 추가 (`search_keywords.py`)**: 추가 크롤링 없이 기존 `scorecard`에서 `blog_exposed_keywords`(`top_section_has_blog=True`, 최신 7일 비중 내림차순 상위 10개)와 `clip_only_keywords`(`top_section_has_blog=False` + `클립` 상단 노출)를 자동 분류해 최상단 요약과 `rules[0]`에 올리고, `sanitize_for_evidence()`의 25KiB 압축 단계에도 안전하게 편입했습니다.
+- **음식 외관 표현과 인테리어 공간 주어 분리 (`formatting.py`)**: `is_photo_narration(line)` 헬퍼를 도입해 고유 음식 외관 표현(`_FOOD_APPEARANCE_STRICT`)은 항상 경고하고, 문맥 의존 표현(`놓여/모양/담겨/올라와/색이`)은 매장·가구·간판·트리 주어(`_SPACE_SUBJECT`)가 같은 줄에 있을 때만 오탐을 제외하도록 구조화했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: 독립 세션 **Gemini 4 Neon (High)** Plan 1R `APPROVE`(~12,130 tok) · Diff 1R `APPROVE`(~23,794 tok · Claude 사용량 **0** 소모)
+- 차단(`blocking`) 결함은 0건이었으나, 리뷰어가 놓치기 쉬운 **경계 미탐 2건(Nit)**을 정확히 짚어 즉시 반영했습니다:
+  1. **Plan R1 Nit — `_SPACE_SUBJECT`의 `'유리'` 과매칭**: `'유리'` 단독 키워드는 `'유리잔'`, `'유리컵'`, `'유리병'`에도 매칭되어 `"유리잔에 붉은 과실주가 담겨 있어요"` 같은 실제 음료 외관 묘사를 놓칠 수 있었음 → `'유리창|통유리|유리문'`으로 좁히고 회귀 테스트 추가.
+  2. **Diff R1 Nit — `_SPACE_SUBJECT`의 `'홀'`·`'트리'` 단음절 과매칭**: 경계 없는 `'홀'`·`'트리'`가 `'홀케이크'`, `'홀그레인'`, `'페이스트리'`에 매칭될 위험을 포착 → `'크리스마스\s*트리|미니\s*트리'`, `'매장\s*홀|홀\s*(?:좌석|테이블|쪽|에는)'`으로 좁히고 `"페이스트리 위에 크림이 올라와 있어요"` 회귀 테스트를 추가해 차단 유지.
+
+### 검증 및 테스트 결과
+- **Failure-First 회귀 검증**: `formatting_test` 91/92 FAIL → **92/92 PASS**, `search_keywords_test` 16/18 FAIL → **18/18 PASS**, `gemini_writer_test` 500자 초과 FAIL → **ALL PASS**.
+- **전체 V-모델 무결성 테스트 (`run_integrity.py --write-report`)**: **PASS 18 / FAIL 0 / SKIP 1** (`ruff` · L1 7종 · L2 8종 · L3 계약 20/20 · 픽스처 18/18 전부 통과).
+- **완료 아카이브된 L4 항목**: `2026-12-14` `밤의한잔(26.12.11)` 전 과정 실포스팅(12키워드 사전 검색·메뉴 가격/영업시간 텍스트화·`badge_text=""` 6안 시트·102문장 검증 임시저장)으로 **직전 5대 버그 수정(L4 B-1)** 검증 완료 확인 후 [`latest_report.md`](./latest_report.md)에서 아카이브 처리.
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 리뷰 토큰 기록)</summary>
+
+- 수정: `src/naver_blog_writer/core/writing/editorial_council.py`, `src/naver_blog_writer/core/analysis/search_keywords.py`, `src/naver_blog_writer/core/writing/formatting.py`, `tests/unit/formatting_test.py`, `tests/unit/search_keywords_test.py`, `tests/integration/gemini_writer_test.py`, `tests/reports/latest_report.md`, `tests/reports/history.md`
+- 토큰 원장(`token_ledger.jsonl`): Plan R1 입력 ~11,815 / 출력 ~315 tok (55s) · Diff R1 입력 ~23,470 / 출력 ~324 tok (35s)
+
+</details>
 
 ---
 

@@ -114,6 +114,11 @@ quiz = human + [{"type": "subtitle", "text": "초밥 퍼레이드"}, {"type": "t
 check("퀴즈와 비유 소제목 경고", has(lint(quiz, title=GOOD_TITLE), "사람이 쓰지 않는 장치"))
 narr = human + [{"type": "text", "text": "흰 접시는 그대로 두고\n단면을 보면 계란이 빼곡해요"}] + closing
 check("음식 생김새 해설 줄 경고", has(lint(narr, title=GOOD_TITLE), "음식 생김새를 해설"))
+narr_drink = human + [{"type": "text", "text": "유리잔에 붉은 과실주가 담겨 있어요\n페이스트리 위에 크림이 올라와 있어요"}] + closing
+check("음료 유리잔·페이스트리 묘사는 여전히 음식 생김새 해설 경고", has(lint(narr_drink, title=GOOD_TITLE), "음식 생김새를 해설"))
+interior_ok = human + [{"type": "text", "text": "바 테이블 6석이 나란히 놓여 있어요\n창가 쪽 유리창에는 초승달 모양의 로고가 있어요\n매장 바깥쪽 테라스에는 캠핑 의자가 놓여 있고"}] + closing
+check("매장 인테리어·공간 묘사(놓여·모양)는 음식 생김새 해설 오탐 없음",
+      not has(lint(interior_ok, title=GOOD_TITLE), "음식 생김새를 해설"), str(lint(interior_ok, title=GOOD_TITLE)))
 LINK = {"type": "link", "url": "https://blog.naver.com/me/224000000001"}
 lead = {"type": "text", "text": f.own_link_intro_text("맛집")}
 w = lint(human + closing + [lead, LINK], title=GOOD_TITLE)

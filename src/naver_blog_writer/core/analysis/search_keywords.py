@@ -1027,6 +1027,25 @@ def summarize_results(
         if len(must_cover) >= 12:
             break
 
+    # SERP 판세 분류: 통합검색 상단에 블로그가 바로 노출되는 키워드(최신 7일 비중 내림차순) vs 클립 중심 키워드
+    blog_exposed = [
+        {
+            "keyword": row["keyword"],
+            "recent_7d_in_top10": row["recent_7d_in_top10"],
+            "has_ai_briefing": row["has_ai_briefing"],
+        }
+        for row in sorted(
+            (r for r in scorecard if r["top_section_has_blog"]),
+            key=lambda r: (r["recent_7d_in_top10"], r["top10_count"]),
+            reverse=True,
+        )[:10]
+    ]
+    clip_only = [
+        row["keyword"]
+        for row in scorecard
+        if not row["top_section_has_blog"] and any("클립" in s for s in row["top_sections"])
+    ]
+
     out: dict[str, Any] = {
         "place_name": place_name,
         "requested_count": len(keywords),
@@ -1034,6 +1053,8 @@ def summarize_results(
         "cache_hits": cache_hits,
         "ai_briefing_keywords": ai_kws,
         "no_ai_briefing_keywords": no_ai_kws,
+        "blog_exposed_keywords": blog_exposed,
+        "clip_only_keywords": clip_only,
         "ai_briefing_summaries": ai_summaries,
         "ai_briefing_core_topics": [tok for tok, _ in ai_topic_counter.most_common(20)],
         "ai_cited_blog_snippets": cited_blog_snippets,
@@ -1049,7 +1070,7 @@ def summarize_results(
         "related_keywords": [k for k, _ in related_counter.most_common(15)],
         "autocomplete_suggestions": list(autocomplete)[:15],
         "rules": [
-            "AI 브리핑이 노출된 키워드(ai_briefing_keywords)와 상위 블로그 제목 앞배치 어순(leading_keywords)을 최우선 참고해 메인·보조 키워드와 제목을 정한다.",
+            "통합검색 상단에 블로그가 노출되고 최근 7일 비중이 높은 키워드(blog_exposed_keywords), AI 브리핑 노출 키워드(ai_briefing_keywords), 상위 블로그 제목 앞배치 어순(leading_keywords)을 최우선 조합해 제목과 메인·보조 키워드를 정한다. 상단에 플레이스·클립만 뜨는 키워드(clip_only_keywords)는 본문·태그와 네이버 클립 병행 전략으로 공략한다.",
             "must_cover_candidates와 ai_briefing_core_topics 중 내 사진·메모·확인 사실과 교집합인 항목만 사실로 본문에 반영한다(겪지 않은 내용은 절대 지어내지 않음).",
             "ai_cited_blog_snippets와 상위 블로그 제목·스니펫 문장을 그대로 복사하지 않는다(write_post의 85% 표절 검사 대상). 내 말투와 키워드로 재구성한다.",
         ],
@@ -1105,7 +1126,7 @@ def sanitize_for_evidence(summary: dict[str, Any], *, max_bytes: int = EVIDENCE_
             if _size(cleaned) <= max_bytes:
                 return cleaned
     # 4) 부가 목록 및 scorecard 샘플 제거
-    for field_name in ("related_keywords", "autocomplete_suggestions", "ai_cited_other_snippets", "ai_cited_blog_snippets", "must_cover_candidates"):
+    for field_name in ("related_keywords", "autocomplete_suggestions", "clip_only_keywords", "ai_cited_other_snippets", "ai_cited_blog_snippets", "must_cover_candidates", "blog_exposed_keywords"):
         vals = cleaned.get(field_name)
         while isinstance(vals, list) and vals and _size(cleaned) > max_bytes:
             vals.pop()

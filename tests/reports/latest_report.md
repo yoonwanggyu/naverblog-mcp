@@ -8,7 +8,14 @@
 ---
 
 ## 1. 이번 작업 한눈에 보기 (무엇을 왜 고쳤나요?)
-- **실사용(`노말키친 혜화`) 발견 5대 버그 구조적 근본 수정 (두더지 잡기 패턴 제거)**:
+- **실사용(`밤의한잔`) 발견 3대 구조 버그 수정 (토의 500자 폴백 제거 · SERP 블로그 노출/클립 판세 제목 반영 · `PHOTO_NARRATION` 인테리어 오탐 제거)**:
+  1. **원인**: `밤의한잔` 실제 글쓰기 전 과정을 돌렸을 때 ① `editorial_council.py`가 서술형 토의 필드(`photo_layout_advice` 등)까지 짧은 식별자용 `Short(max_length=500)`로 묶어 두어 Gemini의 정상 1라운드 토의 응답이 `status="failed"`로 폴백되면서 토의 자체가 무산됐고, ② `search_keywords.py`의 `keyword_scorecard`에 통합검색 상단 블로그 노출(`top_section_has_blog`)·최신 7일 비중(`recent_7d_in_top10`)·클립 전용 여부가 이미 수집돼 있었으나 최상단 요약과 토의 프롬프트에 분리 노출되지 않아 제목 설계 시 고효율 키워드(`일산 크리스마스 술집`·`정발산 술집` 등)가 누락됐으며, ③ `formatting.py`의 `PHOTO_NARRATION`이 문맥 없이 `놓여`/`모양`을 잡아 매장 인테리어 묘사 3줄을 음식 생김새 해설로 경미 오탐했습니다.
+  2. **해결**:
+     - `editorial_council.py`: 짧은 식별자·키워드(`Short`, 500자)와 서술형 토의·전략 필드(`CouncilText`, **2,000자**)를 구조적으로 분리하고, `COUNCIL_OUTPUT`에 `blog_exposed_keywords`·`leading_keywords`·`ai_briefing_keywords` 기반 제목/키워드 우선 설계와 `clip_only_keywords` 분리 전략을 명시했습니다.
+     - `search_keywords.py`: `summarize_results()`에 기존 `scorecard` 기반 결정론적 분류 2종(`blog_exposed_keywords` 최신 7일 비중 내림차순, `clip_only_keywords`)을 추가하고 `rules[0]` 및 `sanitize_for_evidence()` 25KiB 압축 단계에 연결했습니다.
+     - `formatting.py`: `is_photo_narration()`으로 고유 음식 외관 표현과 문맥 의존 표현(`놓여`/`모양`/`담겨`/`올라와` 등)을 분리해, 매장 공간·가구·간판 주어(`유리창|통유리|유리문`, `크리스마스 트리`, `매장 홀` 등 — `유리잔`·`페이스트리` 등 음식/음료 용어는 제외)가 함께 쓰인 인테리어 사실 묘사 오탐을 제거했습니다.
+  3. **독립 리뷰 & 검증**: Failure-First 회귀 테스트 3종(`formatting_test` 91→**92/92**, `search_keywords_test` 16→**18/18**, `gemini_writer_test` 500자 초과 `FAIL→PASS`) + 독립 세션 **Gemini 4 Neon (High) Plan R1 `APPROVE` · Diff R1 `APPROVE`** (Plan Nit `유리`→`유리창|통유리|유리문` 좁힘 + Diff Nit `홀`/`트리` 경계 한정 반영) + 전체 V-모델 **PASS 18 / FAIL 0**.
+- **실사용(`노말키친 혜화`) 발견 5대 버그 구조적 근본 수정 (두더지 잡기 패턴 제거)** *(완료 아카이브 — `2026-12-14` `밤의한잔` 실포스팅으로 L4 B-1 검증 완료)*:
   1. **원인(구조적 취약점 3종 + 외부 실DOM 변화 1종)**:
      - ① **선착순(First-Match) + 암묵적 폴백 설계**: 블로그 탭 파서가 링크를 문서 순서대로 보며 첫 `<a>`와 `closest('li')`로 카드를 잡다 보니 `.sds-comps-profile-source`의 `"1일 전"`/`"12시간 전"` 날짜 링크가 제목을 탈취했고, `date_text`는 블로그명(`"오늘도 뜬 썬"`)의 `"오늘"`을 작성일로 오판했으며, 썸네일 렌더러는 `badge_text=""`로 비워 넘겨도 `style.recommended_topics[0]`(`"국내여행"`)을 임의로 덧그렸습니다.
      - ② **비동기 로딩 시 모듈 경계 탈출 + 태그 편향**: 통합검색 AI 브리핑 탐색이 비동기 로딩 중 `<section>`/`.api_subject_bx` 경계를 넘어 `#place-main-section-root` 전체를 집어삼켜 플레이스 인기 메뉴 순위(`"1 순위 변동 없음 ..."`)를 AI 요약으로 오추출했고, `<li>`/`<p>`가 0개인 Fender 인라인 AI 브리핑(`대학로 데이트 코스`)은 통째로 놓쳤습니다.
@@ -42,26 +49,26 @@
 ## 2. 자동 검증 결과 (정적 검사 + L1 ~ L3)
 
 <!-- AUTO_RESULTS_START -->
-- **실행 일시**: 2026-12-14 01:36 KST | **기준 커밋**: `338f5e7` | **전체 판정**: **PASS (L1~L3 통과)**
+- **실행 일시**: 2026-12-14 16:19 KST | **기준 커밋**: `f4b50f5` | **전체 판정**: **PASS (L1~L3 통과)**
 
 | 단계 | 테스트 항목 | 역할 (쉽게 보기) | 결과 | 소요 · 요약 |
 |---|---|---|---|---|
-| 정적·린트 | `ruff` | 문법·미사용 코드·스타일 린트 | **PASS** | 0.0s · All checks passed! |
-| L1·단위 | `formatting_test` | 본문 정리·제목·협찬·배너 위치·AI 티·draft_review | **PASS** | 0.2s · 90/90 통과 |
+| 정적·린트 | `ruff` | 문법·미사용 코드·스타일 린트 | **PASS** | 0.1s · All checks passed! |
+| L1·단위 | `formatting_test` | 본문 정리·제목·협찬·배너 위치·AI 티·draft_review | **PASS** | 0.2s · 92/92 통과 |
 | L1·단위 | `archive_test` | 겹침 경고·치명 분류·수정 범위 | **PASS** | 0.1s · 22개 항목 통과 |
-| L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.5s · 35개 항목 통과 |
+| L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.6s · 35개 항목 통과 |
 | L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 3.1s · peer_review_test: 14항목 모두 통과 |
 | L1·단위 | `thumbnail_test` | 선호 17종+조합 12종·6안 추천·리롤·NFD·GPS 제거·SSRF 차단 | **PASS** | 0.3s · 21/21 통과 |
-| L1·단위 | `search_keywords_test` | 네이버 키워드 10~15개 검증·24h 캐시·25KiB 압축·차단 감지·표절 한정 | **PASS** | 0.1s · 16/16 통과 |
-| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.4s · 9/9 통과 |
+| L1·단위 | `search_keywords_test` | 네이버 키워드 10~15개 검증·24h 캐시·25KiB 압축·차단 감지·표절 한정 | **PASS** | 0.1s · 18/18 통과 |
+| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.3s · 9/9 통과 |
 | L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.5s · 47/47 통과 |
 | L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·36개 도구 순서 | **PASS** | 4.5s · 8개 항목 통과 |
 | L2·통합 | `thumbnail_flow_test` | 6안 썸네일 기획·리롤·분할 강제·일회용 서버·Canva 다운로드·write_post 연동 | **PASS** | 1.6s · 17/17 통과 |
-| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 10.4s · 50개 항목 통과 |
-| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 23.1s · 9/9 통과 |
-| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.7s · 55/55 통과 |
-| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 99.4s · 텍스트 검증 1회 통과 |
-| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.8s · 3개 항목 통과 |
+| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 10.2s · 50개 항목 통과 |
+| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 23.0s · 9/9 통과 |
+| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.6s · 55/55 통과 |
+| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 99.6s · 텍스트 검증 1회 통과 |
+| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.9s · 3개 항목 통과 |
 | L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 0.4s · 20/20 통과 |
 | L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 29.1s · 18/18 통과 |
 | L3·시스템 | `live_readonly_smoke` | 실환경 읽기 전용 사이트 도달성·가드 오탐 점검 | **SKIP** | --live 미지정(선택 실행) |
@@ -77,8 +84,8 @@
 - [x] **Canva 내보내기 SSRF·도메인 화이트리스트 차단**: `https://` + `*.canva.com` / `*.canva-static.com` / `*.canva.cn` 외 전면 거부, DNS 리바인딩·302 리다이렉트 사설/메타데이터 IP(`169.254.169.254`) 차단, 10MiB 상한, Pillow 검증·GPS 제거·원자적 저장 (`thumbnail_test`, `thumbnail_flow_test`, `mcp_contract_test`)
 - [x] **토큰 원장 계측·5대 하네스 토큰 절감·멀티 프로필 서버 분리(`full|blog|youtube`)·리뷰어 동적 라우팅**: 비식별 JSONL 원장(`telemetry.py`), `INSTRUCTIONS` `-43.7%` 경량화, `MCP_TOOL_PROFILE` 3종(`full` 36/3 · `blog` 31/2 `-25.2%` · `youtube` 6/1+548자 지침 `-86.5%` + `server-youtube.log` 분리), `view_images` 기본 `512px`(`-75%`), `DRAFT_WRITER=gemini` 경량 조율 요약(`-90.1%`), 5종 45초 롱폴링, `peer_review.py` 클로드 소진 시 독립 `Gemini 4 Neon (High)` 고정 라우팅 (`telemetry_test` 9/9, `peer_review_test` 14/14, `gemini_writer_test` 8/8)
 - [x] **7개 협찬 체험단 범용 추출·Lazy 로드·위치 가드·Option A 경로 안내·SSRF 차단**: 서울오빠·4BLOG·리뷰노트·강남맛집(`86×35`)·디너의여왕·리뷰플레이스·포포몬 전수 실DOM 픽스처 14종, `loading="lazy"` 읽기 전용 스크롤 디코드, 더미 앵커(`#`/`javascript:`)·아이콘/경고(`warning.png`/`VISIT.webp`/`ico_blog.png`)/SVG 오탐 차단, UI 복사 문구 위치 오탐 차단, 추가 링크 이동 0건(Option A), `position_hint` 저장 가드 (`fixture_replay_test` 18/18, `sponsor_banner_test` 55/55, `mcp_contract_test` 20/20)
-- [x] **네이버 키워드 사전 검색 Fender/SDS·플레이스·인라인 AI 브리핑 대응·안전·표절 가드**: 최소 10~최대 15개 검증, 타인 본문 미열람(SERP 전용), `key` 그룹화+LCA 카드+`fontSize`/시맨틱 제목 점수화로 날짜 링크(`1일 전`/`12시간 전`) 탈취·`'오늘도 뜬 썬'` 날짜 오탐 차단, 단일 모듈 경계 고정(플레이스 인기 메뉴 순위 오추출 차단)+플레이스 리뷰 출처 분리+Fender 인라인 `div` AI 브리핑 추출, `<a href="#">` 동일 페이지 토글(외부 이동/`_blank` 차단), 25KiB 상한·`archive.copied_lines()` 구조적 사실 줄 예외+감상 복제 85% 차단 (`search_keywords_test` 16/16, `search_keywords_flow_test` 9/9, `archive_test` 22/22, `fixture_replay_test` 18/18)
-- [x] **초안 사진 캡션 린트 오탐 차단 & 36개 도구 계약 동기화**: `CAPTION_NARRATION` 20자 이하·무숫자·줄 전체 일치 엄격 앵커링으로 메뉴 가격·동선 사실 텍스트화 오탐 0건, `place_reviews.section_expressions` 6개 구역 구조화, 36개 MCP 도구 등록·지침 동기화 (`formatting_test`, `place_blog_test`, `gemini_writer_test`, `mcp_contract_test`)
+- [x] **네이버 키워드 사전 검색 Fender/SDS·플레이스·인라인 AI 브리핑·SERP 판세·토의 2,000자·안전·표절 가드**: 최소 10~최대 15개 검증, 타인 본문 미열람(SERP 전용), `key` 그룹화+LCA 카드+`fontSize`/시맨틱 제목 점수화로 날짜 링크(`1일 전`/`12시간 전`) 탈취·`'오늘도 뜬 썬'` 날짜 오탐 차단, 단일 모듈 경계 고정(플레이스 인기 메뉴 순위 오추출 차단)+플레이스 리뷰 출처 분리+Fender 인라인 `div` AI 브리핑 추출, `blog_exposed_keywords`(최신 7일 비중 정렬)·`clip_only_keywords` 판세 분리 및 `CouncilText(2,000자)` 토의 폴백 차단, 25KiB 상한·`archive.copied_lines()` 구조적 사실 줄 예외+감상 복제 85% 차단 (`search_keywords_test` 18/18, `search_keywords_flow_test` 9/9, `gemini_writer_test` 8/8, `archive_test` 22/22, `fixture_replay_test` 18/18)
+- [x] **초안 사진 캡션·인테리어 린트 오탐 차단 & 36개 도구 계약 동기화**: `CAPTION_NARRATION` 20자 이하·무숫자·줄 전체 일치 엄격 앵커링 + `is_photo_narration` 공간·인테리어 주어 분리(`유리잔`·`페이스트리` 음식 묘사 유지)로 메뉴 가격·동선·인테리어 사실 오탐 0건, `place_reviews.section_expressions` 6개 구역 구조화, 36개 MCP 도구 등록·지침 동기화 (`formatting_test` 92/92, `place_blog_test`, `gemini_writer_test`, `mcp_contract_test`)
 - [x] **비밀번호·쿠키·경로·구조 무결성**: 비밀번호·쿠키 미저장, `MEDIA_ROOTS` 외부 차단, 전 폴더 `README.md` 존재, `print()` 금지, `common/`·`mcp` 계층 격리 (`sponsor_banner_test`, `thumbnail_test`, `mcp_contract_test`)
 
 ---
@@ -92,14 +99,17 @@
 ---
 
 ## 5. 사람이 직접 확인할 통합 체크리스트 (L4 인수 테스트 · 미완료 항목만 표시)
-> 완료된 `[x]` 항목(Canva 썸네일 4/4, 하단 추천 링크 2/2, 협찬 배너 기본 3/4, 초안 캡션 탈피·`fill` 3줄 품질)은 [`history.md`](./history.md)에 아카이브하고 제거했습니다. 아래 **미완료 항목만** 다음 블로그 글 작성 시 점검하고 `[x]`로 표시해 주세요.
+> 완료된 `[x]` 항목(Canva 썸네일 4/4, 하단 추천 링크 2/2, 협찬 배너 기본 3/4, 초안 캡션 탈피·`fill` 3줄 품질, **5대 버그 수정 실포스팅 B-1**)은 [`history.md`](./history.md)에 아카이브하고 제거했습니다. 아래 **미완료 항목만** 다음 블로그 글 작성 시 점검하고 `[x]`로 표시해 주세요.
 
 ### A. 7개 협찬 체험단 배너 추출 · 전용 경로 안내 · 에디터 붙여넣기 *(진행 중)*
 - [ ] **포포몬 선정 캠페인 배너 자동 추출 및 에디터 붙여넣기 확인**: 포포몬 선정 캠페인 URL(예: `https://popomon.com/next/campaign/355998`) 전달 시 `fetch_sponsor_banner`가 `status="ok"`와 `bottomImgView/...` 배너(`banner_ref`)를 자동 추출하고, `write_post` 임시저장 시 네이버 에디터에 원본 외부 URL 배너가 정상 표시되는가?
-- [ ] **소형·Lazy·전용 경로 체험단 실사용 확인(강남맛집·리뷰노트·4BLOG·리뷰플레이스)** *(부분 확인 — `2026-12-13` 노말키친 혜화 실사용에서 **리뷰노트 `100×51` lazy WEBP 배너 자동 추출 + `clipboard_paste` 상단 임시저장 완료** · 강남맛집/4BLOG/리뷰플레이스 대기)*: 다음 협찬 글 작성 시 강남맛집(`86×35`)·4BLOG(하단 lazy) 배너가 `banner_not_found` 없이 추출되고, 리뷰플레이스 일반 공고(`/pr/?id=...`) 전달 시 추가 이동 없이 `&request=wrv` 리뷰등록 URL 안내가 나오며 `wrv` URL 전달 시 상단(`top`) 배너가 정상 추출되는가?
+- [ ] **소형·Lazy·전용 경로 체험단 실사용 확인(강남맛집·리뷰노트·4BLOG·리뷰플레이스)** *(부분 확인 — `2026-12-13` 노말키친 혜화 + `2026-12-14` 밤의한잔 1·2차 실사용에서 **리뷰노트 `100×51` lazy WEBP 배너 자동 추출 + `clipboard_paste` 상단 임시저장 3회 연속 완료** · 강남맛집/4BLOG/리뷰플레이스 대기)*: 다음 협찬 글 작성 시 강남맛집(`86×35`)·4BLOG(하단 lazy) 배너가 `banner_not_found` 없이 추출되고, 리뷰플레이스 일반 공고(`/pr/?id=...`) 전달 시 추가 이동 없이 `&request=wrv` 리뷰등록 URL 안내가 나오며 `wrv` URL 전달 시 상단(`top`) 배너가 정상 추출되는가?
 
-### B. 네이버 키워드 사전 검색 · 검수 오탐 · 썸네일 빈 뱃지 수정 실사용 확인 *(라이브 3키워드 재검증 통과 · 다음 실포스팅 최종 확인 대기)*
-- [ ] **다음 실포스팅(10~15개 키워드)에서 5대 버그 수정 체감 확인** *(라이브 사전 확인 완료 — `2026-12-14` 실제 네이버 3키워드 재검증에서 `혜화역 파스타` 내 글 2위·`'오늘도 뜬 썬'` 날짜 `'5일 전'`, `노말키친 혜화` AI 브리핑 요약 3건+출처 12건·메뉴 순위 혼입 0건, `대학로 데이트 코스` Fender 인라인 AI 브리핑 요약 3건, `leading_keywords` 정상 집계 확인)*: 다음 실제 블로그 글 작성 시 ① 10~15개 사전 검색에서 `leading_keywords`·AI 브리핑·출처가 오염 없이 수집되고, ② 메뉴 가격(`16,000원`)·브레이크타임(`15:00~17:00`)·매장 내부 `'나란히 붙어'` 묘사에 치명 오탐이 없으며, ③ 썸네일 `badge_text=""` 시 불필요한 `'국내여행'` 배지가 뜨지 않는가?
+### B. 500자 토의 폴백 해결 · SERP 판세(`blog_exposed_keywords`) 제목 반영 실사용 확인 *(완료)*
+- [x] **마케팅 토의 1·2라운드 정상 완주 및 네이버 SERP 판세 제목 정밀 반영 확인** *(검증 완료 — `2026-12-14` `밤의한잔` v2 풀 파이프라인 실포스팅)*:
+  - ① **토의 500자 폴백 완전 해소**: `discuss_post_plan` 1라운드(`disc_cde230d3c89f4c68`)가 폴백 없이 `status="ready"`, `consensus_ready=true`로 정상 합의 완료, 수정 토의(`rev_f62ebdc5e83241b6`)도 1라운드 합의 완료.
+  - ② **네이버 SERP 판세 제목·전략 정밀 반영**: 24h 캐시 삭제 후 14개 키워드 실시간 재검색(`kwsearch_29d172f6bec0`, `cache_hits=0`)에서 `blog_exposed_keywords` 1~6위(`일산 크리스마스 술집` 9/10, `일산 크리스마스 데이트` 9/10+AI 브리핑, `밤리단길 데이트` 5/10 등)와 `clip_only_keywords` 8개(`밤리단길술집`·`정발산 술집` 등)가 자동 분리돼, 최종 제목(`🍷 FOOD.zip | 일산 크리스마스 술집 밤의한잔, 밤리단길 데이트 5만원 세트와 주차 팁`)에 통합검색 블로그 상단 노출 핵심어가 정밀 반영됨.
+  - ③ **`PHOTO_NARRATION` 인테리어 오탐 0건 & 임시저장 검증 통과**: 1·2차 원고에서 매장 인테리어 줄(`미니 트리 조명이 하나씩 올라가 있어요`, `캠핑의자가 놓인 테라스 공간`, `토끼 인형 장식`) 오탐 **0건**, 치명 항목 **0건**, 무수정(`changed=0, kept=101`) 상태로 스마트에디터 ONE 임시저장 완료(`saved_confirmed=true`, 119문장 `verify.ok=true`, 48/48 블록, 32장+영상 1편). *(경미 관찰 1건: `<글 폴더>/썸네일/` 생성 후 `list_folders` 후보에 `밤의한잔(26.12.11)/썸네일`이 함께 노출되는 엣지케이스 확인 — 추후 `썸네일` 하위 폴더 제외 개선 후보)*
 
 ### C. 토큰 원장 계측 · 5대 하네스 토큰 절감 · 2개 서버 프로필 분리 실사용 확인 *(부분 확인)*
-- [ ] **`check_setup` 토큰 원장 집계 · `blog`/`youtube` 2개 서버 분리 및 체감 소모 확인** *(부분 확인 — `2026-12-13` 실사용에서 `check_setup` 원장 집계·`MCP 도구 프로필` 표시·`get_style_guide` 경량 요약(`4,545자`)·`view_images` `512px→1024px` 2단계·`45초` 롱폴링·`agy_acp` 실시간 원장 기록 LIVE 통과 / Claude Desktop `claude_desktop_config.json` 2개 서버 재시작 확인 대기)*: `claude_desktop_config.json`에 `naver-blog`(`blog`)와 `naver-blog-youtube`(`youtube`)를 등록해 재시작한 뒤, 블로그 대화(`naver-blog`만 ON)에서 `check_setup`에 `MCP 도구 프로필: blog` 및 `토큰 원장 (최근 24시간)`이 정상 표시되고, `/sync-youtube` 대화·예약(`naver-blog-youtube`만 ON)에서 유튜브 6개 도구만 깔끔하게 노출·동작하는가?
+- [ ] **`check_setup` 토큰 원장 집계 · `blog`/`youtube` 2개 서버 분리 및 체감 소모 확인** *(부분 확인 — `2026-12-13`·`2026-12-14` `밤의한잔` 1·2차 실포스팅에서 `MCP_TOOL_PROFILE=blog`(31개 도구) 단독 풀 파이프라인·`check_setup` 실시간 원장 집계(`최근 24h 102건 · MCP 78회`, `하루 임시저장 2/10건`)·`get_style_guide` 경량 요약·`view_images` `512px→1024px` 2단계·`45초` 롱폴링 LIVE 통과 / Claude Desktop `naver-blog-youtube`(`youtube` 프로필 6개 도구) 재시작 및 Claude 사용량 게이지 비교 확인 대기)*: `claude_desktop_config.json`에 `naver-blog`(`blog`)와 `naver-blog-youtube`(`youtube`)를 등록해 재시작한 뒤, 블로그 대화(`naver-blog`만 ON)에서 `check_setup`에 `MCP 도구 프로필: blog` 및 `토큰 원장 (최근 24시간)`이 정상 표시되고, `/sync-youtube` 대화·예약(`naver-blog-youtube`만 ON)에서 유튜브 6개 도구만 깔끔하게 노출·동작하는가?
