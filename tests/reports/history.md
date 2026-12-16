@@ -8,7 +8,9 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
-| `2026-12-14 16:19` | [실사용(`밤의한잔`) 발견 3대 구조 버그 수정 (토의 500자 폴백·SERP 판세 제목 반영·인테리어 린트 오탐)](#2026-12-14-1619--실사용밤의한잔-발견-3대-구조-버그-수정-토의-500자-폴백serp-판세-제목-반영인테리어-린트-오탐) | 자동 통과 · Plan/Diff 1R `APPROVE` · L4 대기 |
+| `2026-12-16 20:59` | [`cloudflared` 일회용 터널 도달성 미검증 성공 반환 및 좀비 터널 맹목 재사용 수정](#2026-12-16-2059--cloudflared-일회용-터널-도달성-미검증-성공-반환-및-좀비-터널-맹목-재사용-수정) | 자동 통과 · Plan/Diff 1R `APPROVE` · L4 대기 |
+| `2026-12-16 20:46` | [NAT64(`64:ff9b::/96`) 네트워크 강남맛집·Canva SSRF 사설 IP 오탐 수정](#2026-12-16-2046--nat6464ff9b96-네트워크-강남맛집canva-ssrf-사설-ip-오탐-수정) | 자동 통과 · Plan 1R · Diff 2R `APPROVE` · L4 대기 |
+| `2026-12-14 16:19` | [실사용(`밤의한잔`) 발견 3대 구조 버그 수정 (토의 500자 폴백·SERP 판세 제목 반영·인테리어 린트 오탐)](#2026-12-14-1619--실사용밤의한잔-발견-3대-구조-버그-수정-토의-500자-폴백serp-판세-제목-반영인테리어-린트-오탐) | 자동 통과 · L4 통과 완료 |
 | `2026-12-14 01:36` | [실사용 5대 버그 구조적 근본 수정 (SERP 경계·제목 점수화·표절 골격·메타 능동화·빈 뱃지)](#2026-12-14-0136--실사용-5대-버그-구조적-근본-수정-serp-경계제목-점수화표절-골격메타-능동화빈-뱃지) | 자동 통과 · L4 통과 완료 (B-1) |
 | `2026-12-13 20:15` | [단일 코드베이스 멀티 프로필 MCP 서버 분리 (`blog` 31개 / `youtube` 6개)](#2026-12-13-2015--단일-코드베이스-멀티-프로필-mcp-서버-분리-blog-31개--youtube-6개) | 자동 통과 · L4 확인 대기 |
 | `2026-12-13 19:51` | [Batch 3: 네이버 키워드 사전 검색 Fender/SDS 실환경 3대 버그 수정](#2026-12-13-1951--batch-3-네이버-키워드-사전-검색-fendersds-실환경-3대-버그-수정) | 자동 통과 · L4 확인 대기 |
@@ -25,6 +27,77 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-16 20:59 — `cloudflared` 일회용 터널 도달성 미검증 성공 반환 및 좀비 터널 맹목 재사용 수정
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: Claude Desktop에서 Canva 썸네일 제작을 3번 연속 시도했지만 Canva가 매번 맥의 사진 주소에서 파일을 내려받지 못하고 멈췄습니다. `server.log`와 실제 DNS를 측정해 보니 **외부 Cloudflare 퀵 터널 DNS 장애(`NXDOMAIN`)** 상황에서 우리 코드의 **오류 은폐(침묵 성공) + 좀비 자원 맹목 재사용** 2가지 버그가 겹쳐 정상 폴백(`manual_drag`)을 막고 있었습니다.
+
+1. **실측으로 확인한 외부 원인**: `cloudflared`가 `*.trycloudflare.com` 주소를 발급하고 엣지(`icn05`/`icn01`) 연결까지 맺었지만, Cloudflare 권한 DNS(`kevin.ns.cloudflare.com`)가 10초 뒤에도 Google `8.8.8.8`·Cloudflare `1.1.1.1` 양쪽에 `Status=3 (NXDOMAIN)`만 응답해 외부에서 아예 접속할 수 없는 상태였습니다.
+2. **버그 1 — 도달 실패 시 침묵 성공 반환 (`thumbnail.py` `_start_cloudflared`)**: `server.log` 기준 `20:41:35→20:42:12`(36.5초) 동안 `HEAD 200` 확인이 **0건**으로 타임아웃됐는데도 예외를 던지지 않고 마지막 `return base_url`로 **죽은 주소를 성공처럼 반환**했습니다.
+3. **버그 2 — 좀비 터널 맹목 재사용 (`thumbnail.py` `start_oneshot_photo_tunnel_sync`)**: Canva가 내려받기에 실패해 재시도(`20:42:30`, `20:44:15`)했을 때 `refresh_ttl()`이 프로세스가 살아 있는지만 보고 실제 `HEAD 200` 연결 확인 없이 **2ms 만에 같은 죽은 주소를 `"재사용"`으로 반복 반환**했습니다.
+
+### 어떻게 고쳤나요?
+- **공용 `HEAD` 도달성 확인 헬퍼 추출 (`_probe_tunnel_head`)**: GET 쿼터(최대 5회)를 전혀 소모하지 않는 `HEAD` 200 확인 함수를 뽑아 시작 루프와 재사용 분기 양쪽에서 공유했습니다.
+- **실패를 숨기지 않고 즉시 폴백(`_start_cloudflared`)**: 초기 DNS 유예(`TUNNEL_DNS_PROPAGATION_SEC`) 후 DoH와 `HEAD` 프로브를 돌리되, 제한 시간 내 `HEAD 200`을 받지 못하면 죽은 URL을 반환하지 않고 `RuntimeError`를 발생시켜 즉시 프로세스를 정리하고 기존 **`manual_drag` 폴백**(Canva 디자인 틀 먼저 생성 + 사진 드래그 안내)으로 전환되게 고쳤습니다. 프로브 도중 `cloudflared` 프로세스가 죽으면 남은 시간을 기다리지 않고 즉시 탈출합니다.
+- **재사용 전 실제 도달성 확인 (`start_oneshot_photo_tunnel_sync`)**: `refresh_ttl()`로 쿼터를 초기화한 직후 `_probe_tunnel_head()`로 실제 `HEAD 200`을 확인하고, 응답이 없으면 좀비 터널을 즉시 닫고 새 터널을 생성(실패 시 `manual_drag`)하도록 수정했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: **Claude Opus 5.5** Plan 1R `APPROVE`(in 2 / cache_create 19,883 / out 1,447 tok, \$0.188) · Diff 1R `APPROVE`(in 2 / cache_create 49,818 / out 1,486 tok, \$0.429)
+- Plan/Diff 1R 모두 차단 결함 0건으로 승인되었으며, 리뷰어가 짚은 단순화·테스트 정밀화 3건을 즉시 반영했습니다:
+  1. `_probe_tunnel_head()`를 불필요한 옵션 없이 기존 `HEAD` 루프 로직만 추출해 단순하게 유지하고, 재사용 실패 분기의 중복 `close_active_tunnel()` 호출 1줄을 정리.
+  2. `HEAD` 프로브가 최대 5회 `GET` 쿼터를 소모하지 않음을 `OneShotImageServer.do_HEAD`와 `refresh_ttl()` 호출 순서로 재확인하고, 실제 Cloudflare `NXDOMAIN` 상황은 Mock 경계임을 [`latest_report.md`](./latest_report.md) L4 체크리스트에 명시.
+  3. 4-3 회귀 테스트에서 `start_timeout_sec` 덮어쓰기 안전화 및 폴백 사유(`"도달 확인 실패"`) 문자열 검증을 추가해 무관한 예외로 우연히 통과할 여지를 차단.
+
+### 검증 및 테스트 결과
+- **Failure-First 회귀 검증**: `thumbnail_flow_test` 4-2(좀비 터널 맹목 재사용 차단)·4-3(`HEAD` 도달 실패 시 `manual_drag` 폴백 + 프로세스 정리) 2건 추가 → 수정 전 17/19 FAIL 확인 → 수정 후 **19/19 PASS**.
+- **전체 V-모델 무결성 테스트 (`run_integrity.py --write-report`)**: **PASS 18 / FAIL 0 / SKIP 1** (`ruff` · L1 7종 · L2 8종 · L3 계약 21/21 · 픽스처 18/18).
+- **Mock 한계**: 실제 `trycloudflare.com` DNS 장애/복구 환경에서의 Claude Desktop `manual_drag` 전환 및 정상 자동 업로드는 [`latest_report.md`](./latest_report.md) L4 체크리스트에서 최종 확인합니다.
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 리뷰 토큰 기록)</summary>
+
+- 수정: `src/naver_blog_writer/core/writing/thumbnail.py`, `tests/integration/thumbnail_flow_test.py`, `tests/reports/latest_report.md`, `tests/reports/history.md`
+- 리뷰어(`claude-opus-5-5`): Plan R1 \$0.188 (16s) · Diff R1 \$0.429 (18s)
+
+</details>
+
+---
+
+## 2026-12-16 20:46 — NAT64(`64:ff9b::/96`) 네트워크 강남맛집·Canva SSRF 사설 IP 오탐 수정
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: IPv6/NAT64가 켜진 네트워크(휴대폰 핫스팟·통신사 DNS64 등)에서 정상 공개 사이트인 강남맛집 캠페인 페이지(`https://xn--939au0g4vj8sq.net/cp/?id=2370851`)를 열려고 하자, 서버 내부 SSRF 보안 검사가 **"사설·로컬·메타데이터 주소라 접근 불가"**라며 오탐 차단했습니다.
+
+- **진짜 원인(실환경 DNS 실측)**: macOS의 `socket.getaddrinfo("xn--939au0g4vj8sq.net", 443)`는 정상 공인 IPv4(`222.239.248.179`)뿐 아니라, IPv4 주소를 IPv6 형식으로 감싼 **NAT64 합성 주소(`64:ff9b::deef:f8b3`)**도 함께 돌려줍니다. 쉽게 말해 정상 외부 주소에 "IPv6 번역 봉투(`64:ff9b::/96`)"가 씌워져 온 셈인데, Python 표준 `ipaddress` 모듈이 이 번역 봉투 대역 전체를 `is_reserved=True`(예약 대역)로 표시하기 때문에 기존 `_is_forbidden_ip()`가 봉투 안의 실제 주소를 열어 보지 않고 곧장 사설/예약 주소로 차단했습니다. 같은 로직을 쓰는 Canva 썸네일 다운로드(`thumbnail.py`)도 동일한 오탐 위험이 있었습니다.
+
+### 어떻게 고쳤나요?
+- **봉투를 열어 실제 IPv4를 검사(언래핑 + `not is_global` 강화)**: `sponsor_banner.py`와 `thumbnail.py`의 `_is_forbidden_ip()`에서 IPv6 주소가 RFC 6052 공인 NAT64 대역(`64:ff9b::/96`)이거나 IPv4-mapped(`::ffff:0:0/96`)이면 **하위 32비트 내장 IPv4를 꺼내서** 다시 검사하도록 고쳤습니다.
+  - 정상 공인 IPv4를 감싼 주소(`64:ff9b::deef:f8b3` → `222.239.248.179`)는 **허용**합니다.
+  - 반대로 공격자가 NAT64 봉투 안에 루프백(`64:ff9b::7f00:1`), 클라우드 메타데이터(`64:ff9b::a9fe:a9fe`), 사설망(`64:ff9b::a00:1`), 통신사 공유 대역 CGNAT(`64:ff9b::6440:1`, `100.64.0.1`)을 숨겨 넣거나 로컬 전용 NAT64(`64:ff9b:1::/48`)를 쓰면 **`not addr.is_global`** 조건까지 더해져 모두 **차단**합니다.
+  - 차단 시 원인을 바로 추적할 수 있도록 쿼리 없이 `host`·`ip`만 경고 로그로 남깁니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: **Claude Opus 5.5** (`--set-claude-exhausted false` 복귀) Plan 1R `APPROVE`(in 2 / cache_create 20,754 / out 1,856 tok, \$0.203) · Diff 1R `REVISE`(in 2 / cache_create 27,244 / out 2,640 tok, \$0.271) → Diff 2R `APPROVE`(in 2 / cache_create 41,866 / out 1,011 tok, \$0.355)
+- **코드 보안 로직**: Plan 1R에서 6to4(`2002::/16`)의 Python 버전별(3.10~3.11 vs 3.12.4+) 판정 차이와 차단 로그 쿼리 제외 지침을 반영해 코드 구현 자체는 Diff 1R에서 결함 0건으로 검증됐습니다.
+- **Diff 1R `blocking` 1건 (절차 누락 포착)**: 코드·테스트만 먼저 Diff 리뷰에 올리고 `tests/reports/history.md`와 `tests/reports/latest_report.md`의 Mock 한계·L4 체크리스트를 함께 갱신하지 않은 점을 정확히 지적받아, 두 리포트에 실환경 장애 원인·Failure-First 기록·Mock 한계(`_resolve_host_ips` 패치 경계)·L4 체크 항목을 반영하고 `thumbnail.py` NAT64 분기 주석(Nit)까지 보완한 뒤 Diff 2R을 통과했습니다.
+
+### 검증 및 테스트 결과
+- **Failure-First 회귀 검증**: 수정 전 `thumbnail_test`(`64:ff9b::6812:a14`·`100.64.0.1` FAIL) 및 `mcp_contract_test` 불변식 2-2 FAIL 확인 → 수정 후 `thumbnail_test` **22/22 PASS**, `sponsor_banner_test` **57/57 PASS**, `mcp_contract_test` **21/21 PASS**.
+- **전체 V-모델 무결성 테스트 (`run_integrity.py --write-report`)**: **PASS 18 / FAIL 0 / SKIP 1** (`ruff` · L1 7종 · L2 8종 · L3 계약 21/21 · 픽스처 18/18).
+- **실환경 DNS 검증**: 현재 NAT64 맥 환경에서 `sponsor_banner.validate_external_url_sync("https://xn--939au0g4vj8sq.net/cp/?id=2370851")` 정상 통과 확인.
+- **Mock 한계**: 자동 테스트는 `_resolve_host_ips` 패치로 NAT64/IPv4-mapped를 검증했으므로, 실제 NAT64 네트워크에서 Claude Desktop `fetch_sponsor_banner` → Chrome 페이지 진입·배너 추출 end-to-end는 [`latest_report.md`](./latest_report.md) L4 체크리스트에서 최종 확인합니다.
+- **완료 아카이브된 L4 항목**: 직전 `2026-12-14` `밤의한잔` v2 풀 파이프라인 실포스팅으로 검증 완료된 `[x]` 항목(500자 토의 폴백 해소·SERP 판세 제목 반영·`PHOTO_NARRATION` 인테리어 오탐 0건)을 아카이브 반영.
+
+<details>
+<summary>기술 상세 보기 (변경 파일 · 리뷰 토큰 기록)</summary>
+
+- 수정: `src/naver_blog_writer/core/analysis/sponsor_banner.py`, `src/naver_blog_writer/core/writing/thumbnail.py`, `tests/unit/thumbnail_test.py`, `tests/integration/sponsor_banner_test.py`, `tests/system/mcp_contract_test.py`, `tests/reports/latest_report.md`, `tests/reports/history.md`
+- 리뷰어(`claude-opus-5-5`): Plan R1 \$0.203 (22s) · Diff R1 \$0.271 (28s) · Diff R2 \$0.355 (12s)
+
+</details>
 
 ---
 

@@ -121,13 +121,24 @@ _FORMAT_TO_EXT = {
 
 # ---------------------------------------------------------------- URL · SSRF 검증
 
+_NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+
+
 def _is_forbidden_ip(ip_str: str) -> bool:
     try:
         addr = ipaddress.ip_address(ip_str)
     except ValueError:
         return True
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        elif addr in _NAT64_WELL_KNOWN_PREFIX:
+            # RFC 6052 Well-Known Prefix(64:ff9b::/96)는 Python ipaddress에서 is_reserved=True로 분류되므로
+            # 하위 32비트 내장 IPv4를 꺼내 공인 여부와 사설·루프백·메타데이터·CGNAT 차단을 정확히 판정합니다.
+            addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
     return bool(
-        addr.is_private
+        not addr.is_global
+        or addr.is_private
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_multicast
@@ -172,6 +183,7 @@ def validate_external_url_sync(url: str) -> str:
         raise ValueError(f"호스트의 IP 주소를 확인할 수 없습니다: {host}")
     for ip in ips:
         if _is_forbidden_ip(ip):
+            log.warning("SSRF 차단: host=%s, ip=%s", host, ip)
             raise ValueError(f"보안상 사설·로컬·메타데이터 주소에는 접근할 수 없습니다: {host}")
     return raw
 

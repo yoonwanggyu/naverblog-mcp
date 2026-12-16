@@ -384,6 +384,39 @@ async def main() -> int:
             pass
     check("SSRF URL 차단(비허용 스킴·루프백·사설·메타데이터·자격증명)", blocked_all)
 
+    # 1-1. NAT64(64:ff9b::/96)·IPv4-mapped(::ffff:0:0/96) 공인 IP 허용 및 사설/메타데이터/CGNAT 내장 차단
+    gn_url = "https://xn--939au0g4vj8sq.net/cp/?id=2370851"
+    with patch.object(sb, "_resolve_host_ips", return_value=["64:ff9b::deef:f8b3", "222.239.248.179"]):
+        nat64_pub_ok = sb.validate_external_url_sync(gn_url) == gn_url
+    with patch.object(sb, "_resolve_host_ips", return_value=["::ffff:222.239.248.179"]):
+        v4mapped_pub_ok = sb.validate_external_url_sync(gn_url) == gn_url
+    check(
+        "NAT64(64:ff9b::/96)·IPv4-mapped 공인 IPv4 합성 주소 허용(강남맛집 실환경 재현)",
+        nat64_pub_ok and v4mapped_pub_ok,
+    )
+    nat64_bad_ips = [
+        "100.64.0.1",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b::a00:1",
+        "64:ff9b::c0a8:101",
+        "64:ff9b::6440:1",
+        "64:ff9b:1::deef:f8b3",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+        "::ffff:100.64.0.1",
+    ]
+    nat64_bad_blocked = True
+    for bad_ip in nat64_bad_ips:
+        with patch.object(sb, "_resolve_host_ips", return_value=[bad_ip]):
+            try:
+                sb.validate_external_url_sync(gn_url)
+                nat64_bad_blocked = False
+                check("NAT64/CGNAT 사설 차단", False, f"통과됨: {bad_ip}")
+            except ValueError:
+                pass
+    check("NAT64·IPv4-mapped 내장 사설·루프백·메타데이터·CGNAT 및 RFC 8215 로컬 NAT64 차단", nat64_bad_blocked)
+
     # 2. HTML 화이트리스트 재조립 (XSS/속성 탈출 방지)
     safe_html = sb.build_banner_html(
         'https://cdn.example.com/a.jpg?x=1&y=2',

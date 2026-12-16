@@ -410,7 +410,22 @@ def main() -> int:
                     pass
         check("비HTTPS·타 도메인·스푸핑·자격증명·CRLF·로컬 URL 전면 차단", bad_rejected)
 
-        ssrf_ips = ["127.0.0.1", "10.0.0.5", "172.16.0.1", "192.168.1.1", "169.254.169.254", "::1"]
+        ssrf_ips = [
+            "127.0.0.1",
+            "10.0.0.5",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "::1",
+            "64:ff9b::7f00:1",
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b::a00:1",
+            "64:ff9b::6440:1",
+            "64:ff9b:1::6812:a14",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+        ]
         ssrf_blocked = True
         for ip in ssrf_ips:
             with patch.object(thumbnail, "_resolve_host_ips", return_value=[ip]):
@@ -419,7 +434,19 @@ def main() -> int:
                     ssrf_blocked = False
                 except ValueError:
                     pass
-        check("Canva 도메인 사설·루프백·메타데이터 DNS 리바인딩 SSRF 차단", ssrf_blocked)
+        check("Canva 도메인 사설·루프백·메타데이터·CGNAT·NAT64 사설 DNS 리바인딩 SSRF 차단", ssrf_blocked)
+
+        with patch.object(thumbnail, "_resolve_host_ips", return_value=["64:ff9b::6812:a14", "104.18.10.20"]):
+            nat64_ok = (
+                thumbnail.validate_canva_export_url_sync("https://export-download.canva.com/a.png")
+                == "https://export-download.canva.com/a.png"
+            )
+        with patch.object(thumbnail, "_resolve_host_ips", return_value=["::ffff:104.18.10.20"]):
+            v4mapped_ok = (
+                thumbnail.validate_canva_export_url_sync("https://export-download.canva.com/a.png")
+                == "https://export-download.canva.com/a.png"
+            )
+        check("Canva 도메인 NAT64(64:ff9b::/96)·IPv4-mapped 공인 IPv4 합성 주소 허용", nat64_ok and v4mapped_ok)
 
     failed = [n for n, ok, _ in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} 통과")

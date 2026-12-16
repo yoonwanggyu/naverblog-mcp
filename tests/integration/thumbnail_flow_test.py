@@ -411,9 +411,26 @@ async def run() -> int:
             def close(self) -> None:
                 self._closed = True
 
+        class _FakeHead200:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        created_tunnels: list[_FakeAliveTunnel] = []
+
+        class _TrackedFakeTunnel(_FakeAliveTunnel):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                created_tunnels.append(self)
+
         thumbnail.close_active_tunnel()
         with patch.object(thumbnail, "find_cloudflared", return_value="/opt/homebrew/bin/cloudflared"), \
-                patch.object(thumbnail, "OneShotCloudflaredTunnel", _FakeAliveTunnel):
+                patch.object(thumbnail, "OneShotCloudflaredTunnel", _TrackedFakeTunnel), \
+                patch.object(thumbnail.urllib.request, "urlopen", return_value=_FakeHead200()):
             t1 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_2, photo_3], layout_mode="split_4")
             t2 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_3, photo_2], layout_mode="split_4")
             t3 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_2, photo_4], layout_mode="split_4")
@@ -427,6 +444,86 @@ async def run() -> int:
             and t3.get("reused") is not True
             and t4.get("reused") is not True,
             f"spawns={len(spawn_keys)}",
+        )
+
+        # 4-2. 좀비 터널(프로세스 살아 있으나 HEAD 도달 불가)은 재사용하지 않고 종료 후 새 터널 생성
+        created_tunnels.clear()
+        spawn_keys.clear()
+        thumbnail.close_active_tunnel()
+        with patch.object(thumbnail, "find_cloudflared", return_value="/opt/homebrew/bin/cloudflared"), \
+                patch.object(thumbnail, "OneShotCloudflaredTunnel", _TrackedFakeTunnel):
+            tz1 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, layout_mode="full")
+            first_t = created_tunnels[0]
+            with patch.object(
+                thumbnail.urllib.request,
+                "urlopen",
+                side_effect=urllib.error.URLError("nodename nor servname provided"),
+            ):
+                tz2 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, layout_mode="full")
+            first_closed_by_guard = first_t._closed
+        thumbnail.close_active_tunnel()
+        check(
+            "좀비 터널 도달 불가 시 맹목 재사용 차단: 기존 터널 종료 후 새 터널 생성",
+            tz2.get("reused") is False
+            and tz2["upload_url"] != tz1["upload_url"]
+            and first_closed_by_guard is True
+            and len(created_tunnels) == 2,
+            f"reused={tz2.get('reused')}, closed={first_closed_by_guard}, count={len(created_tunnels)}",
+        )
+
+        # 4-3. _start_cloudflared에서 HEAD 200 도달 확인이 타임아웃되면 죽은 URL 반환 금지 → manual_drag 폴백 + 프로세스 정리
+        class _DeadDnsFakeProc:
+            def __init__(self):
+                self.stdout = io.StringIO("")
+                self.stderr = io.StringIO(
+                    "INF | https://dead-nxdomain.trycloudflare.com |\n"
+                    "INF Registered tunnel connection connIndex=0\n"
+                )
+                self.terminated = False
+                self._rc: int | None = None
+
+            def poll(self):
+                return self._rc
+
+            def terminate(self):
+                self.terminated = True
+                self._rc = 0
+
+            def wait(self, timeout=None):
+                self._rc = 0
+                return 0
+
+            def kill(self):
+                self.terminated = True
+                self._rc = -9
+
+        fake_proc = _DeadDnsFakeProc()
+        orig_tunnel_cls = thumbnail.OneShotCloudflaredTunnel
+        thumbnail.close_active_tunnel()
+        with patch.object(thumbnail, "find_cloudflared", return_value="/opt/homebrew/bin/cloudflared"), \
+                patch.object(
+                    thumbnail,
+                    "OneShotCloudflaredTunnel",
+                    side_effect=lambda *a, **kw: orig_tunnel_cls(*a, **{**kw, "start_timeout_sec": 0.25}),
+                ), \
+                patch.object(thumbnail.subprocess, "Popen", return_value=fake_proc), \
+                patch.object(thumbnail, "_wait_cloudflare_doh_ready", return_value=False), \
+                patch.object(thumbnail, "TUNNEL_DNS_PROPAGATION_SEC", 0.0), \
+                patch.object(
+                    thumbnail.urllib.request,
+                    "urlopen",
+                    side_effect=urllib.error.URLError("nodename nor servname provided"),
+                ):
+            dead_res = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, layout_mode="full")
+            term_before_cleanup = fake_proc.terminated
+        thumbnail.close_active_tunnel()
+        check(
+            "cloudflared HEAD 도달 실패 시 죽은 URL 반환 금지 → manual_drag 폴백 및 프로세스 정리",
+            dead_res["tunnel_mode"] == "manual_drag"
+            and dead_res["upload_url"] is None
+            and "도달 확인 실패" in (dead_res.get("note") or "")
+            and term_before_cleanup is True,
+            f"mode={dead_res.get('tunnel_mode')}, url={dead_res.get('upload_url')}, term={term_before_cleanup}",
         )
 
         # 5. import_canva_thumbnail 통합 검증

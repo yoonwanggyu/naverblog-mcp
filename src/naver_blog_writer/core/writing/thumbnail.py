@@ -2194,6 +2194,22 @@ def _wait_cloudflare_doh_ready(host: str, deadline: float) -> bool:
     return False
 
 
+def _probe_tunnel_head(url: str, timeout_sec: float = 5.0) -> tuple[bool, str]:
+    """일회용 터널 HTTPS URL에 HEAD 요청을 보내 HTTP 200 도달 여부를 확인합니다(GET 쿼터 비소모)."""
+    try:
+        req = urllib.request.Request(
+            url,
+            method="HEAD",
+            headers={"User-Agent": "naver-blog-writer/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            if resp.status == 200:
+                return True, ""
+            return False, f"HTTP {resp.status}"
+    except Exception as e:
+        return False, str(e)
+
+
 class OneShotCloudflaredTunnel:
     """로컬 대표사진(또는 확인된 분할 배경) 1장을 120초·최대 5회 GET 한정 HTTPS URL로 열어 주는 일회용 cloudflared 터널."""
 
@@ -2298,23 +2314,31 @@ class OneShotCloudflaredTunnel:
             if url_ev.is_set() and reg_ev.is_set():
                 base_url = found_url[0]
                 host = (urlparse(base_url).hostname or "").strip()
+                wait_dns = min(TUNNEL_DNS_PROPAGATION_SEC, max(0.0, deadline - time.monotonic()))
+                if wait_dns > 0:
+                    time.sleep(wait_dns)
                 if host:
                     _wait_cloudflare_doh_ready(host, min(deadline, time.monotonic() + 12.0))
-                time.sleep(TUNNEL_DNS_PROPAGATION_SEC)
                 probe_url = f"{base_url}{self.server.expected_path}"
+                last_probe_err = ""
                 while time.monotonic() < deadline:
-                    try:
-                        req = urllib.request.Request(
-                            probe_url,
-                            method="HEAD",
-                            headers={"User-Agent": "naver-blog-writer/1.0"},
-                        )
-                        with urllib.request.urlopen(req, timeout=6) as resp:
-                            if resp.status == 200:
-                                return base_url
-                    except Exception:
-                        time.sleep(1.5)
-                return base_url
+                    ok, probe_err = _probe_tunnel_head(probe_url, timeout_sec=6.0)
+                    if ok:
+                        return base_url
+                    last_probe_err = probe_err
+                    if self._proc.poll() is not None:
+                        exited_early = True
+                        break
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
+                        break
+                    time.sleep(min(1.5, rem))
+                if exited_early:
+                    break
+                raise RuntimeError(
+                    f"cloudflared 일회용 터널 공인 주소 도달 확인 실패({timeout_sec:.0f}초 초과): "
+                    f"{(last_probe_err or 'DNS 미전파 또는 HTTP 200 미응답')[:220]}"
+                )
             if self._proc.poll() is not None:
                 exited_early = True
                 break
@@ -2384,20 +2408,23 @@ def start_oneshot_photo_tunnel_sync(
     with _active_tunnel_lock:
         existing = _active_tunnel
     if existing is not None and existing.source_key == source_key and existing.refresh_ttl(ttl_sec):
-        log.info("Canva 업로드용 기존 일회용 cloudflared 터널 재사용 (TTL=%ds 연장, 429 방지)", ttl_sec)
-        return {
-            "tunnel_mode": "cloudflared_oneshot",
-            "upload_url": existing.upload_url,
-            "cloudflared_installed": True,
-            "reused": True,
-            "composed_split": is_split,
-            "ttl_sec": ttl_sec,
-            "max_gets": TUNNEL_MAX_GETS,
-            "note": (
-                f"이미 열려 있는 대표사진 일회용 HTTPS URL을 재사용합니다({ttl_sec}초 연장). "
-                "Canva MCP의 upload-asset-from-url로 업로드하세요."
-            ),
-        }
+        ok, probe_err = _probe_tunnel_head(existing.upload_url, timeout_sec=5.0)
+        if ok:
+            log.info("Canva 업로드용 기존 일회용 cloudflared 터널 재사용 (도달성 확인 완료, TTL=%ds 연장, 429 방지)", ttl_sec)
+            return {
+                "tunnel_mode": "cloudflared_oneshot",
+                "upload_url": existing.upload_url,
+                "cloudflared_installed": True,
+                "reused": True,
+                "composed_split": is_split,
+                "ttl_sec": ttl_sec,
+                "max_gets": TUNNEL_MAX_GETS,
+                "note": (
+                    f"이미 열려 있는 대표사진 일회용 HTTPS URL을 재사용합니다({ttl_sec}초 연장). "
+                    "Canva MCP의 upload-asset-from-url로 업로드하세요."
+                ),
+            }
+        log.warning("기존 cloudflared 터널 도달성 확인 실패(%s) — 종료 후 새 터널로 재시도", probe_err or "응답 없음")
 
     close_active_tunnel()
     cf_bin = find_cloudflared()
@@ -2457,14 +2484,23 @@ def start_oneshot_photo_tunnel_sync(
 
 # ---------------------------------------------------------------- Canva 내보내기 안전 다운로드 (화이트리스트 + SSRF 차단)
 
+_NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+
 
 def _is_forbidden_ip(ip_str: str) -> bool:
     try:
         addr = ipaddress.ip_address(ip_str)
     except ValueError:
         return True
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        elif addr in _NAT64_WELL_KNOWN_PREFIX:
+            # RFC 6052 Well-Known Prefix(64:ff9b::/96)는 Python ipaddress에서 is_reserved=True로 분류되므로 하위 32비트 IPv4로 재판정
+            addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
     return bool(
-        addr.is_private
+        not addr.is_global
+        or addr.is_private
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_multicast
@@ -2518,6 +2554,7 @@ def validate_canva_export_url_sync(url: str) -> str:
         raise ValueError(f"호스트의 IP 주소를 확인할 수 없습니다: {host}")
     for ip in ips:
         if _is_forbidden_ip(ip):
+            log.warning("Canva SSRF 차단: host=%s, ip=%s", host, ip)
             raise ValueError(f"보안상 사설·로컬·메타데이터 주소에는 접근할 수 없습니다: {host}")
     return raw
 

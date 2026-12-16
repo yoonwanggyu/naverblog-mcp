@@ -30,6 +30,7 @@ def main() -> int:
     from naver_blog_writer import prompts as prompts_pkg
     from naver_blog_writer import server
     from naver_blog_writer import tools as tools_pkg
+    from naver_blog_writer.core.analysis import sponsor_banner
     from naver_blog_writer.core.editor import browser, selectors
     from naver_blog_writer.core.writing import thumbnail, writing_rules
     from naver_blog_writer.prompts import write as write_prompt
@@ -199,6 +200,26 @@ def main() -> int:
         and 1 <= thumbnail.TUNNEL_MAX_GETS <= 6
         and f"{thumbnail.TUNNEL_TTL_SEC}초/최대 {thumbnail.TUNNEL_MAX_GETS}회 GET" in claude_md,
         f"domains={sorted(thumbnail.ALLOWED_CANVA_BASE_DOMAINS)}, ttl={thumbnail.TUNNEL_TTL_SEC}, gets={thumbnail.TUNNEL_MAX_GETS}",
+    )
+    nat64_allow = ("222.239.248.179", "64:ff9b::deef:f8b3", "::ffff:222.239.248.179", "2606:4700:4700::1111")
+    nat64_deny = (
+        "127.0.0.1",
+        "10.0.0.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b::a00:1",
+        "64:ff9b::6440:1",
+        "64:ff9b:1::deef:f8b3",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+        "::1",
+    )
+    check(
+        "불변식 2-2: sponsor_banner·thumbnail SSRF IP 가드의 NAT64/IPv4-mapped 공인 허용 및 사설·메타데이터·CGNAT 차단 일치",
+        all(not sponsor_banner._is_forbidden_ip(ip) and not thumbnail._is_forbidden_ip(ip) for ip in nat64_allow)
+        and all(sponsor_banner._is_forbidden_ip(ip) and thumbnail._is_forbidden_ip(ip) for ip in nat64_deny),
     )
 
     # print() 금지 및 계층 분리 AST 검증
