@@ -8,6 +8,7 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
+| `2026-12-17 00:55` | [썸네일 모듈 리팩토링 · 반반(3+3) 역동/다중사진 6안 · 2~4장 개별 에셋 업로드 · 외부 10개 레퍼런스 검색 및 `'썸네일 예시'` 저장](#2026-12-17-0055--썸네일-모듈-리팩토링--반반33-역동다중사진-6안--24장-개별-에셋-업로드--외부-10개-레퍼런스-검색-및-썸네일-예시-저장) | 자동 통과(19/19) · Plan 2R `APPROVE` · Diff 2R 결함 전부 반영 · L4 대기 |
 | `2026-12-17 00:08` | [상호 코드 리뷰어 기본값을 코드 수준에서 독립 세션 `gemini-4-neon-high`로 고정 (`PIN_GEMINI_REVIEWER=True`)](#2026-12-17-0008--상호-코드-리뷰어-기본값을-코드-수준에서-독립-세션-gemini-4-neon-high로-고정-pin_gemini_reviewertrue) | 자동 통과 · 독립 세션 Gemini Diff 1R `APPROVE` |
 | `2026-12-16 20:59` | [`cloudflared` 일회용 터널 도달성 미검증 성공 반환 및 좀비 터널 맹목 재사용 수정](#2026-12-16-2059--cloudflared-일회용-터널-도달성-미검증-성공-반환-및-좀비-터널-맹목-재사용-수정) | 자동 통과 · Plan/Diff 1R `APPROVE` · L4 대기 |
 | `2026-12-16 20:46` | [NAT64(`64:ff9b::/96`) 네트워크 강남맛집·Canva SSRF 사설 IP 오탐 수정](#2026-12-16-2046--nat6464ff9b96-네트워크-강남맛집canva-ssrf-사설-ip-오탐-수정) | 자동 통과 · Plan 1R · Diff 2R `APPROVE` · L4 대기 |
@@ -28,6 +29,47 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-17 00:55 — 썸네일 모듈 리팩토링 · 반반(3+3) 역동/다중사진 6안 · 2~4장 개별 에셋 업로드 · 외부 10개 레퍼런스 검색 및 `'썸네일 예시'` 저장
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: 기존 썸네일 1단계 6안은 비슷한 단일 사진 하단 그라데이션 5개 + 분할 1개에 치우쳐 글씨 위치만 다르고 이모지·스티커 같은 역동성이 부족했습니다. 또 2단계에서는 서버가 사진 여러 장을 1장으로 미리 합쳐 올려 Canva 안에서 사진별 위치·크롭을 고치기 어려웠고, 2,691줄 단일 `thumbnail.py`가 비대해져 새 기능 추가 시 결합도가 높아지는 구조였습니다.
+
+### 어떻게 고쳤나요?
+- **책임별 모듈 리팩토링 (`CLAUDE.md` §4 계층 준수)**:
+  - `common/net_guard.py`: `sponsor_banner.py` · `thumbnail.py` · `thumbnail_refs.py`가 공유하는 공용 SSRF+NAT64(`64:ff9b::/96`)·리다이렉트 매 홉 재검증·5MiB 청크 스트리밍·원자 저장 모듈을 분리했습니다(기존 monkeypatch 테스트 호환 유지).
+  - `core/writing/thumbnail_styles.py` · `thumbnail_render.py` · `thumbnail.py`: 2,691줄 단일 파일을 카탈로그/추천(35종) · Pillow 렌더러(좌우/상하 2분할, 폴라로이드 겹침, macOS 컬러 이모지 고정 스트라이크 + 벡터 폴백, 테이프/스탬프/말풍선 꼬리/화살표/별점, 6안 및 10안 시트) · 기획/터널 파사드로 깔끔하게 분리했습니다.
+- **반반(3+3) 아키타입 분산 6안 & 2~4장 개별 에셋 업로드**:
+  - 폴더 사진이 2장 이상이면 기존 선호 3안 + 역동·이모지/조합 3안(서로 다른 다중사진 레이아웃 2~3안 강제 + 아키타입 중복 차단)으로 6안을 구성합니다.
+  - 2단계에서 사용자가 마음에 드는 번호(1~3개)를 고르면 `OneShotImageServer`가 단일 `cloudflared` 터널 안에서 **사진마다 독립된 192비트 난수 경로와 독립 5회 GET 쿼터**로 대표+보조 사진 2~4장을 개별 원본 에셋(`upload_assets`)으로 서빙하고, Canva 브리프에 텍스트·이모지·스티커·개별 사진 분리 레이어 지침을 명시합니다.
+- **재추천 시 웹 썸네일 레퍼런스 10개 검색 & 구글 드라이브 `'썸네일 예시'` 자동 저장**:
+  - `core/analysis/thumbnail_refs.py` · `tools/blog/discover_thumbnail_refs.py`(37번째 도구)를 추가해 네이버 검색 SERP(타인 본문 미열람 · `READ_OTHER_BLOGS=false` 생략 · CAPTCHA 즉시 중단 · 25초 예산 · Pillow 재인코딩)에서 10개 썸네일 예시를 수집해 5×2 비교 시트를 macOS 미리보기로 띄웁니다.
+  - 사용자가 번호를 선택하면 macOS NFD/NFC 정규화로 구글 드라이브 `'썸네일 예시'` 폴더를 찾아 다음 순번(`55_<주제>_<해시>.jpg`)으로 원자 저장하고 512px 이미지를 Claude에 반환해 그 구도대로 내 사진·문구로 Canva에 제작합니다(`reference_image_path`는 터널 업로드 원천 차단).
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: 독립 세션 **`gemini-4-neon-high`** Plan 1R `REVISE`(~14,866 tok, 89s) → Plan 2R `APPROVE`(~14,588 tok, 23s) · Diff 1R `REVISE`(~94,899 tok, 74s) → Diff 2R `REVISE`(~89,475 tok, 84s, 지적 결함 1건 + Nit 2건 전부 즉시 반영 후 전체 19종 재통과 · 클로드 사용량 **0**)
+- **Plan 1R에서 코딩 전 사전 차단한 핵심 설계 결함 4건 + 단순화 2건**:
+  1. **다중 경로 터널 보안·쿼터·`reference_image_path` 차단**: 경로별 독립 192비트 난수 토큰과 경로별 독립 5회 GET 쿼터를 적용하고 `reference_image_path`는 터널 라우트에 절대 등록하지 못하도록 원천 분리.
+  2. **리다이렉트 SSRF·스트리밍 5MiB·monkeypatch 호환·25초 상한**: `common/net_guard.py`에 매 홉 SSRF 재검증 + 64KiB 스트리밍 상한 + 콜백 주입(`resolve_fn`, `forbidden_ip_fn`) 구현.
+  3. **macOS NFD/NFC 폴더명 정규화 & 파일명 정제**: `'썸네일 예시'` 폴더 탐색과 기존 순번 스캔에 NFC 정규화 적용, `<주제>` 경로 문자(`/`, `..`) 제거.
+  4. **`writing_rules.py` 및 `CLAUDE.md` §5 ⑨ 동기화 + `custom_refs.json` 제거**: 쓰기 전용 데드 상태 제거 및 구글 드라이브 `'썸네일 예시'` 단일 저장소 유지.
+- **Diff 1R·2R에서 포착한 실사용 런타임 버그 2건(즉시 수정·회귀 테스트 추가)**:
+  1. **Diff 1R — `_tunnel_source_key`의 `sorted()`로 인한 보조 사진 순서 뒤바뀜 버그 (`thumbnail.py`)**: `[B, A]` 순서 재호출 시 기존 `[A, B]` 터널을 재사용해 `filename`과 실제 서빙 바이트가 뒤바뀔 수 있던 문제를 `sorted()` 제거(순서 보존) + `use_composed`/`use_individual`/`single` 3분기 1:1 일치 + `find_cloudflared`의 `os.access(X_OK)` 복원으로 해결(`thumbnail_flow_test` 4-1 회귀 추가).
+  2. **Diff 2R — `_collect_clean_images_sync`의 조기 종료 미취소 및 `TimeoutError` 미처리 버그 (`thumbnail_refs.py`)**: `with ThreadPoolExecutor` 종료 시 10장 확보 후에도 잔여 20여 건 완료까지 대기하고, 느린 호스트로 `as_completed` 타임아웃 시 확보된 썸네일까지 전부 버려지던 문제를 `stop_ev` + `except TimeoutError` 확보분 반환 + `finally`의 `cancel()`/`shutdown(wait=False, cancel_futures=True)`로 해결하고 `thumbnail_refs_test` 6번 회귀 테스트를 추가. (`build_canva_briefs`의 `reference_image_name` 다중 사진 수 반영도 함께 보완.)
+
+### 검증 및 테스트 결과
+- **자동 테스트 (`run_integrity.py --write-report`)**: `ruff` PASS · `thumbnail_test` **22/22** · `thumbnail_flow_test` **21/21** · `thumbnail_refs_test` **6/6** · `telemetry_test` **9/9** · `mcp_contract_test` **22/22** · 기존 14종 포함 전체 V-모델 **PASS 19 / FAIL 0 / SKIP 1** (`--live` 미지정).
+- **Mock 한계**: 실제 네이버 이미지 검색 SERP 품질·CAPTCHA 미발생 여부 및 실제 Canva MCP의 2~4장 개별 에셋 배치 품질은 [`latest_report.md`](./latest_report.md) L4 체크리스트에서 최종 확인합니다.
+
+<details>
+<summary>기술 상세 보기 (변경 파일)</summary>
+
+- 신규: `src/naver_blog_writer/common/net_guard.py`, `src/naver_blog_writer/core/writing/thumbnail_styles.py`, `src/naver_blog_writer/core/writing/thumbnail_render.py`, `src/naver_blog_writer/core/analysis/thumbnail_refs.py`, `src/naver_blog_writer/tools/blog/discover_thumbnail_refs.py`, `tests/integration/thumbnail_refs_test.py`
+- 수정: `src/naver_blog_writer/config.py`, `src/naver_blog_writer/core/analysis/sponsor_banner.py`, `src/naver_blog_writer/core/writing/thumbnail.py`, `src/naver_blog_writer/core/writing/writing_rules.py`, `src/naver_blog_writer/tools/blog/plan_thumbnail.py`, `src/naver_blog_writer/tools/__init__.py`, `src/naver_blog_writer/server.py`, `src/naver_blog_writer/prompts/write.py`, `style/default.md`, `CLAUDE.md`, 각 폴더 `README.md`, `tests/unit/thumbnail_test.py`, `tests/unit/telemetry_test.py`, `tests/integration/thumbnail_flow_test.py`, `tests/integration/gemini_writer_test.py`, `tests/system/mcp_contract_test.py`, `tests/run_integrity.py`, `tests/reports/latest_report.md`, `tests/reports/history.md`
+
+</details>
 
 ---
 

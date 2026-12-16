@@ -68,8 +68,8 @@ def main() -> int:
         all_list = thumbnail.list_styles(include_remixes=True)
         actual_favs = {s["ref_no"] for s in pref_list}
         check(
-            "선호 17종 정확한 번호 매핑 + 조합 리믹스 12종(총 29종)",
-            len(pref_list) == 17 and actual_favs == expected_favs and len(all_list) == 29,
+            "선호 17종 정확한 번호 매핑 + 역동 6종 + 조합 리믹스 12종(총 35종)",
+            len(pref_list) == 17 and actual_favs == expected_favs and len(all_list) == 35,
             f"pref={len(pref_list)}, total={len(all_list)}",
         )
 
@@ -90,21 +90,25 @@ def main() -> int:
             bad_style_blocked = True
         check("번호(#05/05/5)·레거시 별칭 해석 및 미존재 ValueError 차단", alias_ok and bad_style_blocked)
 
-        # 2. 6안 추천 구성 (선호 4 + 조합 2 · 분할 1 / 단일 사진 폴더 폴백)
+        # 2. 반반 6안 추천 구성 (선호 3 + 역동/조합 3 · 다중사진 2~3안 · 아키타입 분산 / 단일 사진 폴더 폴백)
         c6_multi, _ = thumbnail.recommend_style_candidates("맛집", allow_multi_photo=True)
         c6_single, _ = thumbnail.recommend_style_candidates("맛집", allow_multi_photo=False)
         c17_all, _ = thumbnail.recommend_style_candidates("맛집", show_all=True)
+        multi_modes = [s.layout_mode for s in c6_multi if s.needs_multi_photos]
+        single_archs_in_multi = [s.archetype for s in c6_multi if not s.needs_multi_photos]
         check(
-            "기본 6안(선호 4 + 조합 2 · 분할 1안)·단일사진 폴백(분할 0)·show_all(17종)",
+            "반반 6안(선호 3 + 역동/조합 3 · 서로 다른 다중사진 2~3안 · 아키타입 분산)·단일사진 폴백(분할 0)·show_all(17종)",
             len(c6_multi) == 6
             and len({s.style_id for s in c6_multi}) == 6
-            and sum(1 for s in c6_multi if s.tier == "preferred") == 4
-            and sum(1 for s in c6_multi if s.tier == "remix") == 2
-            and sum(1 for s in c6_multi if s.needs_multi_photos) == 1
+            and sum(1 for s in c6_multi if s.tier == "preferred") == 3
+            and sum(1 for s in c6_multi if s.tier in ("dynamic", "remix")) == 3
+            and 2 <= len(multi_modes) <= 3
+            and len(set(multi_modes)) == len(multi_modes)
+            and len(set(single_archs_in_multi)) == len(single_archs_in_multi)
             and len(c6_single) == 6
             and sum(1 for s in c6_single if s.needs_multi_photos) == 0
             and len(c17_all) == 17,
-            f"multi={[s.style_id for s in c6_multi]}",
+            f"multi={[s.style_id for s in c6_multi]}, modes={multi_modes}",
         )
 
         # 2-1. recent_confirmed 후순위 정렬 및 연속 리롤 순환 초기화
@@ -124,10 +128,11 @@ def main() -> int:
         wrapped_seen = False
         reroll_all_valid = True
         prev_round: list[str] = []
-        for r in range(5):
+        for r in range(6):
             cand, wrapped = thumbnail.recommend_style_candidates("맛집", allow_multi_photo=True, exclude_ids=excl)
             ids = [s.style_id for s in cand]
-            if len(cand) != 6 or len(set(ids)) != 6 or sum(1 for s in cand if s.needs_multi_photos) != 1:
+            m_cnt = sum(1 for s in cand if s.needs_multi_photos)
+            if len(cand) != 6 or len(set(ids)) != 6 or not (2 <= m_cnt <= 3):
                 reroll_all_valid = False
             if r == 1 and set(ids) & set(prev_round):
                 reroll_all_valid = False  # 1→2라운드는 완전 비중복
@@ -137,7 +142,7 @@ def main() -> int:
             else:
                 excl.update(ids)
             prev_round = ids
-        check("연속 리롤 5회: 1→2R 비중복·분할 1안 유지·풀 소진 시 순환 초기화(wrapped)", reroll_all_valid and wrapped_seen)
+        check("연속 리롤 6회: 1→2R 비중복·다중사진 2~3안 유지·풀 소진 시 순환 초기화(wrapped)", reroll_all_valid and wrapped_seen)
 
         # explicit style_ids
         c_exp, _ = thumbnail.recommend_style_candidates("카페", style_ids=["05", "19", "31"], allow_multi_photo=True)
@@ -338,7 +343,7 @@ def main() -> int:
             for st in thumbnail.ALL_STYLES
         )
         check(
-            "badge_text='' 명시 시 기본 토픽('국내여행') 뱃지 미렌더링 + 29종 전체 빈 뱃지/서브 무오류",
+            "badge_text='' 명시 시 기본 토픽('국내여행') 뱃지 미렌더링 + 35종 전체(이모지·2분할·폴라로이드 포함) 빈 뱃지/서브 무오류",
             _count_accent_px(tile_no_badge) == 0 and _count_accent_px(tile_with_badge) > 200 and all_empty_ok,
             f"no_badge_accent_px={_count_accent_px(tile_no_badge)}, with_badge_accent_px={_count_accent_px(tile_with_badge)}",
         )

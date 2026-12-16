@@ -16,6 +16,7 @@ from mcp.server.fastmcp import FastMCP
 from .. import config
 from ..common import telemetry
 from .blog import (
+    discover_thumbnail_refs,
     draft_status,
     extract_video_frames,
     fetch_sponsor_banner,
@@ -68,6 +69,7 @@ TOOLS: list[ModuleType] = [
     view_images,
     extract_video_frames,
     plan_thumbnail,
+    discover_thumbnail_refs,
     import_canva_thumbnail,
     find_place,
     place_reviews,

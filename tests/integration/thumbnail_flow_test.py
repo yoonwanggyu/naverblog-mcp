@@ -178,14 +178,14 @@ async def run() -> int:
         cands1 = step1["candidate_styles"]
         ids1 = [c["style_id"] for c in cands1]
         check(
-            "1단계 plan_thumbnail(user_confirmed=False): 6안(선호4+조합2·분할1)·split_source_paths·터널 미기동",
+            "1단계 plan_thumbnail(user_confirmed=False): 반반 6안(선호3+역동/조합3·다중사진2~3안)·split_source_paths·터널 미기동",
             step1["status"] == "needs_confirmation"
             and step1["action_required"] == "STOP_AND_ASK_USER_CONFIRMATION"
             and not tunnel_called
             and len(cands1) == 6
-            and sum(1 for c in cands1 if c["tier"] == "preferred") == 4
-            and sum(1 for c in cands1 if c["tier"] == "remix") == 2
-            and sum(1 for c in cands1 if c["needs_multi_photos"]) == 1
+            and sum(1 for c in cands1 if c["tier"] == "preferred") == 3
+            and sum(1 for c in cands1 if c["tier"] in ("dynamic", "remix")) == 3
+            and 2 <= sum(1 for c in cands1 if c["needs_multi_photos"]) <= 3
             and len(step1["split_source_paths"]) == 3
             and bool(step1["preview_sheet_path"])
             and Path(step1["preview_sheet_path"]).is_file()
@@ -193,7 +193,7 @@ async def run() -> int:
             f"ids1={ids1}",
         )
 
-        # 1-1. reroll=True 재추천: 직전 6안 제외 + 여전히 선호 4 + 조합 2 + 분할 1
+        # 1-1. reroll=True 재추천: 직전 6안 제외 + 여전히 반반(선호 3 + 역동/조합 3) + 다중사진 2~3안
         step1_r2 = await plan_thumbnail(
             source_path=str(cover_src),
             title_lines=["성수동 파스타 맛집", "주말 런치 웨이팅 팁"],
@@ -204,12 +204,12 @@ async def run() -> int:
         cands2 = step1_r2["candidate_styles"]
         ids2 = [c["style_id"] for c in cands2]
         check(
-            "1단계 reroll=True('다른 디자인 추천해 줘'): 직전 6안 완전 제외 + 선호4+조합2·분할1 유지",
+            "1단계 reroll=True('다른 디자인 추천해 줘'): 직전 6안 완전 제외 + 반반(3+3)·다중사진 2~3안 유지",
             len(cands2) == 6
             and not (set(ids1) & set(ids2))
-            and sum(1 for c in cands2 if c["tier"] == "preferred") == 4
-            and sum(1 for c in cands2 if c["tier"] == "remix") == 2
-            and sum(1 for c in cands2 if c["needs_multi_photos"]) == 1,
+            and sum(1 for c in cands2 if c["tier"] == "preferred") == 3
+            and sum(1 for c in cands2 if c["tier"] in ("dynamic", "remix")) == 3
+            and 2 <= sum(1 for c in cands2 if c["needs_multi_photos"]) <= 3,
             f"ids2={ids2}",
         )
 
@@ -221,7 +221,7 @@ async def run() -> int:
             user_confirmed=False,
         )
         check(
-            "단일 사진 폴더 폴백: 분할 없이 단일 6안(선호4+조합2) 및 split_source_paths=[]",
+            "단일 사진 폴더 폴백: 분할 없이 단일 6안(선호3+역동/조합3) 및 split_source_paths=[]",
             len(step1_solo["candidate_styles"]) == 6
             and all(not c["needs_multi_photos"] for c in step1_solo["candidate_styles"])
             and step1_solo["split_source_paths"] == [],
@@ -316,11 +316,66 @@ async def run() -> int:
                 user_confirmed=True,
             )
         check(
-            "2단계 원형 인셋(inset_circle) 확정 시 실제 합성 2장 기준(보조 1장·'2장 사진') 일치",
+            "2단계 원형 인셋(inset_circle) 확정 시 실제 합성 2장 기준(보조 1장·'2장') 일치",
             len(step2_inset["split_source_paths"]) == 1
-            and "2장 사진" in step2_inset["canva_prompt"]
+            and "2장" in step2_inset["canva_prompt"]
             and len(tunnel_args[-1]["extra_paths"]) == 1,
             f"extra_cnt={len(step2_inset['split_source_paths'])}",
+        )
+
+        # 2-3. 복수 스타일(최대 3개) 동시 확정 + 개별 원본 에셋 2~4장 + reference_image_path 터널 미업로드 검증
+        ref_sample = media_dir / "ref_sample.jpg"
+        Image.new("RGB", (500, 500), (200, 180, 120)).save(ref_sample, format="JPEG")
+        fake_multi_tunnel = {
+            "tunnel_mode": "cloudflared_oneshot",
+            "upload_mode": "individual_assets",
+            "upload_url": "https://multi-test.trycloudflare.com/main_tok.jpg",
+            "upload_assets": [
+                {"role": "main", "filename": cover_src.name, "upload_url": "https://multi-test.trycloudflare.com/main_tok.jpg"},
+                {"role": "extra_1", "filename": photo_2.name, "upload_url": "https://multi-test.trycloudflare.com/ex1_tok.jpg"},
+                {"role": "extra_2", "filename": photo_3.name, "upload_url": "https://multi-test.trycloudflare.com/ex2_tok.jpg"},
+            ],
+            "cloudflared_installed": True,
+            "composed_split": False,
+        }
+        multi_calls: list[dict] = []
+
+        def _cap_multi(sp, **kw):
+            multi_calls.append({"source_path": sp, **kw})
+            return fake_multi_tunnel
+
+        with patch.object(thumbnail, "start_oneshot_photo_tunnel_sync", side_effect=_cap_multi):
+            step2_multi = await plan_thumbnail(
+                source_path=str(cover_src),
+                title_lines=["성수동 파스타 맛집", "주말 런치 팁"],
+                topic="맛집",
+                style_ids=["dyn_split2_contrast", "dyn_polaroid_tape", "ref_31"],
+                extra_source_paths=step1["split_source_paths"],
+                reference_image_path=str(ref_sample),
+                user_confirmed=True,
+            )
+        compose_multi_blocked = False
+        try:
+            await plan_thumbnail(
+                source_path=str(cover_src),
+                title_lines=["테스트"],
+                style_ids=["dyn_split2_contrast", "ref_31"],
+                extra_source_paths=step1["split_source_paths"],
+                compose_split=True,
+                user_confirmed=True,
+            )
+        except ValueError:
+            compose_multi_blocked = True
+        check(
+            "2단계 복수 스타일(3개)·개별 에셋(upload_assets)·레퍼런스 터널 미포함·compose_split 복수 차단",
+            len(step2_multi["canva_briefs"]) == 3
+            and len(step2_multi["tunnel"]["upload_assets"]) == 3
+            and step2_multi["reference_image_path"] == str(ref_sample.resolve())
+            and "ref_sample.jpg" in step2_multi["canva_briefs"][0]["canva_prompt"]
+            and all(str(ref_sample.resolve()) not in str(p) for p in (multi_calls[0].get("extra_paths") or []))
+            and multi_calls[0].get("upload_individual") is True
+            and compose_multi_blocked,
+            f"briefs={len(step2_multi['canva_briefs'])}, compose_blocked={compose_multi_blocked}",
         )
 
         # 3. cloudflared 미설치 시 graceful manual_drag 폴백
@@ -375,15 +430,44 @@ async def run() -> int:
         finally:
             srv.close()
 
+        # 4-0. OneShotImageServer 다중 경로(개별 3장): 각 192비트 난수 경로·경로별 독립 쿼터(1번 소진해도 2·3번 200)
+        b1 = thumbnail.prepare_single_jpeg_bytes(cover_src)
+        b2 = thumbnail.prepare_single_jpeg_bytes(photo_2)
+        b3 = thumbnail.prepare_single_jpeg_bytes(photo_3)
+        msrv = thumbnail.OneShotImageServer(route_images=[("main", b1), ("extra_1", b2), ("extra_2", b3)], max_gets=2)
+        try:
+            lurls = msrv.local_urls()
+            paths_only = [urllib.parse.urlparse(u["url"]).path for u in lurls]
+            unique_tokens = len(set(paths_only)) == 3 and all(len(p) >= 34 for p in paths_only)
+            # 경로 1을 2회 GET해 소진
+            got_1a = urllib.request.urlopen(lurls[0]["url"], timeout=5).read()
+            got_1b = urllib.request.urlopen(lurls[0]["url"], timeout=5).read()
+            p1_410 = False
+            try:
+                urllib.request.urlopen(lurls[0]["url"], timeout=5)
+            except urllib.error.HTTPError as e:
+                p1_410 = e.code == 410
+            # 경로 2·3은 여전히 200 정상 서빙
+            got_2 = urllib.request.urlopen(lurls[1]["url"], timeout=5).read()
+            got_3 = urllib.request.urlopen(lurls[2]["url"], timeout=5).read()
+            check(
+                "OneShotImageServer 다중 경로: 독립 192비트 난수 URL 3개·경로별 독립 쿼터(1번 410 중 2·3번 200)",
+                unique_tokens and got_1a == b1 and got_1b == b1 and p1_410 and got_2 == b2 and got_3 == b3,
+                f"tokens={unique_tokens}, p1_410={p1_410}",
+            )
+        finally:
+            msrv.close()
+
         # 4-1. 동일 구성 재호출 시 기존 터널 재사용, 보조 사진/레이아웃이 다르면 새 터널 시작
         spawn_keys: list[str] = []
 
         class _FakeAliveTunnel:
-            def __init__(self, image_bytes, cf_bin, ttl_sec=120, source_key=""):
+            def __init__(self, image_bytes, cf_bin, ttl_sec=120, source_key="", route_images=None):
                 spawn_keys.append(source_key)
                 self.source_key = source_key
                 self.ttl_sec = ttl_sec
                 self.public_base_url = f"https://reuse-{len(spawn_keys)}.trycloudflare.com"
+                self.route_images = route_images
                 self.server = type(
                     "_S",
                     (),
@@ -432,15 +516,17 @@ async def run() -> int:
                 patch.object(thumbnail, "OneShotCloudflaredTunnel", _TrackedFakeTunnel), \
                 patch.object(thumbnail.urllib.request, "urlopen", return_value=_FakeHead200()):
             t1 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_2, photo_3], layout_mode="split_4")
-            t2 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_3, photo_2], layout_mode="split_4")
+            t2 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_2, photo_3], layout_mode="split_4")
+            t2_swap = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_3, photo_2], layout_mode="split_4")
             t3 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, extra_paths=[photo_2, photo_4], layout_mode="split_4")
             t4 = thumbnail.start_oneshot_photo_tunnel_sync(cover_src, layout_mode="full")
         thumbnail.close_active_tunnel()
         check(
-            "터널 재사용 키 격리: 동일 분할 조합 재사용 · 다른 보조사진/단일모드는 새 터널 시작",
-            len(spawn_keys) == 3
+            "터널 재사용 키 격리: 동일 순서 재사용 · 순서 변경/다른 보조사진/단일모드는 새 터널 시작",
+            len(spawn_keys) == 4
             and t1["upload_url"] == t2["upload_url"]
             and t2.get("reused") is True
+            and t2_swap.get("reused") is not True
             and t3.get("reused") is not True
             and t4.get("reused") is not True,
             f"spawns={len(spawn_keys)}",

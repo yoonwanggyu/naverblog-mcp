@@ -101,6 +101,9 @@ BLOG_ID: str = os.environ.get("NAVER_BLOG_ID", "").strip()
 
 # 사진 루트 폴더 목록 (Google Drive for desktop 동기화 폴더). 여러 개면 OS 경로 구분자로 연결.
 MEDIA_ROOTS: list[Path] = _paths("MEDIA_ROOTS")
+# 썸네일 참고 예시 폴더(선택). 미지정 시 MEDIA_ROOTS 아래 '썸네일 예시' / '썸네일_예시' 폴더를 NFC 정규화로 자동 탐색합니다.
+_tref_dir = os.environ.get("THUMBNAIL_REF_DIR", "").strip().strip('"')
+THUMBNAIL_REF_DIR: Path | None = Path(_tref_dir).expanduser().resolve() if _tref_dir else None
 
 # 스타일 가이드: 기본은 레포의 style/default.md. STYLE_GUIDE_PATH가 있으면 그 내용을 뒤에 붙여 우선 적용.
 DEFAULT_STYLE_GUIDE: Path = REPO_ROOT / "style" / "default.md"

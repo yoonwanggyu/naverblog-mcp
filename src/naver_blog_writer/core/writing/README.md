@@ -1,4 +1,4 @@
-# `core/writing/` — 스타일 · 포맷 · 토의 · Gemini 4 Neon 집필 · 썸네일 (9개)
+# `core/writing/` — 스타일 · 포맷 · 토의 · Gemini 4 Neon 집필 · 썸네일 (11개)
 
 스타일 가이드 조립, 본문 포맷·린트, 작성 지침, 자료 묶음 확정, Claude↔Gemini 4 Neon 상호 토의와 **Gemini 4 Neon 1·2차 고정 집필**·점검, Canva MCP 썸네일 시각 비교 시트·일회용 터널·최종 검토 게이트·`썸네일/` 폴더 저장을 담당하는 폴더입니다.
 
@@ -11,7 +11,9 @@
 - `editorial_council.py`: Claude ↔ Gemini 토의 상태 머신(`plan`·`revision` 2R, `youtube` 3R, 텍스트 전용)
 - `gemini_writer.py`: **Gemini 4 Neon** 1·2차 백그라운드 단독 집필 및 응답 JSON 블록 조립
 - `draft_review.py`: Gemini 4 Neon 원고 치명/경미 자동 분류 및 Claude 수정 범위(`critical_edits`) 검증
-- `thumbnail.py`: 구글 드라이브 예시 기반 선호 17종(`ref_05`~`ref_41`) + 요소 조합 오리지널 12종(`remix_*`) 카탈로그·6안(선호 4 + 조합 2, 폴더 사진 자동 선별 분할 1안 포함) 추천·`style_history.json` 자동 로테이션 및 `reroll` 재추천·다중 폰트/조합형 시각 비교 시트 렌더링 및 macOS 미리보기 오픈·Canva 1080×1080 브리프·`cloudflared` 일회용 GPS 제거 HTTPS 업로드 터널(확인된 분할 배경 1장 합성 포함, 미설치 시 수동 드래그 폴백)·Canva 공식 도메인 화이트리스트·SSRF·Pillow 검증 및 해당 글 폴더 내 `썸네일/` 하위 폴더 자동 저장 통일
+- `thumbnail_styles.py`: 선호 17종(`ref_05`~`ref_41`) + 역동/이모지/다중사진 6종(`dyn_*`) + 조합 리믹스 12종(`remix_*`) 카탈로그, 반반(선호 3 + 역동/조합 3 · 다중사진 2~3안 · 아키타입 분산) 6안 추천 엔진, `style_history.json` 로테이션
+- `thumbnail_render.py`: 로컬 Pillow 다중 사진 레이아웃(좌우/상하 2분할·3분할·4분할·원형 인셋·폴라로이드 겹침), macOS 컬러 이모지(`Apple Color Emoji.ttc` 고정 스트라이크 + 벡터 폴백), 테이프/스탬프/말풍선/화살표/별점 데코, 6안(3×2) 및 10안(5×2) 외부 레퍼런스 비교 시트 렌더링
+- `thumbnail.py`: 썸네일 기획 파사드 · 1~3개 복수 Canva 브리프(분리 편집 레이어 · 레퍼런스 재현) · 단일 `cloudflared` 터널 다중 192비트 난수 경로(내 사진 2~4장 개별 원본 에셋 업로드 · `HEAD 200` 도달성 검증 · 좀비 재사용 차단) · Canva 공식 도메인/SSRF+NAT64 검증 다운로드 및 `<글 폴더>/썸네일/` 원자 저장
 
 ## 이 폴더만의 세부 규칙
 - `writing_rules.py`의 판단 우선순위나 작성 지침을 바꾸면 `style/default.md`, `server.py` `INSTRUCTIONS`, `prompts/write.py`를 반드시 함께 동기화합니다.

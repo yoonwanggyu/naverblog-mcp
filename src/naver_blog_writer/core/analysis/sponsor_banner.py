@@ -13,13 +13,9 @@ import asyncio
 import hashlib
 import html
 import io
-import ipaddress
 import json
 import logging
-import os
 import re
-import socket
-import tempfile
 import time
 from html.parser import HTMLParser
 from pathlib import Path
@@ -31,6 +27,7 @@ from PIL import Image
 from playwright.async_api import BrowserContext, Page, Route
 
 from naver_blog_writer import config
+from naver_blog_writer.common import net_guard
 from naver_blog_writer.core.writing import writing_sources
 
 log = logging.getLogger(__name__)
@@ -121,71 +118,27 @@ _FORMAT_TO_EXT = {
 
 # ---------------------------------------------------------------- URL · SSRF 검증
 
-_NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+_NAT64_WELL_KNOWN_PREFIX = net_guard.NAT64_WELL_KNOWN_PREFIX
 
 
 def _is_forbidden_ip(ip_str: str) -> bool:
-    try:
-        addr = ipaddress.ip_address(ip_str)
-    except ValueError:
-        return True
-    if isinstance(addr, ipaddress.IPv6Address):
-        if addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
-        elif addr in _NAT64_WELL_KNOWN_PREFIX:
-            # RFC 6052 Well-Known Prefix(64:ff9b::/96)는 Python ipaddress에서 is_reserved=True로 분류되므로
-            # 하위 32비트 내장 IPv4를 꺼내 공인 여부와 사설·루프백·메타데이터·CGNAT 차단을 정확히 판정합니다.
-            addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
-    return bool(
-        not addr.is_global
-        or addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_multicast
-        or addr.is_reserved
-        or addr.is_unspecified
-    )
+    return net_guard.is_forbidden_ip(ip_str)
 
 
 def _resolve_host_ips(host: str, port: int) -> list[str]:
     """호스트의 IP 주소 목록을 해석합니다(테스트에서 DNS 모킹 지점)."""
-    try:
-        # IP 리터럴이면 DNS 조회 없이 바로 반환
-        ipaddress.ip_address(host.strip("[]"))
-        return [host.strip("[]")]
-    except ValueError:
-        pass
-    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return list(dict.fromkeys(info[4][0] for info in infos if info[4]))
+    return net_guard.resolve_host_ips(host, port)
 
 
 def validate_external_url_sync(url: str) -> str:
     """외부 http/https 공개 URL만 허용하고 사설·루프백·메타데이터 주소를 차단합니다."""
-    raw = (url or "").strip()
-    if not raw or any(ch in raw for ch in ("\r", "\n", "\x00")):
-        raise ValueError("올바른 http/https 주소가 아닙니다.")
-    parsed = urlparse(raw)
-    if parsed.scheme.lower() not in ("http", "https"):
-        raise ValueError(f"허용되지 않는 URL 스킴입니다({parsed.scheme or '없음'}). http/https만 허용합니다.")
-    if parsed.username or parsed.password:
-        raise ValueError("인증 정보(아이디/비밀번호)가 포함된 URL은 허용하지 않습니다.")
-    host = (parsed.hostname or "").strip().lower()
-    if not host:
-        raise ValueError("URL에 호스트 이름이 없습니다.")
-    if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
-        raise ValueError(f"로컬/내부 호스트는 접근할 수 없습니다: {host}")
-    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
-    try:
-        ips = _resolve_host_ips(host, port)
-    except OSError as e:
-        raise ValueError(f"호스트 주소를 확인할 수 없습니다({host}): {e}") from None
-    if not ips:
-        raise ValueError(f"호스트의 IP 주소를 확인할 수 없습니다: {host}")
-    for ip in ips:
-        if _is_forbidden_ip(ip):
-            log.warning("SSRF 차단: host=%s, ip=%s", host, ip)
-            raise ValueError(f"보안상 사설·로컬·메타데이터 주소에는 접근할 수 없습니다: {host}")
-    return raw
+    return net_guard.validate_http_url_sync(
+        url,
+        allowed_schemes=("http", "https"),
+        resolve_fn=_resolve_host_ips,
+        forbidden_ip_fn=_is_forbidden_ip,
+        log_prefix="SSRF 차단",
+    )
 
 
 async def validate_external_url_async(url: str) -> str:
@@ -329,18 +282,7 @@ def banner_cache_dir() -> Path:
 
 
 def _atomic_write_bytes(dest: Path, data: bytes) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", dir=str(dest.parent))
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp_name, dest)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+    net_guard.atomic_write_bytes(dest, data)
 
 
 def _verify_and_save_image_sync(raw: bytes) -> dict[str, Any]:

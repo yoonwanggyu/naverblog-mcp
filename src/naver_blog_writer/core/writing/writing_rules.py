@@ -46,6 +46,7 @@ COPY_RULES = """블로그 문안 작성 기준
   모든 글의 맨 끝에는 my_post_links(topic=글 주제, guide_ref=writing_ref)로 같은 카테고리(도메인)의 내 다른 발행글 1개를 골라 '마무리 상자(quote) → (하단 협찬 배너가 있으면 banner) → 고정 추천 안내 문구(intro_text 그대로, 2·3줄 **굵게**) → link 1개' 순서로 붙입니다(같은 카테고리 발행글이 0건이면 생략; 이번 글과 같은 장소·제목 글이 겹치면 그다음 후보 선택)."""
 
 GEMINI_HANDOFF = """글감 수집 도구(scan_media·view_images·extract_video_frames·search_keywords·sponsor_reviews·fetch_sponsor_banner·load_research·my_post_links)에 writing_ref를 guide_ref로 전달합니다.
+   - 대표 썸네일 지정 시 plan_thumbnail(반반 6안·복수 선택·2~4장 개별 에셋 업로드) 및 재추천 시 discover_thumbnail_refs(웹 10개 레퍼런스·'썸네일 예시' 저장) → Canva MCP(분리 편집 레이어) → 최종 검토('캔바 완료') → import_canva_thumbnail 순을 따릅니다.
    - place_reviews 뒤 search_keywords(10~15개) → search_keywords_status(search_id, wait_seconds=45). 협찬 글은 sponsor_reviews(+캠페인 URL 시 fetch_sponsor_banner); 제목 '[협찬]'·'내돈내산' 금지, 첫 블록 sponsored 필수.
    - gemini 모드(EDITORIAL_DISCUSSION=true): prepare_writing_packet 직전 discuss_post_plan(텍스트 전용) → discussion_status(wait_seconds=45, 최대 2라운드) → agreed_plan·discussion_id를 Brief에 담아 prepare_writing_packet(guide_ref, place_refs, review_refs, visual_count, slots) 호출(토의 failed면 자체 전략안으로 진행).
    - Brief에는 가이드·리뷰를 재요약하지 말고 사용자 요청·사실·관찰·정정(user_updates)·외부 근거(web_findings, URL/경로 금지)와 slots(camera_groups는 마무리 앞 '○○ 컷' subtitle만)를 넘깁니다.

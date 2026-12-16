@@ -35,6 +35,7 @@ def main() -> int:
     from naver_blog_writer.core.writing import thumbnail, writing_rules
     from naver_blog_writer.prompts import write as write_prompt
     from naver_blog_writer.tools.blog import (
+        discover_thumbnail_refs,
         fetch_sponsor_banner,
         import_canva_thumbnail,
         my_post_links,
@@ -92,13 +93,13 @@ def main() -> int:
         "fetch_sponsor_banner.__doc__ · INSTRUCTIONS · /write 동기화 점검",
     )
 
-    # 2. 전체 36개 MCP 도구 & 3개 프롬프트 등록·규약 일치
+    # 2. 전체 37개 MCP 도구 & 3개 프롬프트 등록·규약 일치
     tool_files = sorted(p for p in (SRC / "tools").rglob("*.py") if p.name != "__init__.py")
     reg_names = [m.__name__.split(".")[-1] for m in tools_pkg.TOOLS]
     check(
-        "계약 6: 36개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
-        len(tool_files) == 36
-        and len(reg_names) == 36
+        "계약 6: 37개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
+        len(tool_files) == 37
+        and len(reg_names) == 37
         and set(reg_names) == {p.stem for p in tool_files}
         and all(hasattr(m, "ANNOTATIONS") and callable(getattr(m, m.__name__.split(".")[-1], None)) for m in tools_pkg.TOOLS),
         f"files={len(tool_files)}, reg={len(reg_names)}",
@@ -111,18 +112,25 @@ def main() -> int:
 
     # 2-1. Canva MCP 대표 썸네일 계약 무결성
     plan_thumb_doc = plan_thumbnail.plan_thumbnail.__doc__ or ""
+    discover_ref_doc = discover_thumbnail_refs.discover_thumbnail_refs.__doc__ or ""
     import_thumb_doc = import_canva_thumbnail.import_canva_thumbnail.__doc__ or ""
     default_style_md = (REPO_ROOT / "style" / "default.md").read_text(encoding="utf-8")
     check(
-        "계약 8: plan_thumbnail docstring에 6안(선호4+조합2·분할1)·reroll·split_source_paths 전달·Canva 로그인·최종 검토 명시",
+        "계약 8: plan_thumbnail docstring에 반반 6안·복수 선택·개별 에셋·discover_thumbnail_refs·split_source_paths·최종 검토 명시",
         ("user_confirmed=False" in plan_thumb_doc)
         and ("STOP_AND_ASK_USER_CONFIRMATION" in plan_thumb_doc)
         and ("비교 시트" in plan_thumb_doc and "미리보기" in plan_thumb_doc)
-        and ("6안" in plan_thumb_doc and "reroll=True" in plan_thumb_doc)
-        and ("split_source_paths" in plan_thumb_doc and "extra_source_paths" in plan_thumb_doc)
+        and ("6안" in plan_thumb_doc and "reroll=True" in plan_thumb_doc and "discover_thumbnail_refs" in plan_thumb_doc)
+        and ("split_source_paths" in plan_thumb_doc and "extra_source_paths" in plan_thumb_doc and "upload_assets" in plan_thumb_doc)
         and ("로그인" in plan_thumb_doc and "커넥터" in plan_thumb_doc)
         and ("캔바 완료" in plan_thumb_doc and "user_approved_final=True" in plan_thumb_doc),
         "plan_thumbnail.__doc__ 점검",
+    )
+    check(
+        "계약 8-1: discover_thumbnail_refs docstring에 SERP 10개·'썸네일 예시' 저장·512px 분석·reference_image_path·READ_OTHER_BLOGS 명시",
+        ("10개" in discover_ref_doc and "썸네일 예시" in discover_ref_doc and "512px" in discover_ref_doc
+         and "reference_image_path" in discover_ref_doc and "READ_OTHER_BLOGS=false" in discover_ref_doc),
+        "discover_thumbnail_refs.__doc__ 점검",
     )
     check(
         "계약 9: import_canva_thumbnail docstring에 최종 검토 게이트(user_approved_final)·썸네일/ 저장·SSRF 차단 명시",
@@ -135,17 +143,17 @@ def main() -> int:
         "import_canva_thumbnail.__doc__ 점검",
     )
     check(
-        "계약 10: server.INSTRUCTIONS·/write·style/default.md에 6안(선호4+조합2·분할1·reroll)·최종 검토·썸네일/ 저장 동기화",
-        ("plan_thumbnail" in instructions and "import_canva_thumbnail" in instructions and "Canva MCP" in instructions
-         and "Artifacts" in instructions and "user_approved_final=true" in instructions and "썸네일/" in instructions
-         and "비교 시트" in instructions and "6안" in instructions and "reroll=true" in instructions
+        "계약 10: server.INSTRUCTIONS·/write·style/default.md에 반반 6안·discover_thumbnail_refs·개별 에셋·최종 검토·썸네일/ 저장 동기화",
+        ("plan_thumbnail" in instructions and "discover_thumbnail_refs" in instructions and "import_canva_thumbnail" in instructions
+         and "Canva MCP" in instructions and "Artifacts" in instructions and "user_approved_final=true" in instructions
+         and "썸네일/" in instructions and "썸네일 예시" in instructions and "6안" in instructions and "reroll=true" in instructions
          and "extra_source_paths" in instructions)
-        and ("plan_thumbnail" in prompt_text and "import_canva_thumbnail" in prompt_text and "Canva MCP" in prompt_text
-             and "user_approved_final=true" in prompt_text and "썸네일/" in prompt_text and "비교 시트" in prompt_text
+        and ("plan_thumbnail" in prompt_text and "discover_thumbnail_refs" in prompt_text and "import_canva_thumbnail" in prompt_text
+             and "user_approved_final=true" in prompt_text and "썸네일/" in prompt_text and "썸네일 예시" in prompt_text
              and "6안" in prompt_text and "reroll=true" in prompt_text and "extra_source_paths" in prompt_text)
-        and ("plan_thumbnail" in default_style_md and "import_canva_thumbnail" in default_style_md
-             and "user_approved_final=true" in default_style_md and "썸네일/" in default_style_md
-             and "6안" in default_style_md and "reroll=true" in default_style_md),
+        and ("plan_thumbnail" in default_style_md and "discover_thumbnail_refs" in default_style_md
+             and "import_canva_thumbnail" in default_style_md and "user_approved_final=true" in default_style_md
+             and "썸네일/" in default_style_md and "6안" in default_style_md and "reroll=true" in default_style_md),
         "INSTRUCTIONS · /write · default.md 동기화 점검",
     )
 
@@ -198,7 +206,7 @@ def main() -> int:
         and all("*" not in d for d in thumbnail.ALLOWED_CANVA_BASE_DOMAINS)
         and 10 <= thumbnail.TUNNEL_TTL_SEC <= 180
         and 1 <= thumbnail.TUNNEL_MAX_GETS <= 6
-        and f"{thumbnail.TUNNEL_TTL_SEC}초/최대 {thumbnail.TUNNEL_MAX_GETS}회 GET" in claude_md,
+        and f"{thumbnail.TUNNEL_TTL_SEC}초/경로별 최대 {thumbnail.TUNNEL_MAX_GETS}회 GET" in claude_md,
         f"domains={sorted(thumbnail.ALLOWED_CANVA_BASE_DOMAINS)}, ttl={thumbnail.TUNNEL_TTL_SEC}, gets={thumbnail.TUNNEL_MAX_GETS}",
     )
     nat64_allow = ("222.239.248.179", "64:ff9b::deef:f8b3", "::ffff:222.239.248.179", "2606:4700:4700::1111")
