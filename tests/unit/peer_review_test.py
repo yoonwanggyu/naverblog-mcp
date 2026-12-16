@@ -261,9 +261,27 @@ def run_tests() -> None:
             "AGY_MODEL": "gemini-test",
             "CLAUDE_PATH": str(claude_bin),
         }
+        # Claude CLI 백엔드 단위 테스트용(코드 기본값은 PIN_GEMINI_REVIEWER=True)
+        claude_enabled_env = {**base_env, "PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED": "false"}
 
         def set_scenario(name: str) -> None:
             scenario_file.write_text(name, encoding="utf-8")
+
+        # 0. 코드 기본값(PIN_GEMINI_REVIEWER=True): 별도 상태 파일·환경변수 없이도 --reviewer auto/claude 모두 독립 세션 gemini-4-neon-high 고정
+        code, out, err = _run_cli(["--show-mode"], base_env)
+        assert code == 0, f"{out} {err}"
+        default_mode = json.loads(out)
+        assert default_mode["claude_quota_exhausted"] is True and default_mode["fallback_model"] == "gemini-4-neon-high"
+        set_scenario("approve_plan_r1")
+        for req_rev in ("auto", "claude"):
+            code, out, err = _run_cli(
+                ["--reviewer", req_rev, "--mode", "plan", "--round", "1", "--context", "코드 기본값 고정 확인"],
+                base_env,
+            )
+            assert code == 0, f"expected 0 for {req_rev}, got {code}: {out} {err}"
+            res = json.loads(out)
+            assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high"
+            assert res.get("routed_reason") == "claude_quota_exhausted_pinned_neon_high"
 
         # 1. Gemini Plan Round 1 APPROVE -> next_action == "done"
         set_scenario("approve_plan_r1")
@@ -297,7 +315,7 @@ def run_tests() -> None:
                 "--request", "app.py 변경",
                 "--save", str(diff_r1),
             ],
-            base_env,
+            claude_enabled_env,
         )
         assert code == 0, f"expected 0, got {code}: {out} {err}"
         res = json.loads(out)
@@ -316,7 +334,7 @@ def run_tests() -> None:
                 "--prev-review", str(diff_r1),
                 "--context", "빈 목록 가드 추가 완료",
             ],
-            base_env,
+            claude_enabled_env,
         )
         assert code == 0, f"expected 0, got {code}: {out} {err}"
         res = json.loads(out)
@@ -332,7 +350,7 @@ def run_tests() -> None:
                 "--repo", str(git_repo),
                 "--prev-review", str(diff_r1),
             ],
-            base_env,
+            claude_enabled_env,
         )
         assert code == 0, f"expected 0, got {code}: {out} {err}"
         res = json.loads(out)
@@ -387,7 +405,7 @@ def run_tests() -> None:
             set_scenario(scen)
             code, out, _err = _run_cli(
                 ["--reviewer", "claude", "--mode", "plan", "--round", "1", "--context", "계획"],
-                {**base_env, **extra},
+                {**claude_enabled_env, **extra},
             )
             assert code == 1
             res = json.loads(out)
@@ -453,7 +471,7 @@ def run_tests() -> None:
         ledger_rows = [json.loads(ln) for ln in ledger_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
         assert len(ledger_rows) >= 3 and any(r["category"] == "peer_review" and r["tokens_exact"] is True for r in ledger_rows)
 
-    print("peer_review_test: 14항목 모두 통과")
+    print("peer_review_test: 15항목 모두 통과")
 
 
 if __name__ == "__main__":

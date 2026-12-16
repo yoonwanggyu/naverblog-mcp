@@ -34,6 +34,8 @@ MAX_UNTRACKED_TOTAL_CHARS = 100_000
 MAX_RESPONSE_CHARS = 256_000
 DEFAULT_TIMEOUT_S = 180
 DEFAULT_AGY_MODEL = "gemini-4-neon-high"
+# 사용자가 클로드 리뷰어로 명시 전환하기 전까지 모든 코드 리뷰를 독립 세션 gemini-4-neon-high로 고정합니다.
+PIN_GEMINI_REVIEWER = True
 KST = timezone(timedelta(hours=9))
 _QUOTA_ERR_RE = re.compile(r"rate\s*limit|quota|usage\s*limit|limit\s*exceeded|credit|overloaded|429", re.I)
 
@@ -145,21 +147,22 @@ def _ledger_path() -> Path:
 
 
 def load_reviewer_mode() -> dict[str, Any]:
-    """리뷰어 모드 상태(클로드 사용량 소진 여부 및 고정 폴백 모델)를 읽습니다.
+    """리뷰어 모드 상태(독립 세션 Gemini 고정 여부 및 고정 모델)를 읽습니다.
 
+    코드 기본값은 PIN_GEMINI_REVIEWER(현재 True = 독립 세션 gemini-4-neon-high 고정)이며,
     환경변수 PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED가 명시되면 상태 파일보다 우선합니다.
     """
     state: dict[str, Any] = {
-        "claude_quota_exhausted": False,
+        "claude_quota_exhausted": PIN_GEMINI_REVIEWER,
         "fallback_model": DEFAULT_AGY_MODEL,
-        "source": "default",
+        "source": "default:pin_gemini" if PIN_GEMINI_REVIEWER else "default",
     }
     p = _mode_state_path()
     if p.is_file():
         try:
             saved = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
-                state["claude_quota_exhausted"] = bool(saved.get("claude_quota_exhausted", False))
+                state["claude_quota_exhausted"] = bool(saved.get("claude_quota_exhausted", PIN_GEMINI_REVIEWER))
                 fb = str(saved.get("fallback_model") or "").strip()
                 if fb and re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", fb):
                     state["fallback_model"] = fb
@@ -666,7 +669,12 @@ def _read_optional(text: str | None, file_path: str | None) -> str:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Claude ↔ Gemini 상호 코드 리뷰 오케스트레이터")
-    parser.add_argument("--reviewer", choices=("auto", "gemini", "claude"), default="auto", help="호출할 리뷰어 에이전트 (auto: 기본 Claude, 소진 시 독립 세션 Neon High)")
+    parser.add_argument(
+        "--reviewer",
+        choices=("auto", "gemini", "claude"),
+        default="auto",
+        help="호출할 리뷰어 에이전트 (auto: 코드 기본값 PIN_GEMINI_REVIEWER=True에 따라 독립 세션 gemini-4-neon-high 고정)",
+    )
     parser.add_argument("--mode", choices=("plan", "diff"), default=None, help="리뷰 단계 (plan: 설계, diff: 구현)")
     parser.add_argument("--round", dest="round_num", type=int, default=1, help="리뷰 라운드 (1 또는 2)")
     parser.add_argument("--request", help="원래 사용자 요청 요약 텍스트")

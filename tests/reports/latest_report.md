@@ -8,6 +8,12 @@
 ---
 
 ## 1. 이번 작업 한눈에 보기 (무엇을 왜 고쳤나요?)
+- **상호 코드 리뷰어 기본값을 코드 수준에서 독립 세션 `gemini-4-neon-high`로 고정 (`PIN_GEMINI_REVIEWER = True`)**:
+  1. **배경**: 사용자가 별도로 클로드 리뷰어 전환을 요청하기 전까지 모든 코드 리뷰에서 클로드 사용량을 쓰지 않고, 현재 대화와 분리된 독립 세션 `gemini-4-neon-high`로 고정하도록 요청했습니다.
+  2. **해결**:
+     - `agents/peer_review/scripts/peer_review.py`: 코드 기본 상수 `PIN_GEMINI_REVIEWER = True`를 추가해 별도 상태 파일이나 환경변수가 없어도 `--reviewer auto`·`--reviewer claude` 호출이 모두 독립 세션 `gemini-4-neon-high`로 라우팅되도록 고정하고, 로컬 상태 파일(`~/.naver-blog-writer/peer_review_mode.json`)도 `claude_quota_exhausted=true`로 동기화했습니다.
+     - `CLAUDE.md` · `agents/peer_review/code_peer_review.md` · `agents/peer_review/scripts/README.md`: 사용자가 명시적으로 클로드 전환을 요청하기 전까지 독립 세션 `gemini-4-neon-high`를 유지하는 규칙으로 통일했습니다.
+     - `tests/unit/peer_review_test.py`: 코드 기본값(`PIN_GEMINI_REVIEWER=True`)에서 `--show-mode` 및 `--reviewer auto`/`claude`가 모두 `gemini-4-neon-high`로 고정 라우팅되는 검증 항목을 추가했습니다(14→**15항목 통과**).
 - **Canva 업로드용 `cloudflared` 일회용 터널 도달성 미검증 성공 반환 & 좀비 터널 맹목 재사용 수정**:
   1. **원인**: 실제 `server.log`(`20:41:35→20:42:12`) 및 라이브 DNS 측정 결과, Cloudflare 무료 퀵 터널(`trycloudflare.com`) 권한 DNS(`kevin.ns.cloudflare.com`)가 `NXDOMAIN(Status=3)`만 응답하는 장애 상황에서 ① `_start_cloudflared()`가 35초 동안 `HEAD 200`을 단 한 번도 못 받고도 마지막 줄 `return base_url`로 **죽은 URL을 성공처럼 반환**해 기존 `manual_drag` 폴백이 작동하지 않았고, ② Canva 실패 후 재시도(`20:42:30`, `20:44:15`) 시 `start_oneshot_photo_tunnel_sync()`가 프로세스 생존(`poll() is None`)만 보고 **실제 도달성 확인 없이 같은 죽은 URL을 `"reused": True`로 2번 더 돌려주어** 3연속 실패로 중단됐습니다.
   2. **해결**:

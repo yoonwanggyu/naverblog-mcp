@@ -17,13 +17,13 @@
 
 ## 2. 참여 에이전트 및 역할 분리
 
-### 로컬 실행 환경 및 동적 리뷰어 전환 규칙
-- **Claude Code CLI (기본 리뷰어 — Claude Opus 5.5)**: `/opt/homebrew/bin/claude` (환경변수 `CLAUDE_PATH`로 재정의 가능)
-- **Antigravity / Gemini CLI (Clean-Context 독립 세션 — `gemini-4-neon-high`)**: `/opt/homebrew/bin/agy` (환경변수 `AGY_PATH`, 기본 모델 `gemini-4-neon-high`)
-- **클로드 사용량 소진 시 교정적 전환 규칙 (필수)**:
-  - 사용자가 **"클로드 사용량이 없다"**고 알리면 `peer_review.py --set-claude-exhausted true`(또는 `PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED=true`)를 설정해, **모든 Plan/Diff 리뷰어를 현재 대화와 완전히 분리된 독립 세션 `gemini-4-neon-high`로 고정 실행**한다.
-  - 추후 사용자가 **"클로드 사용량이 돌아왔다"**고 알리면 `peer_review.py --set-claude-exhausted false`로 복귀시켜 즉시 원래 기본인 **Claude Opus 5.5** 리뷰어로 되돌린다.
-  - `--reviewer auto` 호출 시 정상 모드에서 Claude CLI가 한도/할당량 소진 오류를 반환하면 1회에 한해 독립 세션 `gemini-4-neon-high`로 자동 폴백한다.
+### 로컬 실행 환경 및 리뷰어 고정·전환 규칙
+- **기본 고정 리뷰어 — Antigravity / Gemini CLI (Clean-Context 독립 세션 `gemini-4-neon-high`)**: `/opt/homebrew/bin/agy` (환경변수 `AGY_PATH`, 기본 모델 `gemini-4-neon-high`, 코드 상수 `PIN_GEMINI_REVIEWER = True`)
+- **선택 리뷰어 — Claude Code CLI (`Claude Opus 5.5`)**: `/opt/homebrew/bin/claude` (환경변수 `CLAUDE_PATH`로 재정의 가능)
+- **독립 세션 Gemini 고정 규칙 (필수)**:
+  - `peer_review.py`의 코드 기본값 **`PIN_GEMINI_REVIEWER = True`**에 따라, **사용자가 명시적으로 "리뷰어를 클로드로 변경해 줘"라고 요청하기 전까지 모든 Plan/Diff 리뷰(`--reviewer auto` 및 `--reviewer claude`)는 현재 대화와 완전히 분리된 독립 세션 `gemini-4-neon-high`로 고정 실행**한다.
+  - 단순히 클로드 사용량이 회복되었다는 언급만으로는 임의로 클로드 리뷰어로 되돌리지 않는다. 추후 사용자가 명시적으로 클로드 전환을 요청할 때만 `PIN_GEMINI_REVIEWER = False` 및 `peer_review.py --set-claude-exhausted false`로 전환한다.
+  - 추후 클로드 모드 사용 시에도 `--reviewer auto` 호출에서 Claude CLI가 한도/할당량 소진 오류를 반환하면 1회에 한해 독립 세션 `gemini-4-neon-high`로 자동 폴백한다.
 - **토큰 사용량 자동 원장 기록**: `peer_review.py`는 모든 리뷰 호출의 실측 토큰(`modelUsage`, 비용) 또는 추정 토큰을 `~/.naver-blog-writer/telemetry/token_ledger.jsonl`에 자동 누적한다.
 
 ### 역할 분리 (파일 충돌 및 무한 루프 방지)
@@ -134,12 +134,11 @@ Reviewer는 아래 구조의 JSON(또는 동등한 구조화 형식)을 반환�
 실제 개발 단계에서는 아래 구성으로 구현한다.
 
 - **공용 리뷰 스크립트 (`agents/peer_review/scripts/peer_review.py`)**:
-  - 인자: `--reviewer gemini|claude`, `--mode plan|diff`, `--round 1|2`, `--context <요청/설계 텍스트>` 또는 `--context-file <경로>`
+  - 인자: `--reviewer auto|gemini|claude` (코드 기본값 `PIN_GEMINI_REVIEWER=True`로 `auto`/`claude` 모두 독립 세션 `gemini-4-neon-high` 고정), `--mode plan|diff`, `--round 1|2`, `--context <요청/설계 텍스트>` 또는 `--context-file <경로>`
   - `gemini` 백엔드: `agy acp --stdio --sandbox --disable-telemetry --include-default-customizations=false` (도구 권한 전면 차단, `common/agy_acp.py`와 동일한 안전 정책)
   - `claude` 백엔드: `/opt/homebrew/bin/claude -p --output-format json` (읽기 전용 / 도구 비활성)
   - JSON 스키마 검증 및 최대 라운드(2) 강제.
 - **에이전트별 자동 진입 규칙 연결**:
-  - Claude Code: 루트 `CLAUDE.md`에서 이 문서를 참조 + `agents/peer_review/scripts/peer_review.py --reviewer gemini` 연동.
-  - Antigravity / Gemini: 루트 `AGENTS.md` → `CLAUDE.md`에서 이 문서를 참조해 `agents/peer_review/scripts/peer_review.py --reviewer claude` 연동.
+  - Claude Code · Antigravity / Gemini 공통: `agents/peer_review/scripts/peer_review.py --reviewer auto` 연동(사용자 명시 전환 전까지 독립 세션 `gemini-4-neon-high` 고정).
 - **회귀 테스트**:
   - 가짜 CLI로 ① 1라운드 `APPROVE` 즉시 종료, ② 1라운드 `REVISE` → 2라운드 `APPROVE` 동적 핑퐁, ③ 2라운드 초과 차단, ④ CLI 실패 Fallback을 검증.

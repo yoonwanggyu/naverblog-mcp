@@ -8,6 +8,7 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
+| `2026-12-17 00:08` | [상호 코드 리뷰어 기본값을 코드 수준에서 독립 세션 `gemini-4-neon-high`로 고정 (`PIN_GEMINI_REVIEWER=True`)](#2026-12-17-0008--상호-코드-리뷰어-기본값을-코드-수준에서-독립-세션-gemini-4-neon-high로-고정-pin_gemini_reviewertrue) | 자동 통과 · 독립 세션 Gemini Diff 1R `APPROVE` |
 | `2026-12-16 20:59` | [`cloudflared` 일회용 터널 도달성 미검증 성공 반환 및 좀비 터널 맹목 재사용 수정](#2026-12-16-2059--cloudflared-일회용-터널-도달성-미검증-성공-반환-및-좀비-터널-맹목-재사용-수정) | 자동 통과 · Plan/Diff 1R `APPROVE` · L4 대기 |
 | `2026-12-16 20:46` | [NAT64(`64:ff9b::/96`) 네트워크 강남맛집·Canva SSRF 사설 IP 오탐 수정](#2026-12-16-2046--nat6464ff9b96-네트워크-강남맛집canva-ssrf-사설-ip-오탐-수정) | 자동 통과 · Plan 1R · Diff 2R `APPROVE` · L4 대기 |
 | `2026-12-14 16:19` | [실사용(`밤의한잔`) 발견 3대 구조 버그 수정 (토의 500자 폴백·SERP 판세 제목 반영·인테리어 린트 오탐)](#2026-12-14-1619--실사용밤의한잔-발견-3대-구조-버그-수정-토의-500자-폴백serp-판세-제목-반영인테리어-린트-오탐) | 자동 통과 · L4 통과 완료 |
@@ -27,6 +28,33 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-17 00:08 — 상호 코드 리뷰어 기본값을 코드 수준에서 독립 세션 `gemini-4-neon-high`로 고정 (`PIN_GEMINI_REVIEWER=True`)
+
+### 무엇이 문제였나요?
+- 기존 `peer_review.py`의 코드 기본값은 `claude_quota_exhausted = False`(기본 Claude Opus 5.5)였고, 규약 문서에도 *"클로드 사용량이 돌아왔다고 알리면 `--set-claude-exhausted false`로 복귀"*하도록 적혀 있어, 별도 지시 없이도 리뷰에 클로드 사용량이 다시 소모되는 구조였습니다.
+
+### 어떻게 고쳤나요?
+- `agents/peer_review/scripts/peer_review.py`에 코드 상수 `PIN_GEMINI_REVIEWER = True`를 추가해, 상태 파일이 없는 새 환경에서도 기본 리뷰어가 현재 대화와 완전히 분리된 독립 세션 `gemini-4-neon-high`로 고정되도록 바꿨습니다(`--reviewer auto` 및 `--reviewer claude` 모두 `gemini-4-neon-high`로 자동 라우팅).
+- 로컬 상태 파일(`~/.naver-blog-writer/peer_review_mode.json`)도 `--set-claude-exhausted true`로 동기화하고, `CLAUDE.md`와 `agents/peer_review/code_peer_review.md`에 *"사용자가 클로드 전환을 명시 요청하기 전까지 독립 세션 `gemini-4-neon-high` 고정"* 규칙을 반영했습니다.
+- `tests/unit/peer_review_test.py`에 코드 기본값 고정 검증(0번 항목)을 추가해 15개 항목 모두 통과했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: 독립 세션 **`gemini-4-neon-high`** Diff 1R **`APPROVE`**(추정 입력 ~18,581 / 출력 ~133 tok, 39s, 클로드 사용량 **0** · `routed_reason="claude_quota_exhausted_pinned_neon_high"`)
+- 특이 결함 없음(`blocking=[]`, `simplifications=[]`, `nits=[]`).
+
+### 검증 및 테스트 결과
+- `ruff` PASS · L1 단위 테스트 7종(`peer_review_test` **15/15 통과**) · L3 `mcp_contract_test` **21/21 통과**.
+- `--reviewer auto` 실호출에서 `reviewer="gemini"`, `model="gemini-4-neon-high"`, `routed_reason="claude_quota_exhausted_pinned_neon_high"` 동작 확인(클로드 사용량 **0**).
+
+<details>
+<summary>기술 상세 보기 (변경 파일)</summary>
+
+- 수정: `agents/peer_review/scripts/peer_review.py`, `CLAUDE.md`, `agents/peer_review/code_peer_review.md`, `agents/peer_review/scripts/README.md`, `tests/unit/peer_review_test.py`, `tests/reports/latest_report.md`, `tests/reports/history.md`
+
+</details>
 
 ---
 
