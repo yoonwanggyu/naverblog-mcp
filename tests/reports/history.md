@@ -8,6 +8,7 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
+| `2026-12-17 03:16` | [네이버 키워드·AI 브리핑 결과 보고 강화 & 협찬/비협찬 제목 전략 이원화 (`sponsored_keywords` vs `organic_hook`)](#2026-12-17-0316--네이버-키워드ai-브리핑-결과-보고-강화--협찬비협찬-제목-전략-이원화-sponsored_keywords-vs-organic_hook) | 자동 통과(19/19) · Plan/Diff 2R `APPROVE` · L4 대기 |
 | `2026-12-17 00:55` | [썸네일 모듈 리팩토링 · 반반(3+3) 역동/다중사진 6안 · 2~4장 개별 에셋 업로드 · 외부 10개 레퍼런스 검색 및 `'썸네일 예시'` 저장](#2026-12-17-0055--썸네일-모듈-리팩토링--반반33-역동다중사진-6안--24장-개별-에셋-업로드--외부-10개-레퍼런스-검색-및-썸네일-예시-저장) | 자동 통과(19/19) · Plan 2R `APPROVE` · Diff 2R 결함 전부 반영 · L4 대기 |
 | `2026-12-17 00:08` | [상호 코드 리뷰어 기본값을 코드 수준에서 독립 세션 `gemini-4-neon-high`로 고정 (`PIN_GEMINI_REVIEWER=True`)](#2026-12-17-0008--상호-코드-리뷰어-기본값을-코드-수준에서-독립-세션-gemini-4-neon-high로-고정-pin_gemini_reviewertrue) | 자동 통과 · 독립 세션 Gemini Diff 1R `APPROVE` |
 | `2026-12-16 20:59` | [`cloudflared` 일회용 터널 도달성 미검증 성공 반환 및 좀비 터널 맹목 재사용 수정](#2026-12-16-2059--cloudflared-일회용-터널-도달성-미검증-성공-반환-및-좀비-터널-맹목-재사용-수정) | 자동 통과 · Plan/Diff 1R `APPROVE` · L4 대기 |
@@ -29,6 +30,43 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-17 03:16 — 네이버 키워드·AI 브리핑 결과 보고 강화 & 협찬/비협찬 제목 전략 이원화 (`sponsored_keywords` vs `organic_hook`)
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: 네이버 검색 키워드 10~15개를 미리 조사하는 엔진은 이미 있었지만, ① 조사한 키워드·검색 결과·AI 브리핑 결과를 사용자에게 표로 보여 주지 않고 내부에서만 소비했고, ② 협찬 글과 일반 글을 구분하지 않고 모든 제목 뒤에 "사람들이 읽을 만한 후킹 문장"을 강제해, 검색 키워드 조합만으로 상위노출을 노려야 하는 협찬 글(`밤의한잔`·`노말키친`·`시애틀커피` 실제 수정 제목)과 정면으로 충돌했습니다. 또 3단 파이프(`|`) 제목을 파싱할 때 두 번째 `|`에서 끊지 못하는 숨은 정규식 버그도 있었습니다.
+
+### 어떻게 고쳤나요?
+- **검색 결과·AI 브리핑 사용자 보고 리포트(`report_markdown`) 및 추천 키워드 산출**:
+  - `core/analysis/search_keywords.py`에 완료 키워드(`analyzed_keywords`) vs 차단·오류 미검색 키워드(`unsearched_keywords`), 캐시 적중 여부(`from_cache`), 상단 블로그 노출·AI 브리핑·연관어·앞배치 어순을 조합한 `recommended_title_keywords`(상한 8개), 그리고 ① 검색 키워드 목록 · ② 키워드별 검색 결과 표 · ③ AI 브리핑 분석 결과 · ④ 추천 키워드를 한 번에 담은 `report_markdown`을 추가했습니다.
+  - 내부 `evidence` 부착 시(`sanitize_for_evidence`)에는 `report_markdown`을 제외해 기존 25KiB 바이트 상한을 그대로 유지하고, 완료 안내 문구도 공용 헬퍼 `next_report_instruction()`으로 일원화했습니다.
+- **협찬 vs 비협찬 제목 전략 이원화 + 비협찬 실경험 되묻기**:
+  - **협찬·체험단 글 (`is_sponsored=True`, `title_mode="sponsored_keywords"`)**: 서술형 후킹 문구 없이 `(이모지) <분류>.zip | <메인 키워드+상호> | <업체·검증 키워드 조합>` 3단 파이프 순수 검색 키워드 조합으로 구성하며, 부록 C(`youtube_guide.md`)의 후킹/질문형 제목 규칙보다 우선하도록 정리했습니다.
+  - **일반(비협찬) 글 (`title_mode="organic_hook"`)**: 앞쪽에 `recommended_title_keywords`를 충분히 배치하고, `search_keywords` 보고 직후(토의 전) 사용자에게 실제 경험·이득을 되물어(`user_updates` 반영) 뒤쪽 후킹을 완성하도록 워크플로우와 지침 전체(`default.md`·`writing_rules.py`·`editorial_council.py`·`writing_packet.py`·`prompts/write.py`·`server.py`·`CLAUDE.md`)를 동기화했습니다. (`server.INSTRUCTIONS` 10,000자 토큰 예산도 중복 정리로 준수.)
+- **3단 파이프 파서 버그 수정 및 트랙별 린트 분기**:
+  - `core/writing/formatting.py`의 `infer_keyword()`가 반각/전각 파이프(`[|｜]`)에서 정확히 첫 구간만 추출하도록 고쳤고, `lint(..., is_sponsored=False)`에서 협찬 트랙 3단 파이프 권장 + `TITLE_HOOK_TAIL`(상호명 `'카페이유'` 오탐 방지) 서술형 후킹 경미 경고를 추가해 `draft_review.py`·`write_post.py`에 연결했습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어 & 토큰 실측**: 독립 세션 **`gemini-4-neon-high`** Plan 1R `REVISE`(~13,792 tok, 106s) → Plan 2R `APPROVE`(~11,695 tok, 19s) · Diff 1R `REVISE`(~50,861 tok, 72s) → Diff 2R `APPROVE`(~51,068 tok, 14s · 지적 0건 · 클로드 사용량 **0**)
+- **Plan 1R에서 사전 차단한 설계 누락·엣지 케이스 3건**:
+  1. **`tools/writing/` MCP 도구 진입점·계약 누락**: `DiscussionProposal`·`Brief`에 `is_sponsored`를 추가하면서 `discuss_post_plan`·`prepare_writing_packet` docstring과 `mcp_contract_test` 스키마 검증을 함께 연결하지 않으면 실환경에서 죽은 필드가 될 위험을 차단했습니다.
+  2. **`TITLE_HOOK_TAIL` 상호명 오탐 방지 및 차단 시 미검색 키워드 분리**: 단독 `'이유'` 대신 서술 문맥으로 좁혀 `'카페이유'` 오탐을 막고, CAPTCHA/429 조기 중단 시 `analyzed_keywords`와 `unsearched_keywords`를 분리 표기하도록 보강했습니다.
+- **Diff 1R에서 포착한 실사용 경계 버그 1건 + 중복 정리 1건**:
+  1. **`_recommend_title_keywords()` 상한 초과 경계 버그 (`search_keywords.py`)**: 내부 `_add()`가 진입 시 `len(out) >= limit`를 검사하지 않아 실제 10~15개 키워드 배치에서 8개 상한 도달 후에도 후속 호출마다 1개씩 더 추가(최대 11개)되고 하위 단일 토큰(`lead_tokens`)이 누수되는 버그를 포착했습니다. 진입 선검사 추가 및 9+2+2+2 후보 경계 테스트(`len == 8` 및 미누수 검증)로 즉시 해결했습니다.
+  2. **`next` 안내 문구 중복 일원화 및 `출처 블로그 1/2건` 회귀 검증**: `SearchJob.snapshot()`과 `tools/blog/search_keywords.py`의 중복 문구를 `next_report_instruction()` 공용 헬퍼로 통합하고 `report_markdown` 출처 건수 검증을 추가했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트 (`run_integrity.py --write-report`)**: `ruff` PASS · `formatting_test` **99/99** · `search_keywords_test` **19/19** · `search_keywords_flow_test` **9/9** · `gemini_writer_test` **9/9** · `mcp_contract_test` **23/23** · `telemetry_test` **9/9** · 기존 13종 포함 전체 V-모델 **PASS 19 / FAIL 0 / SKIP 1** (`--live` 미지정).
+- **Mock 한계**: 실제 Claude Desktop 대화에서 `search_keywords` 보고 표 출력, 협찬 `is_sponsored=True` 자동 전달, 비협찬 실경험 되묻기 흐름의 자연스러움은 [`latest_report.md`](./latest_report.md) L4 체크리스트(C절)에서 최종 확인합니다.
+
+<details>
+<summary>기술 상세 보기 (변경 파일)</summary>
+
+- 수정: `src/naver_blog_writer/core/analysis/search_keywords.py`, `src/naver_blog_writer/core/analysis/README.md`, `src/naver_blog_writer/core/writing/formatting.py`, `src/naver_blog_writer/core/writing/draft_review.py`, `src/naver_blog_writer/core/writing/editorial_council.py`, `src/naver_blog_writer/core/writing/writing_packet.py`, `src/naver_blog_writer/core/writing/writing_rules.py`, `src/naver_blog_writer/core/writing/style.py`, `src/naver_blog_writer/core/writing/README.md`, `src/naver_blog_writer/tools/blog/search_keywords.py`, `src/naver_blog_writer/tools/blog/search_keywords_status.py`, `src/naver_blog_writer/tools/blog/write_post.py`, `src/naver_blog_writer/tools/writing/discuss_post_plan.py`, `src/naver_blog_writer/tools/writing/prepare_writing_packet.py`, `src/naver_blog_writer/tools/writing/README.md`, `src/naver_blog_writer/prompts/write.py`, `src/naver_blog_writer/server.py`, `style/default.md`, `agents/writing_discussion/write_method_discussion.md`, `CLAUDE.md`, `tests/unit/formatting_test.py`, `tests/unit/search_keywords_test.py`, `tests/integration/search_keywords_flow_test.py`, `tests/integration/gemini_writer_test.py`, `tests/system/mcp_contract_test.py`, `tests/reports/latest_report.md`, `tests/reports/history.md`
+
+</details>
 
 ---
 

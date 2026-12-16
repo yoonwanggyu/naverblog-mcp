@@ -989,6 +989,32 @@ async def test():
         assert wp_mod._require_writer("packet_x") == ("gemini (1차, 2차 실패)", d1)
         assert gemini_writer.outcome("packet_x") == "ready"   # 2차 실패로는 Claude 대체 작성(read_writing_packet)이 열리지 않음
         del gemini_writer._attempts["packet_x"]
+    # 협찬/비협찬 명시 플래그(is_sponsored)가 sponsor_reviews 미호출(READ_OTHER_BLOGS=false) 환경에서도 title_mode와 Packet.is_sponsored를 정확히 분기합니다.
+    with patch.object(config, "READ_OTHER_BLOGS", False), patch.object(config, "EDITORIAL_DISCUSSION", False):
+        sp_gref = writing_sources.remember("guide", {"topic": "맛집", "guide": "g", "read_other_blogs": False})
+        sp_prop = editorial_council.DiscussionProposal(
+            request="협찬 리뷰 작성", guide_ref=sp_gref, initial_plan="키워드 조합", is_sponsored=True,
+        )
+        sp_base_json, _ = editorial_council._build_base_data(sp_prop)
+        sp_base = json.loads(sp_base_json)
+        assert sp_base["is_sponsored"] is True and sp_base["title_mode"] == "sponsored_keywords", sp_base
+        org_prop = editorial_council.DiscussionProposal(
+            request="일반 리뷰 작성", guide_ref=sp_gref, initial_plan="키워드+실경험 후킹", is_sponsored=False,
+        )
+        org_base = json.loads(editorial_council._build_base_data(org_prop)[0])
+        assert org_base["is_sponsored"] is False and org_base["title_mode"] == "organic_hook", org_base
+
+        sp_pkt = writing_packet.freeze(writing_packet.Brief(
+            request="협찬 리뷰 작성", guide_ref=sp_gref, facts=[], user_updates=[], web_findings=[],
+            visual_count=0, slots=[writing_packet.Slot(kind="text", hint="본문")], is_sponsored=True,
+        ))
+        assert sp_pkt.is_sponsored is True and '"title_mode": "sponsored_keywords"' in sp_pkt.text
+        org_pkt = writing_packet.freeze(writing_packet.Brief(
+            request="일반 리뷰 작성", guide_ref=sp_gref, facts=[], user_updates=[], web_findings=[],
+            visual_count=0, slots=[writing_packet.Slot(kind="text", hint="본문")], is_sponsored=False,
+        ))
+        assert org_pkt.is_sponsored is False and '"title_mode": "organic_hook"' in org_pkt.text
+    print("PASS  협찬/비협찬 is_sponsored·title_mode(sponsored_keywords vs organic_hook) 토의·패킷 분기 검증")
     print("PASS  사진 장수 제한 없음(120장), Gemini 요청 크기 초과 시 부분 전송 없이 중단, 사진 없는 글은 텍스트 한 쪽만 확정")
 
 

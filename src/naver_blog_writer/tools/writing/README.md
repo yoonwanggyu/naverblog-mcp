@@ -5,11 +5,11 @@
 ## 파일 목록 (파일 1개 = 도구 1개)
 
 ### 집필 전 마케팅 · 구성 토의 (2개)
-- `discuss_post_plan.py`: `prepare_writing_packet` 직전 Claude의 초기 전략안과 텍스트 근거로 Gemini와 1~2라운드 마케팅·구성 토의 시작/조율(사진 미전달)
+- `discuss_post_plan.py`: `prepare_writing_packet` 직전 Claude의 초기 전략안과 텍스트 근거로 Gemini와 1~2라운드 마케팅·구성 토의 시작/조율(사진 미전달, 협찬 시 `proposal.is_sponsored=True`)
 - `discussion_status.py`: 진행 중인 마케팅·수정 토의(`discussion_id`)의 상태와 결과 조회
 
 ### 자료 묶음 확정 · 1차 집필 조회 (3개)
-- `prepare_writing_packet.py`: `Brief` 검증 후 `packet_id` 자료 묶음을 고정하고, `gemini` 모드이면 백그라운드 1차 집필(`generation_id`)을 즉시 시작
+- `prepare_writing_packet.py`: `Brief` 검증(협찬 시 `brief.is_sponsored=True`) 후 `packet_id` 자료 묶음을 고정하고, `gemini` 모드이면 백그라운드 1차 집필(`generation_id`)을 즉시 시작
 - `read_writing_packet.py`: `claude` 모드(또는 Gemini 실패 폴백)에서 확정된 자료 묶음(`packet_id`)을 페이지 단위로 읽기
 - `gemini_draft_status.py`: Gemini 1·2차 집필(`generation_id`) 진행 상태, 완성 원고, 서버 자동 점검 결과(`critical`/`minor`) 조회
 

@@ -48,6 +48,8 @@ async def search_keywords(
     """장소·주제 글의 제목과 전략을 정하기 전(place_reviews 직후, discuss_post_plan 전)에 호출합니다.
     최소 10개~최대 15개 후보 키워드를 네이버 통합검색(AI 브리핑 요약·출처 스니펫·연관어)과 블로그 탭 상위 10개(제목·스니펫·강조 키워드·내 순위)로
     사전 분석합니다(타인 블로그 본문은 열지 않음).
+    - 완료 결과(summary.report_markdown)에는 검색 키워드 목록(완료/미검색 구분), 키워드별 검색 결과 표, AI 브리핑 분석 결과, 제목 앞배치 추천 키워드가 포함되므로
+      완료 직후 사용자에게 반드시 보고하세요. 비협찬 글은 추천 키워드 앞배치 초안을 제시하고 실제 경험·이득 포인트를 되물은 뒤 토의(discuss_post_plan)로 진행합니다.
     - 모든 키워드가 24시간 캐시에 적중하면 Chrome을 열지 않고 즉시 status='ready' 결과를 반환합니다.
     - 미적중 키워드가 있으면 키워드 간 랜덤 휴식·5개마다 배치 휴식으로 백그라운드 실행하고 즉시 search_id를 반환하므로
       search_keywords_status(search_id, wait_seconds=45)로 완료까지 조회하세요(실행 중 다른 브라우저 도구 동시 호출 금지).
@@ -60,13 +62,20 @@ async def search_keywords(
     cached = await asyncio.to_thread(_load_cache_map, clean_kws)
     if len(cached) == len(clean_kws):
         ordered = [cached[k] for k in clean_kws]
-        summary = core.summarize_results(clean_kws, ordered, place_name=place_name.strip(), cache_hits=len(cached))
+        summary = core.summarize_results(
+            clean_kws,
+            ordered,
+            place_name=place_name.strip(),
+            cache_hits=len(cached),
+            cached_keywords=set(clean_kws),
+        )
         attached = _attach_to_guide(guide_ref, summary)
         return {
             "status": "ready",
             "cached_all": True,
             "evidence_attached": attached,
             "summary": summary,
+            "next": core.next_report_instruction(from_cache=True),
         }
 
     # 백그라운드 태스크 생성 전에 활성 검색 잡과 브라우저 잠금을 먼저 확인

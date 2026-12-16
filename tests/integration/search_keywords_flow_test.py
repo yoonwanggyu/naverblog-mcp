@@ -123,15 +123,21 @@ async def main() -> int:
     summ = final.get("summary") or {}
     ev_list = [e for e in writing_sources.collection(guide_ref).evidence if e.get("kind") == "search_keywords"]
     check(
-        "3) 10개 검색 완료: AI 브리핑 7개/미노출 3개 · 출처 패널 확장 · 내 블로그 3위 · evidence 1건 부착",
+        "3) 10개 검색 완료: AI 브리핑 7개/미노출 3개 · 출처 패널 확장 · 내 블로그 3위 · report_markdown·추천 키워드·evidence 1건 부착",
         final.get("status") == "ready"
         and final.get("evidence_attached") is True
+        and "report_markdown" in (final.get("next") or "")
         and len(summ.get("ai_briefing_keywords") or []) == 7
         and len(summ.get("no_ai_briefing_keywords") or []) == 3
+        and len(summ.get("analyzed_keywords") or []) == 10
+        and len(summ.get("unsearched_keywords") or []) == 0
+        and bool(summ.get("recommended_title_keywords"))
+        and "AI 브리핑 분석 결과" in (summ.get("report_markdown") or "")
         and any("스블파" == s.get("author") for s in (summ.get("ai_cited_blog_snippets") or []))
         and any(r.get("rank") == 3 for r in (summ.get("top_title_patterns", {}).get("my_rankings") or []))
         and "종로3가 키테 예약" in (summ.get("autocomplete_suggestions") or [])
-        and len(ev_list) == 1,
+        and len(ev_list) == 1
+        and "report_markdown" not in (ev_list[0].get("summary") or {}),
         f"status={final.get('status')}, ai={len(summ.get('ai_briefing_keywords') or [])}, ev={len(ev_list)}",
     )
 
@@ -139,9 +145,15 @@ async def main() -> int:
     with patch("naver_blog_writer.tools.blog.search_keywords.browser_session", side_effect=AssertionError("캐시 100%인데 Chrome을 열면 안 됨")):
         fast = await sk_tool(kws_10, guide_ref=guide_ref, place_name="키테")
     ev_after = [e for e in writing_sources.collection(guide_ref).evidence if e.get("kind") == "search_keywords"]
+    fast_sc = (fast.get("summary") or {}).get("keyword_scorecard") or []
     check(
-        "4) 100% 캐시 적중 시 Chrome 미실행 즉시 ready + evidence 교체(중복 0)",
-        fast.get("status") == "ready" and fast.get("cached_all") is True and len(ev_after) == 1,
+        "4) 100% 캐시 적중 시 Chrome 미실행 즉시 ready + from_cache=True + report_markdown·next + evidence 교체(중복 0)",
+        fast.get("status") == "ready"
+        and fast.get("cached_all") is True
+        and "report_markdown" in (fast.get("next") or "")
+        and len(fast_sc) == 10
+        and all(row.get("from_cache") is True for row in fast_sc)
+        and len(ev_after) == 1,
         f"fast_status={fast.get('status')}, ev_count={len(ev_after)}",
     )
 
@@ -155,11 +167,14 @@ async def main() -> int:
         st_blk = await sk_status(r_blk["search_id"], wait_seconds=10)
     blk_sum = st_blk.get("summary") or {}
     check(
-        "5) HTTP 429/CAPTCHA 감지 시 우회 없이 즉시 중단(status=blocked) 및 1건 보존",
+        "5) HTTP 429/CAPTCHA 감지 시 우회 없이 즉시 중단(status=blocked) 및 완료 1건/미검색 9건 분리 보존",
         st_blk.get("status") == "blocked"
         and blk_sum.get("analyzed_count") == 1
+        and blk_sum.get("analyzed_keywords") == ["신규정상1"]
+        and len(blk_sum.get("unsearched_keywords") or []) == 9
+        and "중단·미검색 (9개)" in (blk_sum.get("report_markdown") or "")
         and "차단테스트2" in (blk_sum.get("blocked_reason") or ""),
-        f"status={st_blk.get('status')}, analyzed={blk_sum.get('analyzed_count')}, reason={blk_sum.get('blocked_reason')}",
+        f"status={st_blk.get('status')}, analyzed={blk_sum.get('analyzed_count')}, unsearched={len(blk_sum.get('unsearched_keywords') or [])}",
     )
 
     # 5. 완료 시점 guide_ref 만료 내성 (잡 failed 금지, evidence_attached=False 경고만)

@@ -908,6 +908,131 @@ def _extract_tokens(text: str) -> list[str]:
     return out
 
 
+def _recommend_title_keywords(
+    blog_exposed: list[dict[str, Any]],
+    ai_kws: list[str],
+    lead_tokens: list[str],
+    related_keywords: list[str],
+    analyzed_keywords: list[str],
+    *,
+    limit: int = 8,
+) -> list[str]:
+    """상단 블로그 노출·AI 브리핑·연관어·상위 제목 앞배치 순으로 제목 앞배치 추천 키워드를 추립니다."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(candidates: list[str], cap: int | None = None) -> None:
+        if len(out) >= limit:
+            return
+        added = 0
+        for raw in candidates:
+            kw = _clean_text(str(raw or ""))
+            if not kw:
+                continue
+            nk = _norm_key(kw)
+            if nk in seen:
+                continue
+            seen.add(nk)
+            out.append(kw)
+            added += 1
+            if len(out) >= limit or (cap is not None and added >= cap):
+                return
+
+    _add([str(row.get("keyword") or "") for row in blog_exposed])
+    _add(ai_kws)
+    _add(related_keywords, cap=4)
+    _add(lead_tokens, cap=4)
+    if len(out) < 4:
+        _add(analyzed_keywords)
+    return out
+
+
+def _md_cell(text: str, max_len: int = 40) -> str:
+    cleaned = _clean_text(text).replace("|", "·").replace("\n", " ")
+    return cleaned[:max_len] + ("…" if len(cleaned) > max_len else "")
+
+
+def next_report_instruction(*, from_cache: bool = False) -> str:
+    """검색 완료(실시간 또는 100% 캐시) 직후 사용자 보고 및 협찬/비협찬 분기 안내 문구."""
+    lead = "캐시에서 검색 결과를 불러왔습니다." if from_cache else "검색이 완료되었습니다."
+    return (
+        f"{lead} 먼저 summary.report_markdown을 바탕으로 "
+        "① 검색한 키워드 목록(완료/미검색 구분), ② 키워드별 네이버 검색 결과 요약 표, "
+        "③ AI 브리핑 분석 결과, ④ 추천 제목 키워드(recommended_title_keywords)를 사용자에게 보고하세요. "
+        "협찬 글은 추천·업체 키워드 조합만으로 바로 진행하고, 일반(비협찬) 글은 추천 키워드 앞배치 초안을 보여 준 뒤 "
+        "실제 경험·이득 포인트를 되물어 확인하고 토의(discuss_post_plan)로 넘어가세요."
+    )
+
+
+def _build_report_markdown(summary: dict[str, Any]) -> str:
+    """사용자에게 그대로 보고할 검색 키워드·네이버 검색 결과·AI 브리핑 분석 마크다운 요약."""
+    req = summary.get("requested_keywords") or []
+    analyzed = summary.get("analyzed_keywords") or []
+    unsearched = summary.get("unsearched_keywords") or []
+    scorecard = summary.get("keyword_scorecard") or []
+    ai_kws = summary.get("ai_briefing_keywords") or []
+    no_ai_kws = summary.get("no_ai_briefing_keywords") or []
+    ai_summaries = summary.get("ai_briefing_summaries") or []
+    core_topics = summary.get("ai_briefing_core_topics") or []
+    rec_title_kws = summary.get("recommended_title_keywords") or []
+    lead_kws = (summary.get("top_title_patterns") or {}).get("leading_keywords") or []
+    related = summary.get("related_keywords") or []
+
+    lines: list[str] = [
+        f"### 네이버 키워드·AI 브리핑 사전 검색 결과 (완료 {len(analyzed)}/{len(req)}개, 캐시 {summary.get('cache_hits', 0)}개)",
+        "",
+        "#### 1. 검색한 키워드 목록",
+    ]
+    if scorecard:
+        kw_labels = [f"{r['keyword']}(캐시)" if r.get("from_cache") else r["keyword"] for r in scorecard]
+        lines.append(f"- 분석 완료 ({len(scorecard)}개): {', '.join(kw_labels)}")
+    else:
+        lines.append("- 분석 완료: 없음")
+    if unsearched:
+        lines.append(f"- 중단·미검색 ({len(unsearched)}개): {', '.join(unsearched)}")
+    if summary.get("blocked_reason"):
+        lines.append(f"- 차단 알림: {summary['blocked_reason']}")
+
+    lines += [
+        "",
+        "#### 2. 키워드별 네이버 검색 결과 요약",
+        "| 키워드 | 캐시 | AI 브리핑 | 상단 섹션 | 블로그 노출 | 최근 7일/상위10 | 내 순위 | 상위 제목 샘플 |",
+        "|---|:---:|:---:|---|:---:|:---:|:---:|---|",
+    ]
+    for r in scorecard:
+        ai_lbl = f"노출(블로그 {r.get('ai_blog_sources', 0)}/{r.get('ai_total_sources', 0)})" if r.get("has_ai_briefing") else "없음"
+        sec_lbl = _md_cell(" → ".join(r.get("top_sections") or []) or "-", 28)
+        blog_lbl = "상단" if r.get("top_section_has_blog") else "하위/없음"
+        rank_lbl = f"{r['my_rank']}위" if r.get("my_rank") is not None else "-"
+        sample = _md_cell((r.get("top_titles_sample") or ["-"])[0], 34)
+        cache_lbl = "Y" if r.get("from_cache") else "N"
+        lines.append(
+            f"| {_md_cell(r['keyword'], 26)} | {cache_lbl} | {ai_lbl} | {sec_lbl} | {blog_lbl} "
+            f"| {r.get('recent_7d_in_top10', 0)}/{r.get('top10_count', 0)} | {rank_lbl} | {sample} |"
+        )
+
+    lines += ["", "#### 3. AI 브리핑 분석 결과"]
+    lines.append(f"- AI 브리핑 노출 ({len(ai_kws)}개): {', '.join(ai_kws) if ai_kws else '없음'}")
+    lines.append(f"- AI 브리핑 미노출 ({len(no_ai_kws)}개): {', '.join(no_ai_kws) if no_ai_kws else '없음'}")
+    if core_topics:
+        lines.append(f"- AI 브리핑 핵심 토픽: {', '.join(core_topics[:10])}")
+    for item in ai_summaries:
+        kw = item.get("keyword", "")
+        b_cnt = item.get("blog_sources_count", 0)
+        t_cnt = item.get("total_sources_count", 0)
+        bullets = item.get("bullets") or []
+        summary_line = " / ".join(_clean_text(b)[:90] for b in bullets[:2]) if bullets else "(요약 텍스트 없음)"
+        lines.append(f"- **{kw}** (출처 블로그 {b_cnt}/{t_cnt}건): {summary_line}")
+
+    lines += ["", "#### 4. 제목 앞배치 추천 키워드"]
+    lines.append(f"- 추천 조합 후보: {', '.join(rec_title_kws) if rec_title_kws else '없음'}")
+    if lead_kws:
+        lines.append(f"- 상위 블로그 제목 앞배치 어순: {', '.join(lead_kws[:8])}")
+    if related:
+        lines.append(f"- 네이버 연관검색어: {', '.join(related[:8])}")
+    return "\n".join(lines)
+
+
 def summarize_results(
     keywords: list[str],
     records: list[dict[str, Any]],
@@ -917,8 +1042,10 @@ def summarize_results(
     blocked_reason: str | None = None,
     errors: list[str] | None = None,
     cache_hits: int = 0,
+    cached_keywords: set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """10~15개 키워드 검색 결과를 AI 브리핑·블로그 탭 상위 10개 관점으로 종합 집계합니다."""
+    cached_norm = {_norm_key(k) for k in (cached_keywords or ())}
     ai_kws: list[str] = []
     no_ai_kws: list[str] = []
     ai_summaries: list[dict[str, Any]] = []
@@ -1003,8 +1130,11 @@ def summarize_results(
 
         scorecard.append({
             "keyword": kw,
+            "from_cache": _norm_key(kw) in cached_norm,
             "has_ai_briefing": has_ai,
             "ai_blog_sources": len(blog_sources),
+            "ai_total_sources": len(sources),
+            "ai_briefing_summary": bullets[:2],
             "top_section_has_blog": any("블로그" in s or "스마트블록" in s for s in sections[:4]),
             "top_sections": sections[:4],
             "top10_count": len(posts),
@@ -1046,32 +1176,48 @@ def summarize_results(
         if not row["top_section_has_blog"] and any("클립" in s for s in row["top_sections"])
     ]
 
+    requested_keywords = list(keywords)
+    analyzed_keywords = [rec["keyword"] for rec in records]
+    analyzed_norm = {_norm_key(k) for k in analyzed_keywords}
+    unsearched_keywords = [k for k in keywords if _norm_key(k) not in analyzed_norm]
+    leading_kws = [tok for tok, _ in lead_token_counter.most_common(15)]
+    related_kws = [k for k, _ in related_counter.most_common(15)]
+    recommended_title_kws = _recommend_title_keywords(
+        blog_exposed, ai_kws, leading_kws, related_kws, analyzed_keywords
+    )
+
     out: dict[str, Any] = {
         "place_name": place_name,
         "requested_count": len(keywords),
         "analyzed_count": len(records),
         "cache_hits": cache_hits,
+        "requested_keywords": requested_keywords,
+        "analyzed_keywords": analyzed_keywords,
+        "unsearched_keywords": unsearched_keywords,
         "ai_briefing_keywords": ai_kws,
         "no_ai_briefing_keywords": no_ai_kws,
         "blog_exposed_keywords": blog_exposed,
         "clip_only_keywords": clip_only,
+        "recommended_title_keywords": recommended_title_kws,
         "ai_briefing_summaries": ai_summaries,
         "ai_briefing_core_topics": [tok for tok, _ in ai_topic_counter.most_common(20)],
         "ai_cited_blog_snippets": cited_blog_snippets,
         "ai_cited_other_snippets": cited_other_snippets,
         "top_title_patterns": {
             "frequent_keywords": [tok for tok, _ in title_token_counter.most_common(20)],
-            "leading_keywords": [tok for tok, _ in lead_token_counter.most_common(15)],
+            "leading_keywords": leading_kws,
             "highlighted_terms": [tok for tok, _ in hl_counter.most_common(15)],
             "my_rankings": my_rankings,
         },
         "keyword_scorecard": scorecard,
         "must_cover_candidates": must_cover,
-        "related_keywords": [k for k, _ in related_counter.most_common(15)],
+        "related_keywords": related_kws,
         "autocomplete_suggestions": list(autocomplete)[:15],
         "rules": [
-            "통합검색 상단에 블로그가 노출되고 최근 7일 비중이 높은 키워드(blog_exposed_keywords), AI 브리핑 노출 키워드(ai_briefing_keywords), 상위 블로그 제목 앞배치 어순(leading_keywords)을 최우선 조합해 제목과 메인·보조 키워드를 정한다. 상단에 플레이스·클립만 뜨는 키워드(clip_only_keywords)는 본문·태그와 네이버 클립 병행 전략으로 공략한다.",
-            "must_cover_candidates와 ai_briefing_core_topics 중 내 사진·메모·확인 사실과 교집합인 항목만 사실로 본문에 반영한다(겪지 않은 내용은 절대 지어내지 않음).",
+            "검색 완료 직후 report_markdown 내용을 바탕으로 ① 검색한 키워드 목록(완료/중단·미검색 구분), ② 키워드별 네이버 검색 결과 요약 표, ③ AI 브리핑 분석 결과, ④ 제목 앞배치 추천 키워드(recommended_title_keywords)를 사용자에게 반드시 보고한다.",
+            "협찬·체험단 글은 서술형 후킹 없이 recommended_title_keywords·blog_exposed_keywords·ai_briefing_keywords·leading_keywords와 업체 필수 키워드 조합만으로 3단 파이프 제목('(이모지) <분류>.zip | <메인 키워드+상호> | <서브 키워드 조합>')을 구성한다.",
+            "일반(비협찬) 글은 앞쪽에 recommended_title_keywords를 충분히 배치하고 뒤쪽에 실경험·이득 후킹을 조합하되, 토의 전 사용자에게 어떤 실제 경험·이득이 있었는지 되물어 확인한 내용으로 제목을 완성한다.",
+            "상단에 플레이스·클립만 뜨는 키워드(clip_only_keywords)는 제목 독점 대신 본문·태그와 네이버 클립 병행 전략으로 공략하고, must_cover_candidates·ai_briefing_core_topics는 내 사진·메모·확인 사실과 교집합인 항목만 사실로 본문에 반영한다.",
             "ai_cited_blog_snippets와 상위 블로그 제목·스니펫 문장을 그대로 복사하지 않는다(write_post의 85% 표절 검사 대상). 내 말투와 키워드로 재구성한다.",
         ],
     }
@@ -1079,6 +1225,7 @@ def summarize_results(
         out["blocked_reason"] = blocked_reason
     if errors:
         out["errors"] = errors[:5]
+    out["report_markdown"] = _build_report_markdown(out)
     return out
 
 
@@ -1100,7 +1247,8 @@ def _strip_locations_recursive(value: Any) -> Any:
 
 def sanitize_for_evidence(summary: dict[str, Any], *, max_bytes: int = EVIDENCE_MAX_BYTES) -> dict[str, Any]:
     """URL·로컬 경로·베어 도메인을 재귀 제거하고 UTF-8 바이트 상한(25KiB) 이내를 보장합니다."""
-    cleaned: dict[str, Any] = sponsor_reviews.strip_domains(_strip_locations_recursive(summary))
+    base = {k: v for k, v in summary.items() if k != "report_markdown"}
+    cleaned: dict[str, Any] = sponsor_reviews.strip_domains(_strip_locations_recursive(base))
 
     def _size(obj: dict[str, Any]) -> int:
         return len(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
@@ -1112,11 +1260,13 @@ def sanitize_for_evidence(summary: dict[str, Any], *, max_bytes: int = EVIDENCE_
     if isinstance(cleaned.get("ai_cited_blog_snippets"), list):
         while len(cleaned["ai_cited_blog_snippets"]) > 5 and _size(cleaned) > max_bytes:
             cleaned["ai_cited_blog_snippets"].pop()
-    # 2) scorecard의 top_titles_sample 축소
+    # 2) scorecard의 top_titles_sample·ai_briefing_summary 축소
     if isinstance(cleaned.get("keyword_scorecard"), list) and _size(cleaned) > max_bytes:
         for row in cleaned["keyword_scorecard"]:
-            if isinstance(row, dict) and isinstance(row.get("top_titles_sample"), list):
-                row["top_titles_sample"] = row["top_titles_sample"][:1]
+            if isinstance(row, dict):
+                if isinstance(row.get("top_titles_sample"), list):
+                    row["top_titles_sample"] = row["top_titles_sample"][:1]
+                row.pop("ai_briefing_summary", None)
     # 3) ai_briefing_summaries bullets 2개 → 1개 순차 축소
     if isinstance(cleaned.get("ai_briefing_summaries"), list) and _size(cleaned) > max_bytes:
         for cap in (2, 1):
@@ -1126,7 +1276,7 @@ def sanitize_for_evidence(summary: dict[str, Any], *, max_bytes: int = EVIDENCE_
             if _size(cleaned) <= max_bytes:
                 return cleaned
     # 4) 부가 목록 및 scorecard 샘플 제거
-    for field_name in ("related_keywords", "autocomplete_suggestions", "clip_only_keywords", "ai_cited_other_snippets", "ai_cited_blog_snippets", "must_cover_candidates", "blog_exposed_keywords"):
+    for field_name in ("related_keywords", "autocomplete_suggestions", "clip_only_keywords", "unsearched_keywords", "ai_cited_other_snippets", "ai_cited_blog_snippets", "must_cover_candidates", "recommended_title_keywords", "blog_exposed_keywords"):
         vals = cleaned.get(field_name)
         while isinstance(vals, list) and vals and _size(cleaned) > max_bytes:
             vals.pop()
@@ -1166,6 +1316,7 @@ async def run_keyword_batch(
     blocked_reason: str | None = None
     live_done = 0
     actual_cache_hits = 0
+    cached_hit_keys: set[str] = set()
     total = len(keywords)
 
     autocomplete: list[str] = []
@@ -1178,6 +1329,7 @@ async def run_keyword_batch(
         if kw in cached:
             records.append(cached[kw])
             actual_cache_hits += 1
+            cached_hit_keys.add(kw)
             if on_progress:
                 on_progress(idx, total, kw)
             continue
@@ -1222,6 +1374,7 @@ async def run_keyword_batch(
         blocked_reason=blocked_reason,
         errors=errors,
         cache_hits=actual_cache_hits,
+        cached_keywords=cached_hit_keys,
     )
     if blocked_reason:
         status = "blocked"
@@ -1277,6 +1430,8 @@ class SearchJob:
                 out["warning"] = "완료 시점에 guide_ref가 만료되어 토의·집필 패킷에 자동 부착되지 않았습니다. 검색 결과 요약을 직접 참고하세요."
             if self.result is not None:
                 out["summary"] = self.result
+                if self.status in ("ready", "blocked") and self.result.get("analyzed_count", 0) > 0:
+                    out["next"] = next_report_instruction(from_cache=False)
             if self.error:
                 out["error"] = self.error
         else:

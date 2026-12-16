@@ -32,7 +32,7 @@ def main() -> int:
     from naver_blog_writer import tools as tools_pkg
     from naver_blog_writer.core.analysis import sponsor_banner
     from naver_blog_writer.core.editor import browser, selectors
-    from naver_blog_writer.core.writing import thumbnail, writing_rules
+    from naver_blog_writer.core.writing import editorial_council, thumbnail, writing_packet, writing_rules
     from naver_blog_writer.prompts import write as write_prompt
     from naver_blog_writer.tools.blog import (
         discover_thumbnail_refs,
@@ -44,6 +44,7 @@ def main() -> int:
         search_keywords_status,
         write_post,
     )
+    from naver_blog_writer.tools.writing import discuss_post_plan, prepare_writing_packet
 
     # 1. MCP 배너 계약 무결성: LLM이 banner_ref를 '로컬 파일 업로드'로 오해하지 않도록 명시되어야 함
     banner_ref_desc = (write_post.Block.model_fields["banner_ref"].description or "")
@@ -185,6 +186,20 @@ def main() -> int:
         and ("search_keywords" in priorities_txt and "search_keywords" in copy_rules)
         and ("search_keywords" in default_style_md and "사진 캡션" in default_style_md and "AI 인용·키워드 결합 완결형" in default_style_md),
         "search_keywords · INSTRUCTIONS · /write · writing_rules · default.md 동기화 점검",
+    )
+    disc_doc = discuss_post_plan.discuss_post_plan.__doc__ or ""
+    prep_doc = prepare_writing_packet.prepare_writing_packet.__doc__ or ""
+    check(
+        "계약 12-1: search_keywords 보고·비협찬 실경험 되묻기·협찬(is_sponsored) 순수 키워드 조합 이원화 스키마·지침 동기화",
+        ("is_sponsored" in editorial_council.DiscussionProposal.model_fields)
+        and ("is_sponsored" in writing_packet.Brief.model_fields)
+        and ("is_sponsored=True" in disc_doc and "is_sponsored=True" in prep_doc)
+        and ("report_markdown" in sk_doc and "report_markdown" in sk_st_doc and "되물" in sk_doc)
+        and ("report_markdown" in instructions and "되물" in instructions and "is_sponsored=True" in instructions)
+        and ("report_markdown" in prompt_text and "되물" in prompt_text and "is_sponsored=True" in prompt_text)
+        and ("sponsored_keywords" in copy_rules and "organic_hook" in copy_rules)
+        and ("sponsored_keywords" in default_style_md and "organic_hook" in default_style_md),
+        "is_sponsored 스키마 · tools/writing · search_keywords · INSTRUCTIONS · /write · writing_rules · default.md 동기화 점검",
     )
 
     # 3. 보안·절대 규칙 불변식 검증

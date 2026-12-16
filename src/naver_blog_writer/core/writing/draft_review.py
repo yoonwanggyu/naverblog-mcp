@@ -72,7 +72,7 @@ def review_draft(
     body = "\n".join(formatting.text_lines(blocks) + _suggestions(blocks))
     inferred_kw = formatting.infer_keyword(title, blocks)
     kw = inferred_kw if inferred_kw is not None else (place_names[0] if len(place_names) == 1 else None)
-    warnings = formatting.lint(title, blocks, None, None, main_keyword=kw) + archive.overlap_warnings(title, None, None, subtitles, body, place_names)
+    warnings = formatting.lint(title, blocks, None, None, main_keyword=kw, is_sponsored=is_sponsored) + archive.overlap_warnings(title, None, None, subtitles, body, place_names)
     critical = critical_issues(title, blocks, place_names, is_sponsored=is_sponsored)
     minor = classify(warnings)
     return {"critical": critical, "minor": minor, "issues": len(critical) + len(minor)}

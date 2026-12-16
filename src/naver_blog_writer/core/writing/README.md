@@ -4,11 +4,11 @@
 
 ## 파일 목록
 - `style.py`: `style/default.md` + 부록 B + 10절 + 부록 C(`style/youtube_guide.md`) + 11절 조립 및 `load_coordinator_digest()` 경량 조율 요약 생성
-- `formatting.py`: 한 줄 한 호흡 정리, `fill` 렌더링, 제목·협찬(`SPONSOR_PREFIX`, `sponsor_self_paid_title`)·말투·AI 티·사진 캡션(`CAPTION_NARRATION`)·키워드 스터핑 `lint`
-- `writing_rules.py`: `PRIORITIES`, `COPY_RULES`, `GEMINI_HANDOFF` 공통 작성 지침
+- `formatting.py`: 한 줄 한 호흡 정리, `fill` 렌더링, 협찬(3단 파이프 순수 키워드 조합·`TITLE_HOOK_TAIL`) vs 비협찬(앞배치 키워드+실경험 후킹) 이원화 제목·협찬(`SPONSOR_PREFIX`, `sponsor_self_paid_title`)·말투·AI 티·사진 캡션(`CAPTION_NARRATION`)·키워드 스터핑 `lint`
+- `writing_rules.py`: `PRIORITIES`, `COPY_RULES`, `GEMINI_HANDOFF` 공통 작성 지침(협찬/비협찬 제목 이원화·검색 결과 보고·비협찬 실경험 되묻기 포함)
 - `writing_sources.py`: `writing_ref`별 사진·영상 미리보기 JPEG 및 근거 자료 수집소
-- `writing_packet.py`: `Brief` 검증, `packet_id` 자료 묶음 고정(12MiB/512KiB·`is_sponsored`), 페이지 읽기
-- `editorial_council.py`: Claude ↔ Gemini 토의 상태 머신(`plan`·`revision` 2R, `youtube` 3R, 텍스트 전용)
+- `writing_packet.py`: `Brief` 검증(`is_sponsored`·`title_mode` 포함), `packet_id` 자료 묶음 고정(12MiB/512KiB·`is_sponsored`), 페이지 읽기
+- `editorial_council.py`: Claude ↔ Gemini 토의 상태 머신(`plan`·`revision` 2R, `youtube` 3R, 텍스트 전용, `is_sponsored`·`title_mode` 분기)
 - `gemini_writer.py`: **Gemini 4 Neon** 1·2차 백그라운드 단독 집필 및 응답 JSON 블록 조립
 - `draft_review.py`: Gemini 4 Neon 원고 치명/경미 자동 분류 및 Claude 수정 범위(`critical_edits`) 검증
 - `thumbnail_styles.py`: 선호 17종(`ref_05`~`ref_41`) + 역동/이모지/다중사진 6종(`dyn_*`) + 조합 리믹스 12종(`remix_*`) 카탈로그, 반반(선호 3 + 역동/조합 3 · 다중사진 2~3안 · 아키타입 분산) 6안 추천 엔진, `style_history.json` 로테이션

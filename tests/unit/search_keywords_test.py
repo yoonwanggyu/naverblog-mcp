@@ -86,16 +86,30 @@ def main() -> int:
                    for i in range(1, 6)
                ]}
     summary = sk.summarize_results(
-        ["종로3가 키테", "관철동 술집", "일산 크리스마스 술집"],
+        ["종로3가 키테", "관철동 술집", "일산 크리스마스 술집", "미검색 키워드"],
         [rec, rec_no_ai, rec_hot],
         autocomplete=["종로3가 키테 예약"],
         place_name="키테",
         cache_hits=1,
+        cached_keywords={"종로3가 키테"},
     )
     check(
         "종합 집계: AI 브리핑 노출/미노출 분류 · 블로그/비블로그 출처 분리 · 내 순위 · 앞배치 키워드",
         summary["ai_briefing_keywords"] == ["종로3가 키테"]
         and summary["no_ai_briefing_keywords"] == ["관철동 술집", "일산 크리스마스 술집"]
+        and summary["requested_keywords"] == ["종로3가 키테", "관철동 술집", "일산 크리스마스 술집", "미검색 키워드"]
+        and summary["analyzed_keywords"] == ["종로3가 키테", "관철동 술집", "일산 크리스마스 술집"]
+        and summary["unsearched_keywords"] == ["미검색 키워드"]
+        and summary["keyword_scorecard"][0]["from_cache"] is True
+        and summary["keyword_scorecard"][1]["from_cache"] is False
+        and summary["keyword_scorecard"][0]["ai_total_sources"] == 2
+        and len(summary["keyword_scorecard"][0]["ai_briefing_summary"]) == 1
+        and len(summary["recommended_title_keywords"]) >= 2
+        and "일산 크리스마스 술집" in summary["recommended_title_keywords"]
+        and "분석 완료 (3개)" in summary["report_markdown"]
+        and "중단·미검색 (1개): 미검색 키워드" in summary["report_markdown"]
+        and "AI 브리핑 분석 결과" in summary["report_markdown"]
+        and "출처 블로그 1/2건" in summary["report_markdown"]
         and len(summary["ai_cited_blog_snippets"]) == 1
         and "스블파" == summary["ai_cited_blog_snippets"][0]["author"]
         and len(summary["ai_cited_other_snippets"]) == 1
@@ -103,7 +117,7 @@ def main() -> int:
         and summary["top_title_patterns"]["my_rankings"] == [{"keyword": "종로3가 키테", "rank": 3}]
         and "종로3가" in summary["top_title_patterns"]["leading_keywords"]
         and summary["autocomplete_suggestions"] == ["종로3가 키테 예약"],
-        str({k: summary[k] for k in ("ai_briefing_keywords", "no_ai_briefing_keywords", "top_title_patterns")}),
+        str({k: summary[k] for k in ("ai_briefing_keywords", "unsearched_keywords", "recommended_title_keywords")}),
     )
     blog_exp = summary.get("blog_exposed_keywords") or []
     clip_only = summary.get("clip_only_keywords") or []
@@ -115,10 +129,30 @@ def main() -> int:
         and any("blog_exposed_keywords" in r for r in summary.get("rules") or []),
         f"blog_exp={blog_exp}, clip_only={clip_only}",
     )
+    capped_recs = sk._recommend_title_keywords(
+        [{"keyword": f"블로그노출{i}"} for i in range(1, 10)],
+        ["AI브리핑추가1", "AI브리핑추가2"],
+        ["단일토큰누수금지1", "단일토큰누수금지2"],
+        ["연관어추가1", "연관어추가2"],
+        [f"분석키워드{i}" for i in range(1, 12)],
+        limit=8,
+    )
+    check(
+        "_recommend_title_keywords: 후보가 limit(8개) 초과 시 정확히 8개 상한 유지 및 하위 단일 토큰 미누수",
+        len(capped_recs) == 8
+        and capped_recs == [f"블로그노출{i}" for i in range(1, 9)]
+        and "단일토큰누수금지1" not in capped_recs
+        and "AI브리핑추가1" not in capped_recs,
+        str(capped_recs),
+    )
+
     small_clean = sk.sanitize_for_evidence(summary, max_bytes=sk.EVIDENCE_MAX_BYTES)
     check(
-        "sanitize_for_evidence: 정상 크기 요약에서 blog_exposed_keywords·clip_only_keywords 보존",
-        small_clean.get("blog_exposed_keywords") == blog_exp and small_clean.get("clip_only_keywords") == clip_only,
+        "sanitize_for_evidence: 정상 크기 요약에서 blog_exposed_keywords·clip_only_keywords·recommended_title_keywords 보존 및 report_markdown 제외",
+        small_clean.get("blog_exposed_keywords") == blog_exp
+        and small_clean.get("clip_only_keywords") == clip_only
+        and small_clean.get("recommended_title_keywords") == summary["recommended_title_keywords"]
+        and "report_markdown" not in small_clean,
         str(list(small_clean.keys())),
     )
     toks_cleaned = sk._extract_tokens("새 창 열림 1일 전 2주 전 3개월 전 서울 3대 아인슈페너 시애틀커피하우스")

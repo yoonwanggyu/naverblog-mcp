@@ -39,6 +39,7 @@ class Brief(BaseModel):
     slots: list[Slot] = Field(min_length=1, max_length=300)   # 모음집(장소 68곳 → 자리 138개)도 들어가게
     discussion_id: str | None = Field(default=None, description="DRAFT_WRITER=gemini & EDITORIAL_DISCUSSION=true일 때 필수. discuss_post_plan의 discussion_id")
     agreed_plan: AgreedPlan | None = Field(default=None, description="토의에서 합의한 최종 글쓰기 전략서(키워드·제목 각도·도입 훅·말투·차별화·구성·배치)")
+    is_sponsored: bool = Field(default=False, description="협찬·체험단 글 여부(true면 순수 검색 키워드 조합 3단 파이프 제목 트랙과 협찬 안전 가드 적용)")
 
     @model_validator(mode="after")
     def _needs_fill(self) -> Brief:
@@ -93,6 +94,7 @@ slide(2~10장을 옆으로 넘겨 보기, 장수가 많고 다 볼 필요 없을
 배치는 evidence의 사진 이름(name)과 photo_groups(이름이 같고 번호만 다른 사진), 글 유형(post_kind_hint),
 place_reviews·가이드 10절(내 글)·부록 B의 photo_layout을 보고 모바일에서 읽기 좋게 고른다. 고정된 정답은 없다.
 입력에 agreed_plan이 있으면 Claude와 Gemini가 사전에 합의한 전략서이므로 키워드·제목 각도·AI 브리핑 전략(ai_briefing_strategy)·도입 훅·말투/용어·차별화·구성·사진 배치 기준을 최우선 집필 지침으로 따른다(단, 전략 근거·토의 과정은 본문에 쓰지 않는다).
+제목은 입력의 title_mode에 따라 작성한다: sponsored_keywords(협찬 글)는 서술형 후킹 문구 없이 `(이모지) <분류>.zip | <메인 키워드+상호> | <업체·검증 검색 키워드 조합>` 3단 파이프 순수 키워드 조합으로 작성하고, organic_hook(일반 비협찬 글)은 앞쪽에 추천 검색 키워드를 충분히 배치하고 뒤쪽 `|` 구간에 사용자가 알려준 실제 경험·이득 후킹을 조합한다(사용자가 키워드만 원하면 순수 키워드 조합).
 사진(photo의 V번호)은 모두 한 번씩 쓰는 것이 기본이고 순서는 촬영 순서(scan의 order)를 따른다. 흐리거나 거의 같은 사진,
 개인정보가 보이는 사진만 빼고 skipped에 V번호와 이유를 적는다. 영상 장면(video_frame)은 visuals에 넣지 않는다.
 설명 문장이나 코드 울타리 없이 아래 형태의 JSON 객체 하나만 반환한다(visuals, layout, skipped는 필요할 때만).
@@ -152,6 +154,11 @@ def freeze(brief: Brief) -> Packet:
     reviews = [writing_sources.recall("reviews", ref) for ref in brief.review_refs] if config.READ_OTHER_BLOGS else []
     if config.READ_OTHER_BLOGS and {s["place"]["place_id"] for s in reviews} != {p["place_id"] for p in data["places"]}:
         raise ValueError("리뷰 자료가 이번 글에서 확인한 장소와 일치하지 않습니다.")
+    is_sponsored = bool(
+        brief.is_sponsored or any(e.get("kind") in ("sponsor_reviews", "sponsor_banner") for e in source.evidence)
+    )
+    data["is_sponsored"] = is_sponsored
+    data["title_mode"] = "sponsored_keywords" if is_sponsored else "organic_hook"
     data.update(place_reviews=reviews, evidence=source.evidence)
     text = "\n\n".join([PRIORITIES, COPY_RULES, OUTPUT, json.dumps(data, ensure_ascii=False)])
     if len(text.encode()) > 512 * 1024:
@@ -177,7 +184,6 @@ def freeze(brief: Brief) -> Packet:
         del _packets[next(iter(_packets))]
     visuals = tuple((kind, str(path)) for kind, path in source.visual_sources())
     place_names = tuple(str(p.get("name")) for p in data["places"] if p.get("name"))
-    is_sponsored = any(e.get("kind") in ("sponsor_reviews", "sponsor_banner") for e in source.evidence)
     packet = Packet(packet_id, text, images, tuple(brief.slots), tuple(pages), visuals, now + 3600,
                     discussion_status, place_names, is_sponsored)
     _packets[packet_id] = packet

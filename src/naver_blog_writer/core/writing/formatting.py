@@ -102,6 +102,12 @@ TITLE_ZIPS = ("FOOD.zip", "CAFE.zip", "TRIP.zip", "SHOP.zip", "DATE.zip")
 SPONSOR_PREFIX = re.compile(r"^[\[【(]\s*(?:협찬|광고)\s*[\]】)]\s*")
 # 제목 과장·낚시성 스팸 표현(유튜브 가이드·이슈 기반, 본문 GIMMICK/AI_CLICHE와 비중복)
 TITLE_CLICKBAIT = re.compile(r"무조건\s?가(?:야|세요|보세요|봐야)|안\s?가면\s?손해|역대급|미친\s?가성비|초대박|절대\s?후회\s?없는|100%\s?만족")
+# 협찬 글 제목에 서술형 후킹 꼬리가 붙었는지 감지(상호명 '카페이유' 등 오탐 방지를 위해 서술 문맥이 명확한 표현만 한정)
+TITLE_HOOK_TAIL = re.compile(
+    r"방문\s*포인트|예약\s*팁|이용\s*팁|꿀팁|순서와\s*내부|내부\s*구성|자리\s*잡기\s*좋은|"
+    r"(?:가는|찾는|추천|인기|좋은|줄어든|높은)\s*이유|걸어서\s*돈|후기\s*정리|솔직\s*리뷰|\(\s*feat\.?",
+    re.I,
+)
 TAG_MIN = 10
 TAG_MAX = 30
 
@@ -322,7 +328,7 @@ def infer_keyword(title: str, blocks: list[dict]) -> str | None:
     if places:
         return places[0]
     t_body = SPONSOR_PREFIX.sub("", (title or "").strip())
-    m = re.search(r"[A-Za-z]+\.zip\s*[|｜]\s*([^,(\[]+)", t_body)
+    m = re.search(r"[A-Za-z]+\.zip\s*[|｜]\s*([^,(\[|｜]+)", t_body)
     if m:
         cand = clean_line(m.group(1))
         return cand if len(cand) >= 2 else None
@@ -330,7 +336,7 @@ def infer_keyword(title: str, blocks: list[dict]) -> str | None:
 
 
 def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str | None,
-         main_keyword: str | None = None) -> list[str]:
+         main_keyword: str | None = None, *, is_sponsored: bool = False) -> list[str]:
     """저장을 막지는 않는 경고 목록. dry_run 결과에 포함됩니다."""
     w: list[str] = []
     t = title.strip()
@@ -339,25 +345,35 @@ def lint(title: str, blocks: list[dict], tags: list[str] | None, sponsored: str 
     t_body = SPONSOR_PREFIX.sub("", t)
     lead_emoji = _EMOJI.match(t_body)
     if not lead_emoji:
-        w.append("제목 맨 앞에 주제에 맞는 이모지를 1개 붙입니다(예: 🍣 FOOD.zip | 지역 핵심키워드 상호명, ...).")
+        w.append("제목 맨 앞에 주제에 맞는 이모지를 1개 붙입니다(예: 🍷 FOOD.zip | 밤리단길 술집 밤의한잔 | 밤리단길데이트 정발산술집).")
     after_emoji = t_body[lead_emoji.end():].lstrip("\ufe0f ") if lead_emoji else t_body
     m = re.match(r"^([A-Za-z]+\.zip)\s*[|｜]\s*(.+)", after_emoji)
+    has_banner = any(b.get("type") == "banner" for b in blocks)
+    sponsored_post = _is_sponsored_post(t, sponsored, is_sponsored=is_sponsored or has_banner)
     if not m:
-        w.append("제목은 '(이모지) <분류>.zip | 핵심 키워드·대상명, ...' 형식으로 씁니다(FOOD.zip, CAFE.zip, TRIP.zip, SHOP.zip, DATE.zip).")
+        w.append("제목은 '(이모지) <분류>.zip | <메인 키워드+상호> | <서브 키워드 또는 실경험 후킹>' 형식으로 씁니다(FOOD.zip, CAFE.zip, TRIP.zip, SHOP.zip, DATE.zip).")
     elif m.group(1) not in TITLE_ZIPS:
         w.append(f"제목 분류 '{m.group(1)}' 대신 {', '.join(TITLE_ZIPS)} 중 하나를 씁니다.")
+    elif sponsored_post:
+        segments = [clean_line(seg) for seg in re.split(r"[|｜]", m.group(2)) if clean_line(seg)]
+        if len(segments) < 2:
+            w.append("협찬 글 제목은 3단 파이프 순수 키워드 조합 형식('(이모지) <분류>.zip | <메인 키워드+상호> | <서브·업체 키워드 조합>')을 권장합니다.")
+        if TITLE_HOOK_TAIL.search(m.group(2)):
+            w.append("협찬 글 제목에 서술형 후킹 문구가 있습니다. 서술형 후킹 대신 실제 네이버 검색 어순 키워드 조합만으로 구성하세요.")
     if re.search(r"[!?~@#$%^*=+<>{}\\]", t):
         w.append("제목에 ! ? ~ # 같은 기호가 있습니다. 쓸 수 있는 기호는 [ ] ｜ | , & ( ) . 정도입니다.")
     if len(_EMOJI.findall(t)) > 1:
         w.append("제목 이모지는 맨 앞에 1개까지만 씁니다.")
     if re.search(r"부터.{1,25}까지", t):
-        w.append("제목에 '~부터 ~까지'처럼 음식을 늘어놓지 않습니다. 음식 이름은 제목에 쓰지 않습니다.")
+        w.append("제목에 '~부터 ~까지'처럼 음식을 늘어놓지 않습니다. 실제 검색되는 핵심 키워드 중심으로 간결하게 쓰세요.")
     if TITLE_CLICKBAIT.search(t):
-        w.append("제목에 과장·낚시성 표현이 있습니다. 실제 경험과 구체적 선택 기준·이득으로 자연스럽게 후킹하세요.")
+        w.append(
+            "제목에 과장·낚시성 표현이 있습니다. "
+            + ("실제 네이버 검색 어순 핵심 키워드 조합으로 간결하게 작성하세요." if sponsored_post else "실제 검색 키워드와 확인된 실경험·이득으로 자연스럽게 작성하세요.")
+        )
     if SPONSOR_PREFIX.match(t):
         w.append("제목 맨 앞의 '[협찬]'/'[광고]' 표기는 검색 클릭률(CTR)을 떨어뜨리므로 빼고, 협찬 표기는 본문 첫 블록(sponsored)에 둡니다(사용자가 직접 요청한 경우 무시하고 유지).")
-    has_banner = any(b.get("type") == "banner" for b in blocks)
-    if sponsor_self_paid_title(t, sponsored, is_sponsored=has_banner):
+    if sponsor_self_paid_title(t, sponsored, is_sponsored=is_sponsored or has_banner):
         w.append("협찬 글 제목에 '내돈내산'을 쓸 수 없습니다(법적 표기 위반).")
 
     total = run = max_run = 0

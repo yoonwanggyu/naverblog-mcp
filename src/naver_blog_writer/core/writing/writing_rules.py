@@ -5,10 +5,7 @@ PRIORITIES = """판단 기준 (스타일 가이드 0절)
 - 서로 부딪쳐 둘 다 지킬 수 없을 때만 순서대로 따릅니다: 이번 사용자 요청 > 바꿀 수 없는 규칙(발행 금지, 하루 한도, 사실 지어내지 않기,
   다른 사람 글 문장 금지, 협찬 표기) > 11절 > 네이버 키워드·AI 브리핑 사전 검색(search_keywords) > 부록 C(youtube_guide.md) > 10절 > 같은 장소 리뷰 > 부록 B > 기본 가이드.
   (단, 발행 금지·하루 임시저장 한도·파일 경로 제한·협찬 본문 상단 표기 및 제목 '내돈내산' 금지 등 시스템/법적 안전 가드는 코드에서 그대로 유지하며, search_keywords의 AI 브리핑·출처 내용은 내 사진·메모·확인 사실과 교집합인 항목만 사실로 씁니다.)
-- 예외(유튜브 글 작성 요령 충돌): `부록 C(youtube_guide.md)`는 10절·같은 장소 리뷰·부록 B·기본 가이드(3-1절 이모지 포함)보다 자동 우선 적용하되,
-  상위 일반 기준(이번 사용자 요청·11절)과 충돌할 때만 `prepare_writing_packet` 직전에 멈추고, 같은 글의 충돌을 한 번에 모아 추천안·선택지와 함께 사용자에게 묻습니다
-  ("10분 동안 입력이 없으면 돌아오셨을 때 '진행해'라고 말씀하시면 추천안대로 이어서 진행합니다").
-  바꿀 수 없는 규칙과 시스템/법적 안전 가드와는 절대 묻지 않고 안전 가드가 항상 우선합니다.
+- 예외(유튜브 글 작성 요령 충돌): `부록 C(youtube_guide.md)`는 10절·같은 장소 리뷰·부록 B·기본 가이드(3-1절 이모지 포함)보다 우선하되, 상위 일반 기준(사용자 요청·11절)과 충돌할 때만 `prepare_writing_packet` 직전에 멈춰 추천안·선택지와 함께 한 번에 묻습니다(10분 미응답 시 '진행해'로 추천안 진행). 바꿀 수 없는 규칙·안전 가드·협찬 글의 순수 키워드 조합 제목 원칙은 부록 C보다 항상 우선하므로 충돌 질문 없이 적용합니다.
 - 사용자 요청 때문에 생긴 lint 경고는 고치지 않고 보고에 '요청대로 유지'로 적습니다."""
 
 COPY_RULES = """블로그 문안 작성 기준
@@ -30,11 +27,9 @@ COPY_RULES = """블로그 문안 작성 기준
   AI 브리핑 출처 인용에 유리한 구조(소제목 바로 다음 줄을 지시어 없이 장소명·주제어와 핵심 사실로 여는 짧은 줄 완결 단락, 검색 의도에 맞는 구체적 사실·경험 근거)는 표 금지·'자주 묻는 질문' 금지·fill 분리·AI 티 배제 규약 안에서 자연스럽게 녹입니다.
   소제목은 '메뉴와 가격', '매장 내부' 같은 담백한 이름표 3~5개로 둡니다. 퀴즈·비유 소제목은 쓰지 않습니다. 지도와 정보 줄은 도입 바로 다음에 둡니다.
 - 이모지는 글당 12~25개, 묶음마다 줄 끝에 1개씩 나눠 씁니다(3-1절).
-- 제목은 카테고리별 `(이모지) <분류>.zip |` 형식을 유지하되, 유튜브 글쓰기 전략에 맞춰 **실제 네이버 검색 어순 핵심 키워드**와 **사람들이 누르고 싶은 실경험·이득 후킹**을 자연스럽게 조합합니다(30~55자, 음식 이름 나열·동일 키워드 중복·조사 없는 명사 덤프·과장 낚시 금지):
-  - 검색형(맛집·카페·제품 후기 기본): `.zip |` 바로 뒤에 지역·상황·업종 핵심 키워드 + 상호/대상명을 실제 네이버 검색 어순으로 앞배치하고, 뒤쪽에 구체적 상황·예약/이용 팁·선택 기준·솔직한 포인트 등 클릭을 부르는 경험 후킹을 붙입니다.
-  - 홈판형(데이트 코스·경험담·비교): 키워드는 자연스럽게 1~2개만 녹이고, 호기심·공감·결론이 궁금해지는 문구 중심으로 구성합니다.
-  - 카테고리별 예시: 음식점 `(이모지) FOOD.zip | 지역 핵심키워드 식당명, 클릭 후킹` (또는 `식당명, 지역 핵심키워드 + 후킹`), 카페 `(이모지) CAFE.zip | ...`, 여행 `(이모지) TRIP.zip | ...`, 쇼핑 `(이모지) SHOP.zip | ...`, 데이트 `(이모지) DATE.zip | ...`.
-  - 협찬·체험단 글: 검색 클릭률(CTR)과 앞쪽 키워드 노출 공간을 위해 제목 맨 앞 `[협찬]`은 붙이지 않습니다(사용자가 명시 요청한 경우에만 예외). 대신 본문 첫 블록(`sponsored`)에 명확한 대가성 표기를 반드시 두고, 제목에 '내돈내산'은 절대 쓰지 않습니다. 업체 지정 필수 키워드가 있으면 빠뜨리지 않되 그것만 기계 나열하지 말고 실제 네이버 검색 어순 키워드 + 클릭하고 싶은 실경험·혜택 후킹을 자연스럽게 섞습니다.
+- 제목은 `(이모지) <분류>.zip |` 형식(30~55자, 과장 낚시·`~부터 ~까지`·`! ? ~ #` 금지)으로 **협찬 vs 비협찬 이원화**합니다:
+  - **협찬·체험단 (`title_mode="sponsored_keywords"`)**: 서술형 후킹 없이 **실제 네이버 검색 어순 키워드 조합만**으로 3단 파이프 `(이모지) <분류>.zip | <메인 키워드+상호> | <업체·검증 키워드 조합>` 작성(검색되는 대표 메뉴 키워드 허용; 예: `🍷 FOOD.zip | 밤리단길 술집 밤의한잔 | 밤리단길데이트 크리스마스데이트 정발산술집`, `☕ CAFE.zip | 시애틀커피하우스 청계천점 | 청계천 커피 테이크아웃 카페 서울 3대 아인슈페너`). 제목 `[협찬]` 제외(명시 요청 시 예외)·`'내돈내산'` 금지·첫 블록 `sponsored` 필수.
+  - **일반·비협찬 (`title_mode="organic_hook"`)**: 앞쪽 `recommended_title_keywords` 등 추천 키워드·상호 다수 배치 + 뒤쪽 `|` 구간에 **사용자에게 되물어 확인한 실경험·이득 후킹** 조합(예: `🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시 일산스시 | 평일 런치 예약 팁과 방문 포인트`). "키워드만" 원하면 순수 키워드 조합, `'내돈내산 후기'` 기계 강제·허위 경험 금지.
 - 태그는 최소 10개~최대 30개(네이버 한도)로 식당명·위치·업종·커플데이트·핵심 메뉴 등 검색에 걸리는 키워드를 충실히 채웁니다.
 - 사진 수를 스스로 줄이지 않습니다(흐리거나 거의 같은 사진, 개인정보 사진만 뺌). 사진 배치(개별, 나란히 2~3장, 슬라이드)는
   정해진 기본값 없이 글마다 고릅니다: 사진 이름 묶음(photo_groups), 글 유형(post_kind), 사진 내용, 내 글·같은 장소 리뷰·최신 경향의
@@ -47,8 +42,9 @@ COPY_RULES = """블로그 문안 작성 기준
 
 GEMINI_HANDOFF = """글감 수집 도구(scan_media·view_images·extract_video_frames·search_keywords·sponsor_reviews·fetch_sponsor_banner·load_research·my_post_links)에 writing_ref를 guide_ref로 전달합니다.
    - 대표 썸네일 지정 시 plan_thumbnail(반반 6안·복수 선택·2~4장 개별 에셋 업로드) 및 재추천 시 discover_thumbnail_refs(웹 10개 레퍼런스·'썸네일 예시' 저장) → Canva MCP(분리 편집 레이어) → 최종 검토('캔바 완료') → import_canva_thumbnail 순을 따릅니다.
-   - place_reviews 뒤 search_keywords(10~15개) → search_keywords_status(search_id, wait_seconds=45). 협찬 글은 sponsor_reviews(+캠페인 URL 시 fetch_sponsor_banner); 제목 '[협찬]'·'내돈내산' 금지, 첫 블록 sponsored 필수.
-   - gemini 모드(EDITORIAL_DISCUSSION=true): prepare_writing_packet 직전 discuss_post_plan(텍스트 전용) → discussion_status(wait_seconds=45, 최대 2라운드) → agreed_plan·discussion_id를 Brief에 담아 prepare_writing_packet(guide_ref, place_refs, review_refs, visual_count, slots) 호출(토의 failed면 자체 전략안으로 진행).
+   - place_reviews 뒤 search_keywords(10~15개) → search_keywords_status(search_id, wait_seconds=45). 완료 직후 summary.report_markdown(검색 키워드·검색 결과 표·AI 브리핑·추천 키워드)을 사용자에게 보고합니다.
+   - 협찬 글은 sponsor_reviews(+캠페인 URL 시 fetch_sponsor_banner) 후 discuss_post_plan·prepare_writing_packet에 is_sponsored=True를 전달해 순수 키워드 조합 제목으로 바로 진행(제목 '[협찬]'·'내돈내산' 금지, 첫 블록 sponsored 필수). 비협찬 글은 보고 직후 추천 키워드 앞배치 초안을 보여 주고 실제 경험·이득을 되물어 user_updates에 반영합니다(메모·지정 제목 충분 시 확인만, "키워드만" 시 순수 키워드 조합).
+   - gemini 모드(EDITORIAL_DISCUSSION=true): prepare_writing_packet 직전 discuss_post_plan(텍스트 전용, 협찬 시 is_sponsored=True) → discussion_status(wait_seconds=45, 최대 2라운드) → agreed_plan·discussion_id를 Brief(협찬 시 is_sponsored=True)에 담아 prepare_writing_packet 호출(토의 failed면 자체 전략안으로 진행).
    - Brief에는 가이드·리뷰를 재요약하지 말고 사용자 요청·사실·관찰·정정(user_updates)·외부 근거(web_findings, URL/경로 금지)와 slots(camera_groups는 마무리 앞 '○○ 컷' subtitle만)를 넘깁니다.
    - claude 모드는 read_writing_packet(page=0..pages-1) 후 직접 집필. gemini 모드는 반환된 generation_id를 gemini_draft_status(wait_seconds=45)로 조회(read_writing_packet 거부).
    - 1차 원고에 점검 문제가 있으면 Claude가 고치지 말고 discuss_draft_revision → revise_gemini_draft(Gemini 2차 집필). 2차 원고(또는 문제없는 1차·2차 실패 시 1차)는 경미한 경고를 유지하고 치명 항목(타인 문장·사실 오류·촬영시각 추정·메타 문구·협찬 표기·저장 거부 규칙·사용자 요청)만 고쳐 critical_edits에 사유를 적습니다.

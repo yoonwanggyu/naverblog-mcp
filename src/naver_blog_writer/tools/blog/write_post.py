@@ -404,7 +404,7 @@ async def write_post(
     args = (title, blocks, tags, main_keyword, hook_pattern, sponsored, review_seconds, place_notes)
     if dry_run:
         await _progress(ctx, 0, 1, "미디어와 문구 점검")
-        plan = {"writer": writer, **await _process(*args, job=None)}
+        plan = {"writer": writer, **await _process(*args, job=None, is_sponsored=effective_is_sponsored)}
         if draft_check is not None:
             plan["draft_review"] = {**draft_check, "rule": "경미한 경고는 고치지 않고 저장합니다. 치명 항목만 고치고, 바꾼 줄은 critical_edits에 사유와 함께 적습니다."}
         await _progress(ctx, 1, 1, "점검 완료")
@@ -446,7 +446,7 @@ async def write_post(
                            "네이버 '저장' 목록 확인 후 정말 다시 하려면 force=true로 호출하세요.")
 
     async def work(job: draft_jobs.DraftJob) -> None:
-        await _process(*args, job=job)
+        await _process(*args, job=job, is_sponsored=effective_is_sponsored)
 
     # 중복/한도 확인부터 작업 등록까지 await가 없어 동시 호출에도 두 번 접수되지 않습니다.
     job = draft_jobs.start(title, digest, work)
@@ -457,7 +457,7 @@ async def write_post(
 
 async def _process(title: str, blocks: list[Block], tags: list[str] | None, main_keyword: str | None,
                    hook_pattern: OpeningType | None, sponsored: str | None, review_seconds: int,
-                   place_notes: list[str], job: draft_jobs.DraftJob | None) -> dict | None:
+                   place_notes: list[str], job: draft_jobs.DraftJob | None, *, is_sponsored: bool = False) -> dict | None:
     total = len(blocks) + 4
     if job:
         job.progress(0, total, "미디어 준비")
@@ -482,7 +482,7 @@ async def _process(title: str, blocks: list[Block], tags: list[str] | None, main
     dumped = [b.model_dump() for b in blocks]
     effective_kw = (main_keyword or "").strip() or formatting.infer_keyword(title, dumped)
     warnings = (
-        formatting.lint(title, dumped, tags, sponsored, main_keyword=effective_kw)
+        formatting.lint(title, dumped, tags, sponsored, main_keyword=effective_kw, is_sponsored=is_sponsored)
         + order_warnings
         + _banner_position_errors(blocks, banners)
     )

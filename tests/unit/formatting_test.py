@@ -103,10 +103,51 @@ check("sponsor_self_paid_title 단일 헬퍼 검증",
       and f.sponsor_self_paid_title(GOOD_TITLE, is_sponsored=True)
       and f.sponsor_self_paid_title("[협찬] " + GOOD_TITLE)
       and not f.sponsor_self_paid_title("🍣 FOOD.zip | 일산 오마카세 젠스시, 주말 런치 방문 포인트", "이 글은 식사를 제공받아 작성했습니다."))
-sp_w = f.lint("🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시, 주말 런치 예약 팁과 방문 포인트", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
-check("협찬 글 제목 [협찬] 없이 정상 통과(제목·협찬 경고 없음)", not any(k in " ".join(sp_w) for k in (".zip", "이모지", "[협찬]", "내돈내산", "과장")), str(sp_w))
+sp_w = f.lint(
+    "🍷 FOOD.zip | 밤리단길 술집 밤의한잔 | 밤리단길데이트 크리스마스데이트 정발산술집",
+    human + closing,
+    ["a"] * 12,
+    "이 글은 식사를 제공받아 작성했습니다.",
+)
+check("협찬 글 3단 파이프 순수 키워드 제목 무경고 통과(밤의한잔 패턴)", not any(k in " ".join(sp_w) for k in (".zip", "이모지", "[협찬]", "내돈내산", "과장", "3단 파이프", "서술형 후킹")), str(sp_w))
+for sp_sample in (
+    "🍝 FOOD.zip | 혜화역 파스타 노말키친 혜화 | 혜화역데이트 대학로파스타 혜화커플데이트",
+    "☕ CAFE.zip | 시애틀커피하우스 청계천점 | 청계천 커피 테이크아웃 카페 서울 3대 아인슈페너",
+    "☕ CAFE.zip | 카페이유 성수점 | 성수카페 성수동데이트 성수디저트",
+    "🍷 FOOD.zip ｜ 밤리단길 술집 밤의한잔 ｜ 밤리단길데이트 정발산술집",
+):
+    sp_sw = f.lint(sp_sample, human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
+    check(f"협찬 3단 파이프·상호명 비오탐 통과({sp_sample[:16]})", not any(k in " ".join(sp_sw) for k in (".zip", "3단 파이프", "서술형 후킹", "과장")), str(sp_sw))
+sp_hook_w = f.lint(
+    "🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시, 주말 런치 예약 팁과 방문 포인트",
+    human + closing,
+    ["a"] * 12,
+    "이 글은 식사를 제공받아 작성했습니다.",
+)
+check(
+    "협찬 글 서술형 후킹·2단 구조 경미 경고 감지",
+    any("3단 파이프" in x for x in sp_hook_w) and any("서술형 후킹" in x for x in sp_hook_w),
+    str(sp_hook_w),
+)
+org_hook_w = f.lint(
+    "🍣 FOOD.zip | 일산 킨텍스 오마카세 젠스시 일산스시 | 주말 런치 예약 팁과 방문 포인트",
+    human + closing,
+    ["a"] * 12,
+    None,
+)
+check(
+    "비협찬 글 앞배치 추천 키워드 + 실경험 후킹 3단 파이프 무경고 통과",
+    not any(k in " ".join(org_hook_w) for k in (".zip", "3단 파이프", "서술형 후킹", "과장")),
+    str(org_hook_w),
+)
+check(
+    "infer_keyword: 3단 파이프(반각/전각) 제목에서 첫 구간만 추출",
+    f.infer_keyword("🍷 FOOD.zip | 밤리단길 술집 밤의한잔 | 밤리단길데이트 정발산술집", []) == "밤리단길 술집 밤의한잔"
+    and f.infer_keyword("☕ CAFE.zip ｜ 시애틀커피하우스 청계천점 ｜ 청계천 커피 테이크아웃", []) == "시애틀커피하우스 청계천점",
+    str((f.infer_keyword("🍷 FOOD.zip | 밤리단길 술집 밤의한잔 | 밤리단길데이트 정발산술집", []),)),
+)
 for pref in ("[협찬]", "[ 협찬 ]", "【협찬】", "(협찬)", "[광고]"):
-    pw = f.lint(f"{pref} 🍣 FOOD.zip | 젠스시, 일산 킨텍스 주말 런치 방문 포인트", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
+    pw = f.lint(f"{pref} 🍷 FOOD.zip | 밤리단길 술집 밤의한잔 | 밤리단길데이트 정발산술집", human + closing, ["a"] * 12, "이 글은 식사를 제공받아 작성했습니다.")
     check(f"제목 앞 {pref} 접두사 CTR 경고(사용자 요청 예외 안내 포함)",
           any("클릭률(CTR)" in x and "무시하고 유지" in x for x in pw) and not any(".zip" in x or "이모지" in x for x in pw), str(pw))
 check("마무리 상자 없으면 경고", has(lint(human, title=GOOD_TITLE), "마무리 상자"))

@@ -83,6 +83,7 @@ def load_coordinator_digest(*, full_guide_chars: int = 0) -> str:
         f"- 전체 스타일 가이드({full_guide_chars:,}자: 기본 가이드·부록 B·10절 내 스타일·부록 C·11절)는 서버가 `writing_ref`로 Gemini 집필 패킷에 직접 주입합니다.",
         "- Claude 역할: 폴더·사진(기본 512px, 메뉴판·가격표만 1024px)·장소·리뷰·키워드·협찬 배너·리서치 수집 → 충돌 점검 → 토의·패킷 확정 → 2차 원고 치명 항목만 수정 후 임시저장.",
         "- 절대 규칙: 사실만 쓰기(추측·촬영시각 추정 금지), 주관 평가는 `fill` 분리, 협찬 글은 본문 첫 블록 `sponsored` 필수·제목 `'내돈내산'`/`[협찬]` 금지, 콜라주 금지, 발행 차단.",
+        "- 키워드 보고·제목 이원화: `search_keywords` 완료 직후 검색 키워드 목록·검색 결과 표·AI 브리핑 분석 결과를 사용자에게 보고한다. 협찬 글(`is_sponsored=True`)은 서술형 후킹 없이 3단 파이프 순수 검색 키워드 조합 제목, 일반(비협찬) 글은 앞쪽 추천 검색 키워드 배치 후 사용자에게 실제 경험·이득을 되물어 뒤쪽 후킹을 완성한다.",
         f"\n{writing_rules.PRIORITIES}",
     ]
     yt_md = youtube_guide.load_guide_markdown()
