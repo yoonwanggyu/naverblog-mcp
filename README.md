@@ -28,16 +28,16 @@ naverblog-mcp/
 │   ├── server.py, config.py     # MCP 등록·작업 지침, 환경 설정
 │   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes, telemetry)
 │   ├── youtube/                 # 유튜브 채널 수집·Map-Reduce 압축·가이드 생성
-│   ├── core/                    # 네이버 블로그 핵심 로직 (editor/·analysis/·writing/)
-│   ├── tools/                   # Claude가 호출하는 MCP 도구 36개 (blog/·writing/·youtube/·system/)
-│   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /sync-youtube)
+│   ├── core/                    # 블로그·인스타 핵심 로직 (editor/·analysis/·writing/·instagram/)
+│   ├── tools/                   # Claude가 호출하는 MCP 도구 39개 (blog/·writing/·instagram/·youtube/·system/)
+│   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /insta, /sync-youtube)
 ├── agents/
 │   ├── peer_review/             # 코드 작업 상호 리뷰 규약 및 scripts/peer_review.py
 │   └── writing_discussion/      # 블로그 글쓰기 전 마케팅 토의 규약
 ├── docs/
 │   ├── images/                  # README 아키텍처·요청·유튜브·무결성 테스트 흐름도
 │   └── smarteditor_notes.md     # SmartEditor ONE DOM 함정·운영 노트
-├── style/                       # default.md 기본 가이드, style_guide.md 개인 규칙, youtube_*.md (자동 갱신)
+├── style/                       # default.md 기본 가이드, style_guide.md 개인 규칙, instagram_style.md 인스타 가이드, youtube_*.md (자동 갱신)
 ├── tests/                       # V-모델 4계층 무결성 테스트 (unit/·integration/·system/·acceptance/·fixtures/·reports/)
 ├── CLAUDE.md, AGENTS.md         # 프로젝트 지도·개발 규칙과 에이전트 진입 포인터
 └── pyproject.toml, uv.lock      # 실행 명령과 의존성
@@ -78,9 +78,22 @@ naverblog-mcp/
 - **소량 Direct · 대량(11편+) Map-Reduce 자동 분기**: 미처리 영상이 많을 때 자막을 한꺼번에 넣으면 컨텍스트가 넘치므로, 백그라운드에서 배치별 Gemini Map 압축(`digests.json` 7일 캐시)을 거친 뒤 최대 3라운드 Reduce 토의로 핵심만 추립니다.
 - **왜 글쓰기와 동기화를 분리했는가**: 매번 글을 쓸 때마다 유튜브를 수집하면 느려지므로 `/sync-youtube`로 `style/youtube_guide.md`(작성 요령, 최대 20개, 부록 C로 자동 반영)와 `style/youtube_issues.md`(최근 이슈, 최대 12개, 열람 전용)를 따로 갱신해 두고, 글쓰기 시에는 빠르고 일관되게 참조합니다.
 
+### 인스타 게시물 만들기 (`/insta`, 원할 때만)
+
+블로그 임시저장을 마친 뒤 같은 장소를 인스타에도 올리고 싶을 때 씁니다.
+
+1. Google Drive에 `인스타/<장소(날짜)>/` 폴더를 만들고 올릴 사진만 넣어 둡니다(예: `인스타/히카루상암점(26.05.14,26.07.22)/`). `인스타` 폴더는 `MEDIA_ROOTS` 안에 있거나 `MEDIA_ROOTS` 자체여야 합니다(폴더 이름은 `INSTA_FOLDER_NAME`으로 변경 가능).
+2. Claude Desktop에서 "인스타도 만들어줘" 또는 `+` 메뉴 `/insta`를 실행합니다.
+3. 최근에 쓴 디자인과 겹치지 않는 후보 3안이 실제 사진 표지로 미리보기에 뜹니다. 하나를 고르거나 "다른 안"을 요청합니다.
+4. 결과는 같은 폴더의 `_insta_ready/`에 저장됩니다: `01_cover.jpg, 02.jpg …`(1080×1350, 위치정보 제거), `preview_grid.jpg`, `caption.txt`(해시태그 정확히 5개), `alt_text.txt`, `post.json`. 다시 만들면 이전 결과는 `_insta_ready_이전/`에 한 번 보관됩니다.
+5. 인스타그램은 웹 임시저장이 없어 **업로드는 직접** 합니다. 휴대폰 Google Drive 앱에서 이미지를 저장하고 인스타 앱에서 `caption.txt`를 붙여 넣으세요(협찬이면 앱의 '유료 광고 파트너십' 라벨도 켜기).
+
+- 인스타 로그인·업로드는 하지 않습니다. 렌더용 브라우저는 네이버 프로필을 쓰지 않는 일회용 창이고, 외부 요청을 모두 막습니다.
+- 캡션은 원칙상 Gemini가 쓰지만 현재는 Claude가 작성해 테스트하는 단계입니다. 규칙은 [`style/instagram_style.md`](./style/instagram_style.md)에 있습니다.
+
 ---
 
-## MCP 도구 (총 36개)
+## MCP 도구 (총 39개)
 
 기능별로 분류해 두었습니다. **각 항목을 클릭하면 해당 카테고리의 도구 목록이 펼쳐집니다.**
 
@@ -168,7 +181,17 @@ naverblog-mcp/
 
 </details>
 
-> 전체 도구의 상세 설명과 계층별 규칙은 [`tools/README.md`](./src/naver_blog_writer/tools/README.md)와 각 하위 폴더(`blog/`·`writing/`·`youtube/`·`system/`)의 `README.md`에서 확인할 수 있습니다.
+<details>
+<summary><strong>7. 인스타 게시물 (2개)</strong> — <code>plan_instagram_post</code> · <code>render_instagram_post</code></summary>
+
+| 도구 | 하는 일 |
+|---|---|
+| [`plan_instagram_post`](./src/naver_blog_writer/tools/instagram/plan_instagram_post.py) | `인스타/<장소>` 폴더를 찾고(애매하면 확인), 최근 디자인을 피한 후보 3안을 실제 사진 표지로 렌더해 비교 시트로 보여 줍니다. |
+| [`render_instagram_post`](./src/naver_blog_writer/tools/instagram/render_instagram_post.py) | 고른 디자인·슬라이드·캡션·해시태그 5개를 검증하고 캐러셀을 렌더해 `_insta_ready/`에 저장합니다(업로드 없음). |
+
+</details>
+
+> 전체 도구의 상세 설명과 계층별 규칙은 [`tools/README.md`](./src/naver_blog_writer/tools/README.md)와 각 하위 폴더(`blog/`·`writing/`·`instagram/`·`youtube/`·`system/`)의 `README.md`에서 확인할 수 있습니다.
 
 ---
 
@@ -285,9 +308,9 @@ brew install cloudflared
 ```
 
 #### (권장 · 토큰 절감) 블로그 / 유튜브 2개 서버 프로필 분리 등록
-같은 `naverblog-mcp` 코드베이스 그대로 `MCP_TOOL_PROFILE` 환경변수만 나누면, 평소 블로그 글쓰기(`blog`, 도구 31개)와 유튜브 전략 동기화(`youtube`, 도구 6개 + 초경량 지침)가 서로의 도구 스키마를 전혀 올리지 않아 고정 토큰을 크게 절약할 수 있습니다.
+같은 `naverblog-mcp` 코드베이스 그대로 `MCP_TOOL_PROFILE` 환경변수만 나누면, 평소 블로그 글쓰기(`blog`, 도구 34개)와 유튜브 전략 동기화(`youtube`, 도구 6개 + 초경량 지침)가 서로의 도구 스키마를 전혀 올리지 않아 고정 토큰을 크게 절약할 수 있습니다.
 
-> **중요**: 두 서버를 한 채팅에 동시에 켜 두면 도구가 합쳐져(`31+6=37개`) 절감 효과가 사라지고 각 서버 메모리에 저장되는 `discussion_status`가 엇갈릴 수 있습니다. Claude Desktop의 **도구(커넥터) 스위치**에서 평소 글쓰기 대화에는 `naver-blog`만 켜고, `/sync-youtube` 대화·예약 작업에는 `naver-blog-youtube`만 켜서 사용하세요.
+> **중요**: 두 서버를 한 채팅에 동시에 켜 두면 도구가 합쳐져(`34+6=40개`) 절감 효과가 사라지고 각 서버 메모리에 저장되는 `discussion_status`가 엇갈릴 수 있습니다. Claude Desktop의 **도구(커넥터) 스위치**에서 평소 글쓰기 대화에는 `naver-blog`만 켜고, `/sync-youtube` 대화·예약 작업에는 `naver-blog-youtube`만 켜서 사용하세요.
 
 ```json
 {

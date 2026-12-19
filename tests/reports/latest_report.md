@@ -8,6 +8,15 @@
 ---
 
 ## 1. 이번 작업 한눈에 보기 (무엇을 왜 고쳤나요?)
+- **인스타 게시물 만들기(`/insta`) 신규 · 리뷰어를 독립 세션 Claude Opus 5.5 medium으로 전환** *(2026-12-18)*:
+  1. **배경**: 네이버 블로그 작성은 그대로 두고(회귀 금지), Google Drive `인스타/<장소(날짜)>/`에 미리 고른 사진으로 AI 티 나지 않고 매번 다른 디자인의 캐러셀 이미지와 블로그 기반 캡션을 만들어 같은 폴더 `_insta_ready/`에 두고 싶다는 요청입니다. 조사 결과 인스타그램은 웹 임시저장이 없어 업로드 없이 로컬 스테이징까지만 합니다. 기존 수동 `_insta_ready`(히카루)는 안쪽 장마다 같은 검은 상자 캡션이 반복되고 정보 카드가 없었습니다.
+  2. **해결**:
+     - `core/instagram/`(신규 4개 + 번들 Pretendard): 디자인 5종(`editorial_scrim`·`pill_curation`·`paper_gallery`·`film_contact`·`handnote`)을 최근 3개 게시물과 겹치지 않게 로테이션, 해시태그 **정확히 5개**(상호·지역·카테고리·니치·브랜드), 캡션 린트(본문 해시태그·협찬 앞 두 줄 표기·협찬 시 '내돈내산' 거부), 슬라이드 검증(cover/photo/split/info, 최대 20장), **비영구 headless Chromium** 렌더(가상 호스트 외 모든 요청 차단, 2배 렌더→1080px, EXIF 없는 JPEG), `_insta_ready` → `_insta_ready_이전` 1세대 보관 교체.
+     - `tools/instagram/`: `plan_instagram_post`(폴더 확인 게이트·후보 3안 실제 표지 비교 시트·reroll), `render_instagram_post`(검증→렌더→저장, 거부 시 기존본 유지). 도구 37→**39개**(blog 프로필 34개), 프롬프트 `/insta` 추가(4개).
+     - `common/folders.py`: `skip_underscore` 선택 인자(기본 False라 블로그 폴더 찾기는 그대로). `config.py`: `INSTA_FOLDER_NAME`·`INSTA_HISTORY_PATH`.
+     - 지침: `server.py` 9), `/write` 11단계(요청 시에만), `style/instagram_style.md`, CLAUDE.md(렌더 브라우저 예외·'인스타 디자인 트렌드' 웹 리서치·캡션은 현재 Claude 작성 테스트), README 전반.
+     - 리뷰어: `peer_review.py` `PIN_GEMINI_REVIEWER=False`, 독립 세션 `claude -p --model claude-opus-5-5 --effort medium`(`CLAUDE_MODEL`·`CLAUDE_EFFORT` 검증), 상태 파일 `claude_quota_exhausted=false`.
+  3. **독립 리뷰 & 검증**: 독립 세션 **Claude Opus 5.5 medium** Plan R1 `REVISE`(코어를 `core/instagram/`으로 이동 반영) → Plan R2 `APPROVE` · Diff R1 `APPROVE`(blocking 0, nit 5 중 history/README 2건 반영) · 전체 V-모델 **PASS 21 / FAIL 0 / SKIP 1** (`instagram_test` 54/54, `instagram_render_test` 21/21, 기존 19종 무변경 통과).
 - **네이버 키워드·AI 브리핑 결과 사용자 보고 강화 & 협찬/비협찬 제목 전략 이원화 (`sponsored_keywords` vs `organic_hook`)**:
   1. **문제**: 기존 파이프라인은 `search_keywords`(10~15개)로 네이버 통합검색(AI 브리핑)·블로그 탭 상위 10개를 분석하고도 결과를 사용자 대화에 표로 충분히 보고하지 않았고, 제목 규칙이 협찬·비협찬 구분 없이 `실경험 후킹 문장`과 `조사 없는 명사 나열 금지`를 일괄 강제해 협찬 글의 검색 상위노출 키워드 조합(`밤의한잔`·`노말키친`·`시애틀커피` 실제 수정 패턴)과 충돌했습니다. 또한 `formatting.infer_keyword()`가 3단 파이프(`|`) 제목의 두 번째 `|`에서 끊지 못하는 파서 버그가 있었습니다.
   2. **해결**:
@@ -80,29 +89,31 @@
 ## 2. 자동 검증 결과 (정적 검사 + L1 ~ L3)
 
 <!-- AUTO_RESULTS_START -->
-- **실행 일시**: 2026-12-17 03:16 KST | **기준 커밋**: `7938ba8` | **전체 판정**: **PASS (L1~L3 통과)**
+- **실행 일시**: 2026-12-18 17:23 KST | **기준 커밋**: `2191ee3` | **전체 판정**: **PASS (L1~L3 통과)**
 
 | 단계 | 테스트 항목 | 역할 (쉽게 보기) | 결과 | 소요 · 요약 |
 |---|---|---|---|---|
-| 정적·린트 | `ruff` | 문법·미사용 코드·스타일 린트 | **PASS** | 0.0s · All checks passed! |
+| 정적·린트 | `ruff` | 문법·미사용 코드·스타일 린트 | **PASS** | 0.1s · All checks passed! |
 | L1·단위 | `formatting_test` | 본문 정리·제목·협찬·배너 위치·AI 티·draft_review | **PASS** | 0.2s · 99/99 통과 |
 | L1·단위 | `archive_test` | 겹침 경고·치명 분류·수정 범위 | **PASS** | 0.1s · 22개 항목 통과 |
-| L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.5s · 35개 항목 통과 |
-| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 3.5s · peer_review_test: 15항목 모두 통과 |
-| L1·단위 | `thumbnail_test` | 선호 17종+역동 6종+조합 12종·반반 6안·아키타입·이모지·NFD·GPS 제거·SSRF+NAT64 차단 | **PASS** | 0.4s · 22/22 통과 |
+| L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.4s · 35개 항목 통과 |
+| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 3.3s · peer_review_test: 15항목 모두 통과 |
+| L1·단위 | `thumbnail_test` | 선호 17종+역동 6종+조합 12종·반반 6안·아키타입·이모지·NFD·GPS 제거·SSRF+NAT64 차단 | **PASS** | 0.3s · 22/22 통과 |
 | L1·단위 | `search_keywords_test` | 네이버 키워드 10~15개 검증·24h 캐시·25KiB 압축·차단 감지·표절 한정 | **PASS** | 0.1s · 19/19 통과 |
-| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.4s · 9/9 통과 |
-| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.6s · 47/47 통과 |
-| L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·37개 도구 순서 | **PASS** | 4.6s · 9개 항목 통과 |
+| L1·단위 | `instagram_test` | 인스타 디자인 5종 로테이션·해시태그 정확히 5개·캡션 린트·슬라이드 제한·_insta_ready 교체 저장 | **PASS** | 0.1s · 54/54 통과 |
+| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.3s · 9/9 통과 |
+| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.5s · 47/47 통과 |
+| L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·39개 도구 순서 | **PASS** | 4.5s · 9개 항목 통과 |
 | L2·통합 | `thumbnail_flow_test` | 반반 6안·복수 Canva 브리프·단일 터널 다중 개별 에셋·좀비/도달성 가드·write_post 연동 | **PASS** | 2.7s · 21/21 통과 |
-| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 10.1s · 6/6 통과 |
-| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 9.8s · 50개 항목 통과 |
-| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 22.7s · 9/9 통과 |
-| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.3s · 57/57 통과 |
-| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 98.7s · 텍스트 검증 1회 통과 |
-| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 11.1s · 3개 항목 통과 |
-| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 0.5s · 23/23 통과 |
-| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 29.0s · 18/18 통과 |
+| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 9.8s · 6/6 통과 |
+| L2·통합 | `instagram_render_test` | 인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단 | **PASS** | 13.4s · 21/21 통과 |
+| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 9.5s · 50개 항목 통과 |
+| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 22.6s · 9/9 통과 |
+| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 55.8s · 57/57 통과 |
+| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 99.6s · 텍스트 검증 1회 통과 |
+| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.8s · 3개 항목 통과 |
+| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 0.4s · 23/23 통과 |
+| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 28.7s · 18/18 통과 |
 | L3·시스템 | `live_readonly_smoke` | 실환경 읽기 전용 사이트 도달성·가드 오탐 점검 | **SKIP** | --live 미지정(선택 실행) |
 <!-- AUTO_RESULTS_END -->
 
@@ -119,6 +130,7 @@
 - [x] **네이버 키워드 사전 검색 Fender/SDS·플레이스·인라인 AI 브리핑·SERP 판세·토의 2,000자·안전·표절 가드**: 최소 10~최대 15개 검증, 타인 본문 미열람(SERP 전용), `key` 그룹화+LCA 카드+`fontSize`/시맨틱 제목 점수화로 날짜 링크(`1일 전`/`12시간 전`) 탈취·`'오늘도 뜬 썬'` 날짜 오탐 차단, 단일 모듈 경계 고정(플레이스 인기 메뉴 순위 오추출 차단)+플레이스 리뷰 출처 분리+Fender 인라인 `div` AI 브리핑 추출, `blog_exposed_keywords`(최신 7일 비중 정렬)·`clip_only_keywords` 판세 분리 및 `CouncilText(2,000자)` 토의 폴백 차단, 25KiB 상한·`archive.copied_lines()` 구조적 사실 줄 예외+감상 복제 85% 차단 (`search_keywords_test` 18/18, `search_keywords_flow_test` 9/9, `gemini_writer_test` 8/8, `archive_test` 22/22, `fixture_replay_test` 18/18)
 - [x] **초안 사진 캡션·인테리어 린트 오탐 차단 & 37개 도구 계약 동기화**: `CAPTION_NARRATION` 20자 이하·무숫자·줄 전체 일치 엄격 앵커링 + `is_photo_narration` 공간·인테리어 주어 분리(`유리잔`·`페이스트리` 음식 묘사 유지)로 메뉴 가격·동선·인테리어 사실 오탐 0건, `place_reviews.section_expressions` 6개 구역 구조화, 37개 MCP 도구 등록·지침 동기화 (`formatting_test` 92/92, `place_blog_test`, `gemini_writer_test`, `mcp_contract_test`)
 - [x] **네이버 키워드·AI 브리핑 결과 보고 · 협찬/비협찬 제목 이원화(`sponsored_keywords` vs `organic_hook`) · 3단 파이프 파서/린트**: `analyzed_keywords`/`unsearched_keywords` 분리·`from_cache`·`recommended_title_keywords`(8개 상한 엄수)·`report_markdown`(25KiB evidence 제외), `DiscussionProposal`/`Brief` `is_sponsored` 스키마·docstring·계약 동기화, `infer_keyword()` 반각/전각 파이프 분리, 협찬 3단 파이프 순수 키워드 통과(`밤의한잔`·`노말키친`·`시애틀커피`·`'카페이유'` 비오탐) 및 서술형 후킹 경미 경고, `server.INSTRUCTIONS < 10,000자` 유지 (`formatting_test` 99/99, `search_keywords_test` 19/19, `search_keywords_flow_test` 9/9, `gemini_writer_test` 9/9, `mcp_contract_test` 23/23, `telemetry_test` 9/9)
+- [x] **인스타 렌더 격리·경로 제한·결과 보존**: 렌더 브라우저는 비영구 컨텍스트(네이버 프로필 미사용)·가상 호스트 외 요청 전면 abort(주입 2건 차단 확인)·서비스 워커 차단, 결과 JPEG EXIF/GPS 없음, `MEDIA_ROOTS`·인스타 폴더 밖·다른 폴더 사진 거부, 원본 사진 무변경, 저장 전 검증 실패 시 기존 `_insta_ready` 유지·이전본 1세대 보관, 해시태그 정확히 5개·협찬 표기 강제 (`instagram_test` 54/54, `instagram_render_test` 21/21, `mcp_contract_test` 23/23)
 - [x] **비밀번호·쿠키·경로·구조 무결성**: 비밀번호·쿠키 미저장, `MEDIA_ROOTS` 외부 차단, 전 폴더 `README.md` 존재, `print()` 금지, `common/`·`mcp` 계층 격리 (`sponsor_banner_test`, `thumbnail_test`, `mcp_contract_test`)
 
 ---
@@ -131,6 +143,7 @@
 4. **실제 7개 협찬 체험단 로그인 세션 및 SmartEditor ONE 클립보드 붙여넣기**: 7개 사이트의 익명화 실DOM 픽스처 14종은 모두 통과했지만, 실제 포포몬/리뷰노트/4BLOG/리뷰플레이스(`&request=wrv`)/서울오빠/강남맛집 로그인 세션에서 클라이언트 렌더링 완료 타이밍과 네이버 SmartEditor ONE 붙여넣기 후 원본 추적 URL·대표사진 배지 유지 여부는 실사용 L4 확인이 필요합니다.
 5. **Claude Desktop 실사용 체감 토큰 절감률 및 `check_setup` 원장 집계**: 로컬 JSONL 토큰 원장은 MCP 도구 입출력·이미지 해상도 추정치와 리뷰어 호출을 계측하지만, Claude Desktop 앱 내부의 프롬프트 캐시 적중률·최종 과금 사용량은 Anthropic 앱 측 지표이므로 실제 블로그 글 1편 작성 뒤 `check_setup` 요약과 Claude 사용량 게이지를 함께 비교 확인해야 합니다.
 6. **실제 Claude Desktop 대화에서의 `search_keywords` 보고 가독성 및 비협찬 실경험 되묻기 흐름**: `mcp_contract_test`(23/23)와 `search_keywords_flow_test`(9/9)로 도구 스키마·지침 계약·`report_markdown` 생성을 검증했지만, 실제 Claude Desktop이 협찬 글에서 `is_sponsored=True`를 빠뜨리지 않고 3단 파이프 순수 키워드 제목을 쓰는지, 비협찬 글에서 검색 결과·AI 브리핑 표를 출력하고 실제 경험을 자연스럽게 되물은 뒤 제목에 녹이는지는 L4 실사용에서 최종 확인해야 합니다.
+7. **인스타 결과물의 실제 체감 품질과 휴대폰 업로드**: `instagram_render_test`는 단색 합성 사진으로 렌더·저장·격리를 검증했습니다. 실제 Drive 사진에서 디자인이 AI스럽지 않은지, 명조·손글씨 시스템 폰트가 의도대로 나오는지, 휴대폰 Google Drive → 인스타 앱 업로드 시 4:5 크롭·화질이 유지되는지, Claude가 쓴 캡션 톤이 자연스러운지는 L4에서 확인해야 합니다.
 
 ---
 
@@ -145,6 +158,13 @@
 
 ### B. 토큰 원장 계측 · 5대 하네스 토큰 절감 · 2개 서버 프로필 분리 실사용 확인 *(부분 확인)*
 - [ ] **`check_setup` 토큰 원장 집계 · `blog`/`youtube` 2개 서버 분리 및 체감 소모 확인** *(부분 확인 — `2026-12-13`·`2026-12-14` `밤의한잔` 1·2차 실포스팅에서 `MCP_TOOL_PROFILE=blog`(31개 도구) 단독 풀 파이프라인·`check_setup` 실시간 원장 집계(`최근 24h 102건 · MCP 78회`, `하루 임시저장 2/10건`)·`get_style_guide` 경량 요약·`view_images` `512px→1024px` 2단계·`45초` 롱폴링 LIVE 통과 / Claude Desktop `naver-blog-youtube`(`youtube` 프로필 6개 도구) 재시작 및 Claude 사용량 게이지 비교 확인 대기)*: `claude_desktop_config.json`에 `naver-blog`(`blog`)와 `naver-blog-youtube`(`youtube`)를 등록해 재시작한 뒤, 블로그 대화(`naver-blog`만 ON)에서 `check_setup`에 `MCP 도구 프로필: blog` 및 `토큰 원장 (최근 24시간)`이 정상 표시되고, `/sync-youtube` 대화·예약(`naver-blog-youtube`만 ON)에서 유튜브 6개 도구만 깔끔하게 노출·동작하는가?
+
+### D. 인스타 게시물 만들기(`/insta`) 실사용 확인 *(신규)*
+- [ ] **실제 Drive 폴더 후보 3안**: Claude Desktop `⌘Q` 재시작 후 `인스타/히카루상암점(26.05.14,26.07.22)`로 `/insta` 실행 시 폴더를 찾고, 서로 확연히 다른 후보 3안 비교 시트가 미리보기로 뜨며 "다른 안" 요청 시 남은 디자인이 나오는가?
+- [ ] **`_insta_ready` 결과물 품질**: 고른 디자인으로 저장된 `01_cover.jpg`~마지막 정보 카드가 AI스럽지 않고(안쪽 장 30~50%만 글자), 얼굴·휴대폰 화면 반사 사진은 사전에 걸러졌으며, 기존 수동 결과는 `_insta_ready_이전`에 보관되었는가?
+- [ ] **캡션·해시태그**: `caption.txt`가 블로그 사실과 맞고 AI 말투 없이 자연스러우며 해시태그가 정확히 5개(상호·지역·카테고리·니치·브랜드)인가? 협찬 글이면 앞 두 줄에 협찬 표기가 있는가?
+- [ ] **휴대폰 업로드**: 휴대폰 Google Drive 앱에서 이미지를 저장해 인스타 앱에 올렸을 때 4:5 크롭·화질·순서가 그대로인가?
+- [ ] **블로그 흐름 무회귀**: 다음 블로그 글 작성(`/write`)이 인스타 요청 없이 기존과 똑같이 임시저장까지 진행되는가?
 
 ### C. 키워드·AI 브리핑 결과 보고 및 협찬/비협찬 제목 이원화 실사용 확인 *(신규)*
 - [ ] **협찬 글 작성 시 검색·AI 브리핑 보고 및 순수 키워드 3단 파이프 제목 확인**: Claude Desktop `⌘Q` 재시작 후 협찬 글 작성 요청 시 ① `search_keywords` 완료 직후 검색한 키워드 목록·키워드별 네이버 검색 결과 표·AI 브리핑 분석 결과·추천 키워드가 대화에 출력되는가? ② 별도 경험 되묻기 없이 `is_sponsored=True`로 진행해 `(이모지) <분류>.zip | <메인 키워드+상호> | <서브·업체 키워드 조합>` 형식(서술형 후킹·`[협찬]`·`'내돈내산'` 없음)으로 제목이 생성되는가?

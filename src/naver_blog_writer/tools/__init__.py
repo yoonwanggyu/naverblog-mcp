@@ -38,6 +38,10 @@ from .blog import (
     view_images,
     write_post,
 )
+from .instagram import (
+    plan_instagram_post,
+    render_instagram_post,
+)
 from .system import (
     check_setup,
     inspect_editor,
@@ -93,6 +97,8 @@ TOOLS: list[ModuleType] = [
     revise_gemini_draft,
     write_post,
     draft_status,
+    plan_instagram_post,
+    render_instagram_post,
     my_post_links,
     refresh_trends,
     check_setup,

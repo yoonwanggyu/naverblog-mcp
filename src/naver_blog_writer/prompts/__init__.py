@@ -9,9 +9,9 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.prompts import Prompt
 
 from .. import config
-from . import research, sync_youtube, write
+from . import insta, research, sync_youtube, write
 
-PROMPTS = [write, research, sync_youtube]
+PROMPTS = [write, research, insta, sync_youtube]
 
 
 def register_all(mcp: FastMCP) -> None:

@@ -31,7 +31,8 @@ INSTRUCTIONS = f"""네이버 블로그 초안 임시저장 전용 MCP입니다(�
    웹 리서치: load_research("사람 글쓰기") · load_research("네이버 AI 브리핑") 호출(없거나 stale=true면 웹 검색 후 save_research→재연결; READ_OTHER_BLOGS=false면 웹 검색 생략). prepare_writing_packet 직전 부록 C가 사용자 요청·11절과 충돌할 때만 한 번에 질문. my_post_links(topic, guide_ref=writing_ref)로 같은 카테고리 내 다른 발행글 1개 선택(0건 생략) → '마무리 상자(quote) → (하단 배너) → intro_text → link 1개' 순 배치.
 7) {GEMINI_HANDOFF}
    main_keyword·hook_pattern 필수. claude 모드는 write_post(dry_run=true)로 경고 수정 후 저장, gemini 모드는 수정 토의→2차 집필 후 치명 항목만 critical_edits로 수정.
-8) write_post는 job_id 즉시 반환(접수≠성공). draft_status(job_id, wait_seconds=45)로 saved 확인 후 보고(검증 1회, 실패/미확인 시 재전송 금지). 로그인 오류 시 open_login_window → login_status."""
+8) write_post는 job_id 즉시 반환(접수≠성공). draft_status(job_id, wait_seconds=45)로 saved 확인 후 보고(검증 1회, 실패/미확인 시 재전송 금지). 로그인 오류 시 open_login_window → login_status.
+9) 인스타(사용자 요청 또는 /insta 시만): style/instagram_style.md 규칙 → plan_instagram_post(query=장소, packet_id)로 Drive '인스타/<장소>' 폴더·디자인 후보 3개 비교 시트 → 사용자 선택(reroll=True 재추천) → render_instagram_post로 '<폴더>/_insta_ready/'에 이미지·caption.txt 저장(해시태그 정확히 5개, 협찬 표기 필수). 업로드·발행은 하지 않고 사용자가 앱에서 직접 합니다."""
 
 
 YOUTUBE_INSTRUCTIONS = """유튜브 블로그 전략·이슈 동기화 전용 MCP입니다(/sync-youtube).

@@ -123,6 +123,8 @@ def fake_claude() -> None:
     assert args[args.index("--output-format") + 1] == "json"
     assert args[args.index("--tools") + 1] == ""
     assert args[args.index("--permission-prompts") + 1] == "none"
+    assert args[args.index("--model") + 1] == os.environ.get("EXPECT_CLAUDE_MODEL", "claude-opus-5-5")
+    assert args[args.index("--effort") + 1] == "medium"
     assert "MEDIA_ROOTS" not in os.environ
     assert not list(Path.cwd().iterdir()), "리뷰어 작업 폴더는 비어 있어야 합니다"
 
@@ -138,7 +140,18 @@ def fake_claude() -> None:
         print(json.dumps({"type": "result", "is_error": True, "result": "rate limit exceeded"}))
         return
 
-    if scenario == "revise_diff_r1":
+    if scenario == "approve_plan_r1":
+        inner = {
+            "phase": "plan",
+            "round": 1,
+            "verdict": "APPROVE",
+            "summary": "설계가 단순하고 안전합니다.",
+            "blocking": [],
+            "simplifications": [],
+            "nits": [],
+            "follow_up_needed": False,
+        }
+    elif scenario == "revise_diff_r1":
         assert "alpha_change_sentinel" in prompt
         inner = {
             "phase": "diff",
@@ -261,27 +274,33 @@ def run_tests() -> None:
             "AGY_MODEL": "gemini-test",
             "CLAUDE_PATH": str(claude_bin),
         }
-        # Claude CLI 백엔드 단위 테스트용(코드 기본값은 PIN_GEMINI_REVIEWER=True)
+        # Claude CLI 백엔드 단위 테스트용(코드 기본값은 PIN_GEMINI_REVIEWER=False)
         claude_enabled_env = {**base_env, "PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED": "false"}
 
         def set_scenario(name: str) -> None:
             scenario_file.write_text(name, encoding="utf-8")
 
-        # 0. 코드 기본값(PIN_GEMINI_REVIEWER=True): 별도 상태 파일·환경변수 없이도 --reviewer auto/claude 모두 독립 세션 gemini-4-neon-high 고정
+        # 0. 코드 기본값(PIN_GEMINI_REVIEWER=False): 상태 파일·환경변수 없이 --reviewer auto/claude 모두
+        #    독립 세션 Claude(기본 모델 claude-opus-5-5, --effort medium)로 실행
         code, out, err = _run_cli(["--show-mode"], base_env)
         assert code == 0, f"{out} {err}"
         default_mode = json.loads(out)
-        assert default_mode["claude_quota_exhausted"] is True and default_mode["fallback_model"] == "gemini-4-neon-high"
+        assert default_mode["claude_quota_exhausted"] is False and default_mode["fallback_model"] == "gemini-4-neon-high"
         set_scenario("approve_plan_r1")
         for req_rev in ("auto", "claude"):
             code, out, err = _run_cli(
-                ["--reviewer", req_rev, "--mode", "plan", "--round", "1", "--context", "코드 기본값 고정 확인"],
+                ["--reviewer", req_rev, "--mode", "plan", "--round", "1", "--context", "코드 기본값 확인"],
                 base_env,
             )
             assert code == 0, f"expected 0 for {req_rev}, got {code}: {out} {err}"
             res = json.loads(out)
-            assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high"
-            assert res.get("routed_reason") == "claude_quota_exhausted_pinned_neon_high"
+            assert res["reviewer"] == "claude" and not res.get("routed_reason"), res
+        # 잘못된 CLAUDE_EFFORT는 Claude CLI를 부르지 않고 실패로 보고
+        code, out, err = _run_cli(
+            ["--reviewer", "claude", "--mode", "plan", "--round", "1", "--context", "effort 검증"],
+            {**base_env, "CLAUDE_EFFORT": "turbo"},
+        )
+        assert code != 0 and "CLAUDE_EFFORT" in out, f"{code} {out} {err}"
 
         # 1. Gemini Plan Round 1 APPROVE -> next_action == "done"
         set_scenario("approve_plan_r1")

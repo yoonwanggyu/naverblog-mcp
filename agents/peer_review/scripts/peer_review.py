@@ -34,8 +34,12 @@ MAX_UNTRACKED_TOTAL_CHARS = 100_000
 MAX_RESPONSE_CHARS = 256_000
 DEFAULT_TIMEOUT_S = 180
 DEFAULT_AGY_MODEL = "gemini-4-neon-high"
-# 사용자가 클로드 리뷰어로 명시 전환하기 전까지 모든 코드 리뷰를 독립 세션 gemini-4-neon-high로 고정합니다.
-PIN_GEMINI_REVIEWER = True
+# 2026-12-18 사용자 명시 요청: Gemini 사용량 소진으로 모든 리뷰를 독립 세션 Claude Opus 5.5(effort medium)로 전환합니다.
+# 다시 Gemini로 고정하려면 사용자가 명시 요청할 때만 True로 되돌리거나 --set-claude-exhausted true를 씁니다.
+PIN_GEMINI_REVIEWER = False
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+DEFAULT_CLAUDE_EFFORT = "medium"
+_CLAUDE_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 KST = timezone(timedelta(hours=9))
 _QUOTA_ERR_RE = re.compile(r"rate\s*limit|quota|usage\s*limit|limit\s*exceeded|credit|overloaded|429", re.I)
 
@@ -149,7 +153,7 @@ def _ledger_path() -> Path:
 def load_reviewer_mode() -> dict[str, Any]:
     """리뷰어 모드 상태(독립 세션 Gemini 고정 여부 및 고정 모델)를 읽습니다.
 
-    코드 기본값은 PIN_GEMINI_REVIEWER(현재 True = 독립 세션 gemini-4-neon-high 고정)이며,
+    코드 기본값은 PIN_GEMINI_REVIEWER(현재 False = 독립 세션 Claude Opus 5.5 medium)이며,
     환경변수 PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED가 명시되면 상태 파일보다 우선합니다.
     """
     state: dict[str, Any] = {
@@ -526,7 +530,10 @@ async def call_gemini(prompt_text: str, timeout_s: int, model_override: str | No
 
 async def call_claude(prompt_text: str, timeout_s: int) -> tuple[str, str, dict[str, Any]]:
     exe = resolve_executable("CLAUDE_PATH", "claude", "/opt/homebrew/bin/claude")
-    model = os.environ.get("CLAUDE_MODEL", "").strip()
+    model = os.environ.get("CLAUDE_MODEL", "").strip() or DEFAULT_CLAUDE_MODEL
+    effort = os.environ.get("CLAUDE_EFFORT", "").strip().lower() or DEFAULT_CLAUDE_EFFORT
+    if effort not in _CLAUDE_EFFORTS:
+        raise ValueError(f"CLAUDE_EFFORT 형식이 올바르지 않습니다: {effort}")
     cmd = [
         exe,
         "-p",
@@ -539,8 +546,7 @@ async def call_claude(prompt_text: str, timeout_s: int) -> tuple[str, str, dict[
         "--permission-prompts",
         "none",
     ]
-    if model:
-        cmd.extend(["--model", model])
+    cmd.extend(["--model", model, "--effort", effort])
 
     env = safe_env({"ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"})
     with tempfile.TemporaryDirectory(prefix="nbw_review_") as cwd:
@@ -571,7 +577,7 @@ async def call_claude(prompt_text: str, timeout_s: int) -> tuple[str, str, dict[
     if not stdout:
         raise ValueError("Claude CLI가 빈 응답을 반환했습니다.")
 
-    used_model = model or "claude-default"
+    used_model = model
     est_usage: dict[str, Any] = {
         "input_tokens": int(math.ceil(len(prompt_text) / 2.2)),
         "output_tokens": int(math.ceil(len(stdout) / 2.2)),
@@ -673,7 +679,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--reviewer",
         choices=("auto", "gemini", "claude"),
         default="auto",
-        help="호출할 리뷰어 에이전트 (auto: 코드 기본값 PIN_GEMINI_REVIEWER=True에 따라 독립 세션 gemini-4-neon-high 고정)",
+        help="호출할 리뷰어 에이전트 (auto: 코드 기본값 PIN_GEMINI_REVIEWER=False: 독립 세션 Claude Opus 5.5 medium, 한도 오류 시 1회 gemini 폴백)",
     )
     parser.add_argument("--mode", choices=("plan", "diff"), default=None, help="리뷰 단계 (plan: 설계, diff: 구현)")
     parser.add_argument("--round", dest="round_num", type=int, default=1, help="리뷰 라운드 (1 또는 2)")
@@ -759,7 +765,7 @@ async def run_review(args: argparse.Namespace) -> tuple[int, dict]:
         effective_reviewer = "claude"
 
     t0 = time.monotonic()
-    used_model = fallback_model if effective_reviewer == "gemini" else (os.environ.get("CLAUDE_MODEL") or "claude-default")
+    used_model = fallback_model if effective_reviewer == "gemini" else (os.environ.get("CLAUDE_MODEL") or DEFAULT_CLAUDE_MODEL)
     raw = ""
     usage: dict[str, Any] = {
         "input_tokens": int(math.ceil(len(prompt_text) / 2.2)),

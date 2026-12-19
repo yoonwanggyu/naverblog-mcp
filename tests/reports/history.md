@@ -8,6 +8,7 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
+| `2026-12-18 17:24` | [인스타 게시물 만들기(`/insta`) 신규 · 리뷰어 독립 세션 Claude Opus 5.5 medium 전환](#2026-12-18-1724--인스타-게시물-만들기insta-신규--리뷰어-독립-세션-claude-opus-55-medium-전환) | 자동 통과(21/21) · Plan 2R · Diff 1R `APPROVE` · L4 대기 |
 | `2026-12-17 03:16` | [네이버 키워드·AI 브리핑 결과 보고 강화 & 협찬/비협찬 제목 전략 이원화 (`sponsored_keywords` vs `organic_hook`)](#2026-12-17-0316--네이버-키워드ai-브리핑-결과-보고-강화--협찬비협찬-제목-전략-이원화-sponsored_keywords-vs-organic_hook) | 자동 통과(19/19) · Plan/Diff 2R `APPROVE` · L4 대기 |
 | `2026-12-17 00:55` | [썸네일 모듈 리팩토링 · 반반(3+3) 역동/다중사진 6안 · 2~4장 개별 에셋 업로드 · 외부 10개 레퍼런스 검색 및 `'썸네일 예시'` 저장](#2026-12-17-0055--썸네일-모듈-리팩토링--반반33-역동다중사진-6안--24장-개별-에셋-업로드--외부-10개-레퍼런스-검색-및-썸네일-예시-저장) | 자동 통과(19/19) · Plan 2R `APPROVE` · Diff 2R 결함 전부 반영 · L4 대기 |
 | `2026-12-17 00:08` | [상호 코드 리뷰어 기본값을 코드 수준에서 독립 세션 `gemini-4-neon-high`로 고정 (`PIN_GEMINI_REVIEWER=True`)](#2026-12-17-0008--상호-코드-리뷰어-기본값을-코드-수준에서-독립-세션-gemini-4-neon-high로-고정-pin_gemini_reviewertrue) | 자동 통과 · 독립 세션 Gemini Diff 1R `APPROVE` |
@@ -30,6 +31,39 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-18 17:24 — 인스타 게시물 만들기(`/insta`) 신규 · 리뷰어 독립 세션 Claude Opus 5.5 medium 전환
+
+### 무엇이 문제였나요?
+> **한 줄 요약 (면접 설명용)**: 블로그 글을 쓴 장소를 인스타에도 올리려면 사진을 골라 직접 디자인하고 캡션을 다시 써야 했고, 손으로 만든 결과(히카루)는 안쪽 장마다 같은 검은 상자 캡션이 반복돼 AI가 만든 듯 보였습니다. 인스타그램은 웹 임시저장이 없어 블로그처럼 '임시저장까지 자동화'할 수도 없었습니다.
+
+### 어떻게 고쳤나요?
+- **로컬 스테이징 설계**: 업로드·로그인 없이 Drive `인스타/<장소(날짜)>/` 사진으로 같은 폴더 `_insta_ready/`에 캐러셀 JPEG·`caption.txt`·`alt_text.txt`·`post.json`·`preview_grid.jpg`를 만듭니다. 다시 만들면 기존본은 `_insta_ready_이전`으로 한 세대 보관합니다.
+- **AI 티 줄이기**: 디자인 5종을 최근 3개 게시물과 겹치지 않게 로테이션하고, 후보 3안을 실제 사진 표지로 렌더해 사용자가 고르게 합니다. 안쪽 장은 30~50%만 글자를 넣고 마지막은 저장을 부르는 정보 카드로 둡니다.
+- **캡션 규칙**: 해시태그 정확히 5개(상호·지역·카테고리·니치·브랜드, 2025-12 인스타 5개 상한), 본문 해시태그 금지, 협찬 앞 두 줄 표기·'내돈내산' 금지를 코드에서 저장 전에 거부합니다. 캡션은 원칙상 Gemini 작성이지만 현재 사용량 문제로 Claude가 작성해 테스트합니다.
+- **렌더 격리**: 네이버 프로필을 쓰지 않는 비영구 headless Chromium으로 렌더하고, 가상 호스트(`https://nbw-render.invalid/`) 외 모든 요청을 abort합니다(CLAUDE.md 5절 유일한 브라우저 예외로 명시).
+- **리뷰어 전환**: 사용자 요청으로 `PIN_GEMINI_REVIEWER=False`, 모든 리뷰를 현재 대화와 분리된 독립 세션 Claude Opus 5.5 medium으로 받습니다.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어**: 독립 세션 **Claude Opus 5.5 medium**(도구 비활성·세션 비저장) Plan R1 `REVISE` → Plan R2 `APPROVE`(~$0.33) · Diff R1 `APPROVE`(~107k 캐시 생성 + 4.8k 출력 tok, ~$0.95, blocking 0)
+- **Plan R1 계층 위반 지적(반영)**: 처음에는 인스타 로직을 `naver_blog_writer/instagram/` 최상위 패키지로 두려 했으나, `tools → core → common` 계층 규칙과 맞지 않는다는 지적을 받아 `core/instagram/`으로 옮겼습니다.
+- **Plan R1 외부 읽기 9종 위반 지적(반박)**: '인스타 디자인 트렌드' 웹 리서치는 기존 `/research` 외부 웹 리서치 노트 패턴과 같고 `READ_OTHER_BLOGS=false`면 생략되며 인스타그램 사이트는 수집하지 않으므로, 새 외부 읽기 경로가 아니라고 근거를 제시해 R2에서 수용됐습니다.
+- **Diff R1 nit 5건 중 반영 2건**: `history.md` 기록과 루트 `README.md`의 `/insta` 사용법·도구 39개 동기화. 진행률 보고(20장 렌더 약 20초로 80초 한도 이내)·preview 512px(디자인 판독용 단일 이미지라 1024 예외 해당)·블로그 목록의 `_insta_ready` 노출(변경 전부터 있던 동작)은 근거를 두고 보류했습니다.
+- **구현 중 자체 발견 1건**: 통합 테스트에서 `render_instagram_post`가 `plan_instagram_post`가 돌려준 사진 이름(`IMG_000.jpg`)을 받지 못하는 문제를 발견해, `staging.photo_in_folder()`가 파일 이름만 주면 글 폴더 안에서 찾도록 고쳤습니다(경로 구분자가 있으면 기존처럼 `check_allowed` + 같은 폴더 검증).
+
+### 검증 및 테스트 결과
+- **자동 테스트 (`run_integrity.py --write-report`)**: `ruff` PASS · 신규 `instagram_test` **54/54** · 신규 `instagram_render_test` **21/21**(실제 Chromium 렌더·EXIF/GPS 제거·주입 외부 요청 2건 차단) · `peer_review_test` **15/15** · `mcp_contract_test` **23/23**(39개 도구·4개 프롬프트·신규 폴더 README) · `telemetry_test` **9/9**(full 39/4 · blog 34/3) · 전체 **PASS 21 / FAIL 0 / SKIP 1**(`--live` 미지정). 기존 블로그 스위트 전부 무변경 통과.
+- **Mock 한계**: 단색 합성 사진으로 검증했으므로 실제 사진 디자인 체감·캡션 톤·휴대폰 업로드는 [`latest_report.md`](./latest_report.md) L4 체크리스트(D절)에서 확인합니다.
+
+<details>
+<summary>기술 상세 보기 (변경 파일)</summary>
+
+- 신규: `src/naver_blog_writer/core/instagram/{__init__,styles,caption,render,staging}.py`, `core/instagram/README.md`, `core/instagram/fonts/{Pretendard-*.woff2,LICENSE-Pretendard.txt,README.md}`, `src/naver_blog_writer/tools/instagram/{__init__,plan_instagram_post,render_instagram_post}.py`, `tools/instagram/README.md`, `src/naver_blog_writer/prompts/insta.py`, `style/instagram_style.md`, `tests/unit/instagram_test.py`, `tests/integration/instagram_render_test.py`
+- 수정: `agents/peer_review/scripts/peer_review.py`, `agents/peer_review/code_peer_review.md`, `agents/peer_review/scripts/README.md`, `src/naver_blog_writer/common/folders.py`, `common/README.md`, `config.py`, `server.py`, `prompts/{__init__,write}.py`, `prompts/README.md`, `tools/__init__.py`, `tools/README.md`, `core/README.md`, `src/naver_blog_writer/README.md`, `style/README.md`, `CLAUDE.md`, `README.md`, `tests/run_integrity.py`, `tests/unit/{peer_review_test,telemetry_test}.py`, `tests/integration/gemini_writer_test.py`, `tests/system/mcp_contract_test.py`, `tests/{README,unit/README,integration/README}.md`, `tests/reports/{latest_report,history}.md`
+
+</details>
 
 ---
 

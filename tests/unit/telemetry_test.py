@@ -158,11 +158,11 @@ async def main() -> int:
         "save_youtube_guide_updates",
     }
     check(
-        "MCP_TOOL_PROFILE 분리: full(37/3)·blog(32/2)·youtube(6/1, 경량 지침)",
-        len(full_tools) == 37
-        and len(full_prompts) == 3
-        and len(blog_tools) == 32
-        and {p.name for p in blog_prompts} == {"write", "research"}
+        "MCP_TOOL_PROFILE 분리: full(39/4)·blog(34/3)·youtube(6/1, 경량 지침)",
+        len(full_tools) == 39
+        and len(full_prompts) == 4
+        and len(blog_tools) == 34
+        and {p.name for p in blog_prompts} == {"write", "research", "insta"}
         and yt_tool_names == expected_yt_tools
         and {p.name for p in yt_prompts} == {"sync_youtube"}
         and yt_app.name == "naver-blog-youtube"

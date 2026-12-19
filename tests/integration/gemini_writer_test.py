@@ -376,7 +376,8 @@ async def test():
         "find_place", "place_reviews", "search_keywords", "search_keywords_status", "sponsor_reviews", "fetch_sponsor_banner", "load_research", "save_research",
         "manage_youtube_channels", "fetch_youtube_updates", "youtube_sync_status", "discuss_youtube_strategy", "save_youtube_guide_updates",
         "discuss_post_plan", "discussion_status", "prepare_writing_packet", "read_writing_packet", "gemini_draft_status",
-        "discuss_draft_revision", "revise_gemini_draft", "write_post", "draft_status", "my_post_links", "refresh_trends",
+        "discuss_draft_revision", "revise_gemini_draft", "write_post", "draft_status",
+        "plan_instagram_post", "render_instagram_post", "my_post_links", "refresh_trends",
         "check_setup", "login_status", "open_login_window", "inspect_editor",
     ]
     assert ordered_names == expected_tools and "generate_gemini_draft" not in ordered_names, ordered_names

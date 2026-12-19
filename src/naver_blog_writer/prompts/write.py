@@ -48,4 +48,5 @@ def write(folder_or_topic: str = "", title: str = "", outline: str = "", memo: s
    2차 원고의 경미한 경고는 그대로 두고 치명 항목만 고쳐 critical_edits에 사유를 적는다(draft_review로 확인).
 9. write_post로 작업을 접수한다. 접수는 성공이 아니다. draft_status(job_id, wait_seconds=45)로 확인하고 running이면 같은 ID로 조회만 계속한다. 접수 응답을 놓치면 draft_status()로 최근 작업 제목과 상태를 확인한다. saved일 때만 임시저장을 보고한다. 검증은 1회만 하고, 불일치·저장 미확인·실패·상태 불명이면 재전송하지 말고 결과를 알린다.
 10. 끝나면 제목(적용한 키워드·후킹 근거), 검색한 키워드·AI 브리핑 핵심 요약, 소제목 목록, 사진 수, 글자 수, 검증 결과, 내가 발행 전에 할 일(직접 입력 자리 N곳과 주제, 추천 문구 줄 정리, 확인필요 N곳, 카테고리 선택, 사진 모자이크 확인 등)을 짧게 알려 준다.
+11. 사용자가 인스타 게시물도 원하면(요청 시에만) 임시저장 확인 뒤 /insta 순서(plan_instagram_post → 디자인 선택 → render_instagram_post)로 같은 장소의 Drive '인스타' 폴더에서 이어서 만든다(packet_id 전달).
 """

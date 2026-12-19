@@ -132,8 +132,12 @@ def _count_media(folder: Path) -> tuple[int, int]:
     return imgs, vids
 
 
-def walk_folders(roots: list[Path], max_depth: int = 3, today: date | None = None) -> list[dict[str, Any]]:
-    """MEDIA_ROOTS 아래에서 사진이나 영상이 든 폴더(또는 그런 하위 폴더를 가진 폴더)를 모읍니다."""
+def walk_folders(roots: list[Path], max_depth: int = 3, today: date | None = None,
+                 skip_underscore: bool = False) -> list[dict[str, Any]]:
+    """MEDIA_ROOTS 아래에서 사진이나 영상이 든 폴더(또는 그런 하위 폴더를 가진 폴더)를 모읍니다.
+
+    skip_underscore=True면 이름이 '_'로 시작하는 결과 폴더(예: 인스타 '_insta_ready')는 후보에서 뺍니다.
+    """
     found: list[dict[str, Any]] = []
     for root in roots:
         if not root.is_dir():
@@ -142,7 +146,8 @@ def walk_folders(roots: list[Path], max_depth: int = 3, today: date | None = Non
         while stack:
             folder, depth = stack.pop()
             try:
-                children = sorted(p for p in folder.iterdir() if p.is_dir() and not p.name.startswith("."))
+                children = sorted(p for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")
+                                  and not (skip_underscore and p.name.startswith("_")))
             except OSError:
                 continue
             if depth < max_depth:
@@ -231,10 +236,11 @@ def _fmt_date(iso: str | None) -> str:
     return f"{d.year}년 {d.month}월 {d.day}일"
 
 
-def search_folders(roots: list[Path], query: str = "", today: date | None = None) -> dict[str, Any]:
+def search_folders(roots: list[Path], query: str = "", today: date | None = None,
+                   skip_underscore: bool = False) -> dict[str, Any]:
     """폴더를 찾고, 바로 진행해도 되는지(exact) 사용자 확인이 필요한지(needs_confirmation) 판단합니다."""
     today = today or date.today()
-    folders = walk_folders(roots, today=today)
+    folders = walk_folders(roots, today=today, skip_underscore=skip_underscore)
     if not query.strip():
         return {"match": "list", "needs_confirmation": False, "best": None, "candidates": [], "folders": folders,
                 "parsed": {"dates": [], "terms": [], "ignored_terms": []}, "confirm_question": None}

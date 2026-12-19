@@ -94,20 +94,20 @@ def main() -> int:
         "fetch_sponsor_banner.__doc__ · INSTRUCTIONS · /write 동기화 점검",
     )
 
-    # 2. 전체 37개 MCP 도구 & 3개 프롬프트 등록·규약 일치
+    # 2. 전체 39개 MCP 도구 & 4개 프롬프트 등록·규약 일치
     tool_files = sorted(p for p in (SRC / "tools").rglob("*.py") if p.name != "__init__.py")
     reg_names = [m.__name__.split(".")[-1] for m in tools_pkg.TOOLS]
     check(
-        "계약 6: 37개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
-        len(tool_files) == 37
-        and len(reg_names) == 37
+        "계약 6: 39개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
+        len(tool_files) == 39
+        and len(reg_names) == 39
         and set(reg_names) == {p.stem for p in tool_files}
         and all(hasattr(m, "ANNOTATIONS") and callable(getattr(m, m.__name__.split(".")[-1], None)) for m in tools_pkg.TOOLS),
         f"files={len(tool_files)}, reg={len(reg_names)}",
     )
     check(
-        "계약 7: 슬래시 프롬프트 3종 등록 일치",
-        len(prompts_pkg.PROMPTS) == 3,
+        "계약 7: 슬래시 프롬프트 4종 등록 일치",
+        len(prompts_pkg.PROMPTS) == 4,
         str([m.__name__ for m in prompts_pkg.PROMPTS]),
     )
 

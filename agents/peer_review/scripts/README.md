@@ -1,7 +1,7 @@
 # `agents/peer_review/scripts/` — 상호 코드 리뷰 CLI
 
 ## 파일 목록
-- `peer_review.py`: `code_peer_review.md` 규약에 따라 `--reviewer auto|gemini|claude`(코드 기본값 `PIN_GEMINI_REVIEWER=True`로 독립 세션 `gemini-4-neon-high` 고정), `--mode plan|diff`, `--round 1|2` 옵션으로 리뷰어 에이전트를 읽기 전용 호출하고 JSON 스키마를 검증하는 CLI 스크립트
+- `peer_review.py`: `code_peer_review.md` 규약에 따라 `--reviewer auto|gemini|claude`(코드 기본값 `PIN_GEMINI_REVIEWER=False`로 독립 세션 `claude-opus-5-5` effort `medium`, `CLAUDE_MODEL`·`CLAUDE_EFFORT`로 재정의, 소진 시 `gemini-4-neon-high` 폴백), `--mode plan|diff`, `--round 1|2` 옵션으로 리뷰어 에이전트를 읽기 전용 호출하고 JSON 스키마를 검증하는 CLI 스크립트
 
 ## 특징 및 규칙
 - `src/naver_blog_writer/` 수정 중에도 독립 실행되도록 해당 패키지를 import하지 않습니다.

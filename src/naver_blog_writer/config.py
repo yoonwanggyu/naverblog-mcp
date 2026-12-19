@@ -105,6 +105,12 @@ MEDIA_ROOTS: list[Path] = _paths("MEDIA_ROOTS")
 _tref_dir = os.environ.get("THUMBNAIL_REF_DIR", "").strip().strip('"')
 THUMBNAIL_REF_DIR: Path | None = Path(_tref_dir).expanduser().resolve() if _tref_dir else None
 
+# 인스타그램 게시물 제작(로컬 _insta_ready 스테이징 전용, 업로드는 사용자가 앱에서 직접).
+# MEDIA_ROOTS 중 이름이 INSTA_FOLDER_NAME인 폴더, 또는 MEDIA_ROOTS 바로 아래 INSTA_FOLDER_NAME 폴더를 인스타 루트로 씁니다.
+INSTA_FOLDER_NAME: str = os.environ.get("INSTA_FOLDER_NAME", "인스타").strip() or "인스타"
+INSTA_READY_DIRNAME: str = "_insta_ready"
+INSTA_HISTORY_PATH: Path = HOME / "insta_history.json"   # 디자인 로테이션 이력(Drive 밖에 저장해 동기화 충돌 회피)
+
 # 스타일 가이드: 기본은 레포의 style/default.md. STYLE_GUIDE_PATH가 있으면 그 내용을 뒤에 붙여 우선 적용.
 DEFAULT_STYLE_GUIDE: Path = REPO_ROOT / "style" / "default.md"
 # 개인 고정 규칙 파일(11절). 상대 경로는 레포 폴더 기준입니다(예: style/style_guide.md).
