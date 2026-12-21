@@ -8,6 +8,11 @@
 ---
 
 ## 1. 이번 작업 한눈에 보기 (무엇을 왜 고쳤나요?)
+- **README 최신화 · 최소 텍스트 다이어그램 4종 재생성 · 리뷰어 독립 세션 `gemini-4-neon-high` 고정** *(2026-12-21)*:
+  1. **리뷰어 전환**: Claude 사용량 한계로 `agents/peer_review/scripts/peer_review.py`의 `PIN_GEMINI_REVIEWER = True`로 고정하고 `CLAUDE.md`·`code_peer_review.md`·`agents/peer_review/scripts/README.md`·`tests/unit/peer_review_test.py`·로컬 상태 파일을 동기화했습니다.
+  2. **다이어그램 4종 생성/최신화 (Nano Banana · 최소 텍스트 · 공식 로고)**: `claude-gemini-architecture.png`, `blog-request-workflow.png`, `instagram-post-workflow.png`(신규), `agent-orchestration-architecture.png`(결정론적 도구 39개 중 33개)를 글씨를 최소화하고 Instagram·Canva 등 공식 로고를 명확히 반영해 생성·시각 검수했습니다.
+  3. **`README.md` & 하위 문서 동기화**: 기존 틀을 유지하며 `/insta` 흐름도 삽입·본문 보완, `discover_thumbnail_refs` 추가로 도구 표 **39개** 정합, 썸네일 반반 6안·단일 터널 2~4장·키워드 보고·제목 이원화 반영, `구간별 구조 선택 근거`를 3열 간결 표로 가독성 개선, `docs/README.md`·`docs/images/README.md` 동기화.
+  4. **독립 리뷰 & 검증**: 독립 세션 **`gemini-4-neon-high`** Plan R1 `APPROVE` · Diff R1 `APPROVE` (blocking 0) · 전체 V-모델 **PASS 21 / FAIL 0 / SKIP 1** (`peer_review_test` 15/15, `mcp_contract_test` 23/23 포함).
 - **인스타 게시물 만들기(`/insta`) 신규 · 리뷰어를 독립 세션 Claude Opus 5.5 medium으로 전환** *(2026-12-18)*:
   1. **배경**: 네이버 블로그 작성은 그대로 두고(회귀 금지), Google Drive `인스타/<장소(날짜)>/`에 미리 고른 사진으로 AI 티 나지 않고 매번 다른 디자인의 캐러셀 이미지와 블로그 기반 캡션을 만들어 같은 폴더 `_insta_ready/`에 두고 싶다는 요청입니다. 조사 결과 인스타그램은 웹 임시저장이 없어 업로드 없이 로컬 스테이징까지만 합니다. 기존 수동 `_insta_ready`(히카루)는 안쪽 장마다 같은 검은 상자 캡션이 반복되고 정보 카드가 없었습니다.
   2. **해결**:
@@ -89,31 +94,31 @@
 ## 2. 자동 검증 결과 (정적 검사 + L1 ~ L3)
 
 <!-- AUTO_RESULTS_START -->
-- **실행 일시**: 2026-12-18 17:23 KST | **기준 커밋**: `2191ee3` | **전체 판정**: **PASS (L1~L3 통과)**
+- **실행 일시**: 2026-12-21 17:16 KST | **기준 커밋**: `0a9f44c` | **전체 판정**: **PASS (L1~L3 통과)**
 
 | 단계 | 테스트 항목 | 역할 (쉽게 보기) | 결과 | 소요 · 요약 |
 |---|---|---|---|---|
-| 정적·린트 | `ruff` | 문법·미사용 코드·스타일 린트 | **PASS** | 0.1s · All checks passed! |
+| 정적·린트 | `ruff` | 문법·미사용 코드·스타일 린트 | **PASS** | 0.0s · All checks passed! |
 | L1·단위 | `formatting_test` | 본문 정리·제목·협찬·배너 위치·AI 티·draft_review | **PASS** | 0.2s · 99/99 통과 |
 | L1·단위 | `archive_test` | 겹침 경고·치명 분류·수정 범위 | **PASS** | 0.1s · 22개 항목 통과 |
-| L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.4s · 35개 항목 통과 |
-| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 3.3s · peer_review_test: 15항목 모두 통과 |
+| L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.5s · 35개 항목 통과 |
+| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 3.8s · peer_review_test: 15항목 모두 통과 |
 | L1·단위 | `thumbnail_test` | 선호 17종+역동 6종+조합 12종·반반 6안·아키타입·이모지·NFD·GPS 제거·SSRF+NAT64 차단 | **PASS** | 0.3s · 22/22 통과 |
 | L1·단위 | `search_keywords_test` | 네이버 키워드 10~15개 검증·24h 캐시·25KiB 압축·차단 감지·표절 한정 | **PASS** | 0.1s · 19/19 통과 |
 | L1·단위 | `instagram_test` | 인스타 디자인 5종 로테이션·해시태그 정확히 5개·캡션 린트·슬라이드 제한·_insta_ready 교체 저장 | **PASS** | 0.1s · 54/54 통과 |
-| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.3s · 9/9 통과 |
+| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.4s · 9/9 통과 |
 | L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.5s · 47/47 통과 |
 | L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·39개 도구 순서 | **PASS** | 4.5s · 9개 항목 통과 |
 | L2·통합 | `thumbnail_flow_test` | 반반 6안·복수 Canva 브리프·단일 터널 다중 개별 에셋·좀비/도달성 가드·write_post 연동 | **PASS** | 2.7s · 21/21 통과 |
-| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 9.8s · 6/6 통과 |
-| L2·통합 | `instagram_render_test` | 인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단 | **PASS** | 13.4s · 21/21 통과 |
-| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 9.5s · 50개 항목 통과 |
-| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 22.6s · 9/9 통과 |
-| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 55.8s · 57/57 통과 |
-| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 99.6s · 텍스트 검증 1회 통과 |
-| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.8s · 3개 항목 통과 |
-| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 0.4s · 23/23 통과 |
-| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 28.7s · 18/18 통과 |
+| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 9.9s · 6/6 통과 |
+| L2·통합 | `instagram_render_test` | 인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단 | **PASS** | 14.2s · 21/21 통과 |
+| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 9.9s · 50개 항목 통과 |
+| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 22.7s · 9/9 통과 |
+| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.2s · 57/57 통과 |
+| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 99.1s · 텍스트 검증 1회 통과 |
+| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.9s · 3개 항목 통과 |
+| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 0.5s · 23/23 통과 |
+| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 28.9s · 18/18 통과 |
 | L3·시스템 | `live_readonly_smoke` | 실환경 읽기 전용 사이트 도달성·가드 오탐 점검 | **SKIP** | --live 미지정(선택 실행) |
 <!-- AUTO_RESULTS_END -->
 

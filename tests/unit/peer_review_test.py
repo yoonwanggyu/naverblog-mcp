@@ -274,18 +274,18 @@ def run_tests() -> None:
             "AGY_MODEL": "gemini-test",
             "CLAUDE_PATH": str(claude_bin),
         }
-        # Claude CLI 백엔드 단위 테스트용(코드 기본값은 PIN_GEMINI_REVIEWER=False)
+        # Claude CLI 백엔드 단위 테스트용(코드 기본값은 PIN_GEMINI_REVIEWER=True)
         claude_enabled_env = {**base_env, "PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED": "false"}
 
         def set_scenario(name: str) -> None:
             scenario_file.write_text(name, encoding="utf-8")
 
-        # 0. 코드 기본값(PIN_GEMINI_REVIEWER=False): 상태 파일·환경변수 없이 --reviewer auto/claude 모두
-        #    독립 세션 Claude(기본 모델 claude-opus-5-5, --effort medium)로 실행
+        # 0. 코드 기본값(PIN_GEMINI_REVIEWER=True): 상태 파일·환경변수 없이 --reviewer auto/claude 모두
+        #    독립 세션 gemini-4-neon-high로 고정 실행
         code, out, err = _run_cli(["--show-mode"], base_env)
         assert code == 0, f"{out} {err}"
         default_mode = json.loads(out)
-        assert default_mode["claude_quota_exhausted"] is False and default_mode["fallback_model"] == "gemini-4-neon-high"
+        assert default_mode["claude_quota_exhausted"] is True and default_mode["fallback_model"] == "gemini-4-neon-high"
         set_scenario("approve_plan_r1")
         for req_rev in ("auto", "claude"):
             code, out, err = _run_cli(
@@ -294,11 +294,12 @@ def run_tests() -> None:
             )
             assert code == 0, f"expected 0 for {req_rev}, got {code}: {out} {err}"
             res = json.loads(out)
-            assert res["reviewer"] == "claude" and not res.get("routed_reason"), res
+            assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high", res
+            assert res.get("routed_reason") == "claude_quota_exhausted_pinned_neon_high", res
         # 잘못된 CLAUDE_EFFORT는 Claude CLI를 부르지 않고 실패로 보고
         code, out, err = _run_cli(
             ["--reviewer", "claude", "--mode", "plan", "--round", "1", "--context", "effort 검증"],
-            {**base_env, "CLAUDE_EFFORT": "turbo"},
+            {**claude_enabled_env, "CLAUDE_EFFORT": "turbo"},
         )
         assert code != 0 and "CLAUDE_EFFORT" in out, f"{code} {out} {err}"
 

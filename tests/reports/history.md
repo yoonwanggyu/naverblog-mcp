@@ -8,6 +8,7 @@
 
 | 일시 (KST) | 작업 내용 | 검증 상태 |
 |---|---|---|
+| `2026-12-21 17:17` | [README 최신화 · 최소 텍스트 다이어그램 4종 재생성 · 리뷰어 독립 세션 `gemini-4-neon-high` 고정](#2026-12-21-1717--readme-최신화--최소-텍스트-다이어그램-4종-재생성--리뷰어-독립-세션-gemini-4-neon-high-고정) | 자동 통과(21/21) · Plan/Diff 1R `APPROVE` |
 | `2026-12-18 17:24` | [인스타 게시물 만들기(`/insta`) 신규 · 리뷰어 독립 세션 Claude Opus 5.5 medium 전환](#2026-12-18-1724--인스타-게시물-만들기insta-신규--리뷰어-독립-세션-claude-opus-55-medium-전환) | 자동 통과(21/21) · Plan 2R · Diff 1R `APPROVE` · L4 대기 |
 | `2026-12-17 03:16` | [네이버 키워드·AI 브리핑 결과 보고 강화 & 협찬/비협찬 제목 전략 이원화 (`sponsored_keywords` vs `organic_hook`)](#2026-12-17-0316--네이버-키워드ai-브리핑-결과-보고-강화--협찬비협찬-제목-전략-이원화-sponsored_keywords-vs-organic_hook) | 자동 통과(19/19) · Plan/Diff 2R `APPROVE` · L4 대기 |
 | `2026-12-17 00:55` | [썸네일 모듈 리팩토링 · 반반(3+3) 역동/다중사진 6안 · 2~4장 개별 에셋 업로드 · 외부 10개 레퍼런스 검색 및 `'썸네일 예시'` 저장](#2026-12-17-0055--썸네일-모듈-리팩토링--반반33-역동다중사진-6안--24장-개별-에셋-업로드--외부-10개-레퍼런스-검색-및-썸네일-예시-저장) | 자동 통과(19/19) · Plan 2R `APPROVE` · Diff 2R 결함 전부 반영 · L4 대기 |
@@ -31,6 +32,31 @@
 | `2026-12-08 23:17` | [Canva 연동 대표 썸네일 제작 기능 신규 도입](#2026-12-08-2317--canva-연동-대표-썸네일-제작-기능-신규-도입) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:34` | [강남맛집 숨김 탭 배너 추출 및 외부 주소 유지 설명 보강](#2026-12-07-2334--강남맛집-숨김-탭-배너-추출-및-외부-주소-유지-설명-보강) | 자동 통과 · L4 통과 |
 | `2026-12-07 23:25` | [실사용·테스트 괴리 해결을 위한 V-모델 4계층 검증 체계 구축](#2026-12-07-2325--실사용테스트-괴리-해결을-위한-v-모델-4계층-검증-체계-구축) | 실패 재현 완료 |
+
+---
+
+## 2026-12-21 17:17 — README 최신화 · 최소 텍스트 다이어그램 4종 재생성 · 리뷰어 독립 세션 `gemini-4-neon-high` 고정
+
+### 무엇이 문제였나요?
+> **한 줄 요약**: 최근 추가된 `/insta` 인스타 게시물 만들기, 반반 6안·단일 터널 2~4장 썸네일·외부 레퍼런스 10건(`discover_thumbnail_refs`), 키워드 보고·제목 이원화가 루트 `README.md`와 다이어그램에 누락되거나 구버전 수치(도구 34/36개, 결정론적 30개)로 남아 있었고, 기존 다이어그램과 오케스트레이션 표에 텍스트가 과도해 한눈에 파악하기 어려웠습니다. 또한 Claude 사용량 한계로 코드 리뷰어를 독립 세션 `gemini-4-neon-high`로 되돌려야 했습니다.
+
+### 어떻게 고쳤나요?
+- **리뷰어 전환**: `agents/peer_review/scripts/peer_review.py`의 `PIN_GEMINI_REVIEWER = True`로 고정하고, `CLAUDE.md`·`code_peer_review.md`·`agents/peer_review/scripts/README.md`·`tests/unit/peer_review_test.py`를 동기화했습니다(`--set-claude-exhausted true`로 로컬 상태 파일도 반영).
+- **다이어그램 4종 재생성(Nano Banana · 최소 텍스트 · 공식 로고)**:
+  - `docs/images/claude-gemini-architecture.png`: 도구 39개·Canva 120초 터널·Instagram 로컬 스테이징까지 반영하고 텍스트를 핵심 키워드로 압축(한글 미세 오탈자 2건 검수·보정).
+  - `docs/images/blog-request-workflow.png`: 6단계 카드·Canva 썸네일 3단계·`/insta` 선택 분기를 아이콘+키워드 칩 중심으로 재구성.
+  - `docs/images/instagram-post-workflow.png`: `/insta` 5단계 흐름 및 `_insta_ready/` 결과물 다이어그램 신규 제작.
+  - `docs/images/agent-orchestration-architecture.png`: 결정론적 도구 **39개 중 33개**로 정정하고 텍스트를 대폭 줄여 직관화.
+- **`README.md` & 하위 문서 동기화**: 기존 틀을 유지하면서 `/insta` 설명 보강·그림 삽입, `discover_thumbnail_refs` 추가로 도구 표 **39개** 정합, `구간별 구조 선택 근거`를 3열 간결 표로 재구성, `docs/README.md`·`docs/images/README.md` 동기화.
+
+### 독립 리뷰어(Clean-Context)가 잡아낸 핵심 결함과 수정 이유
+> **리뷰어**: 독립 세션 **`gemini-4-neon-high`**(`agy acp`, 도구 권한 전면 차단) Plan R1 `APPROVE` · Diff R1 `APPROVE` (blocking 0)
+- **Plan R1 nit 반영**: `docs/images/instagram-post-workflow.png` 신규 추가에 맞춰 상위 폴더 `docs/README.md` 목록도 함께 동기화하고, 도구 39개 중 결정론적 도구 33개를 `tools/__init__.py` 기준으로 대조 확정했습니다.
+- **Diff R1 nit 반영**: 변경 내역과 리뷰 결과를 `tests/reports/history.md`에 누적 기록했습니다.
+
+### 검증 및 테스트 결과
+- **자동 테스트 (`BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report`)**: `ruff` PASS · `peer_review_test` **15/15** · `mcp_contract_test` **23/23** 포함 전체 **PASS 21 / FAIL 0 / SKIP 1**(`--live` 미지정).
+- **시각 검수**: 생성된 다이어그램 4종을 직접 열어 로고(Instagram, Canva, Claude, Gemini, Naver, Google Drive, Chrome, YouTube)·가독성·한글 철자 검수를 완료했습니다.
 
 ---
 
