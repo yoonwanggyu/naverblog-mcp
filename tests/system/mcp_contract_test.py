@@ -9,8 +9,12 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
+import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +28,19 @@ results: list[tuple[str, bool, str]] = []
 def check(name: str, ok: bool, detail: str = "") -> None:
     results.append((name, ok, detail))
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else ""))
+
+
+def _run_hook(name: str, tool_input: dict, root: Path = REPO_ROOT, cwd: Path | None = None) -> tuple[int, str]:
+    """Claude Code처럼 stdin JSON을 넘겨 hook을 실제 프로세스로 실행합니다."""
+    done = subprocess.run(
+        [sys.executable, str(REPO_ROOT / ".claude" / "hooks" / name)],
+        input=json.dumps({"tool_input": tool_input, "cwd": str(cwd or root)}),
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(root)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return done.returncode, done.stderr + done.stdout
 
 
 def main() -> int:
@@ -94,13 +111,13 @@ def main() -> int:
         "fetch_sponsor_banner.__doc__ · INSTRUCTIONS · /write 동기화 점검",
     )
 
-    # 2. 전체 39개 MCP 도구 & 4개 프롬프트 등록·규약 일치
+    # 2. 전체 40개 MCP 도구 & 4개 프롬프트 등록·규약 일치
     tool_files = sorted(p for p in (SRC / "tools").rglob("*.py") if p.name != "__init__.py")
     reg_names = [m.__name__.split(".")[-1] for m in tools_pkg.TOOLS]
     check(
-        "계약 6: 39개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
-        len(tool_files) == 39
-        and len(reg_names) == 39
+        "계약 6: 40개 도구 파일·함수명·ANNOTATIONS·TOOLS 등록 1:1 일치",
+        len(tool_files) == 40
+        and len(reg_names) == 40
         and set(reg_names) == {p.stem for p in tool_files}
         and all(hasattr(m, "ANNOTATIONS") and callable(getattr(m, m.__name__.split(".")[-1], None)) for m in tools_pkg.TOOLS),
         f"files={len(tool_files)}, reg={len(reg_names)}",
@@ -269,26 +286,133 @@ def main() -> int:
     check("불변식 3: src/ 내 print() 금지(login_cli.py 제외)", not print_violations, str(print_violations))
     check("불변식 4: common/·core/·youtube/ 계층 및 mcp 격리 유지", not layer_violations, str(layer_violations))
 
-    # 4. 문서·폴더 README.md 커버리지 및 TESTING_POLICY 연결 검증
+    # 4. 문서·폴더 README.md 커버리지 및 테스트 문서 연결 검증
     skip_dirs = {".git", ".venv", "__pycache__", ".ruff_cache", ".pytest_cache"}
     missing_readmes: list[str] = []
     for dirpath, dirnames, _filenames in os.walk(REPO_ROOT):
         dirnames[:] = [d for d in dirnames if d not in skip_dirs]
         p = Path(dirpath)
+        if p == REPO_ROOT / ".claude":
+            dirnames[:] = []  # 하위 폴더 형식은 Claude Code가 정하므로 .claude/README.md 하나로 설명한다.
         if not (p / "README.md").is_file():
             missing_readmes.append(str(p.relative_to(REPO_ROOT)))
     check("구조 1: 전체 저장소 모든 폴더에 README.md 존재", not missing_readmes, str(missing_readmes))
 
     claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-    agents_md = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     check(
-        "구조 2: CLAUDE.md·AGENTS.md에 TESTING_POLICY.md 및 latest_report.md 연결",
-        "TESTING_POLICY.md" in claude_md
+        "구조 2: CLAUDE.md에 /integrity 절차 및 latest_report.md 연결",
+        ".claude/skills/integrity/SKILL.md" in claude_md
         and "latest_report.md" in claude_md
-        and "TESTING_POLICY.md" in agents_md
-        and "latest_report.md" in agents_md
-        and (REPO_ROOT / "tests" / "TESTING_POLICY.md").is_file(),
+        and (REPO_ROOT / ".claude" / "skills" / "integrity" / "SKILL.md").is_file(),
     )
+    sys.path.insert(0, str(REPO_ROOT / "tests"))
+    import run_integrity
+
+    mismatched: dict[str, list[str]] = {}
+    for layer in ("unit", "integration", "system"):
+        folder = REPO_ROOT / "tests" / layer
+        on_disk = {p.name for p in folder.glob("*.py") if p.name != "__init__.py"}
+        in_runner = {Path(s.rel_path).name for s in run_integrity.SUITES if s.layer == layer}
+        in_readme = set(re.findall(r"^- `(\w+\.py)`", (folder / "README.md").read_text(encoding="utf-8"), re.M))
+        if diff := (on_disk ^ in_runner) | (on_disk ^ in_readme):
+            mismatched[layer] = sorted(diff)
+    check("구조 2-1: 테스트 파일·실행 목록·폴더 README 목록이 서로 일치", not mismatched, str(mismatched or ""))
+
+    # 5. Claude Code 작업 환경(.claude/) 검증
+    claude_dir = REPO_ROOT / ".claude"
+    hook_settings = json.loads((claude_dir / "settings.json").read_text(encoding="utf-8"))["hooks"]
+    commands = [h["command"] for groups in hook_settings.values() for g in groups for h in g["hooks"]]
+    hook_names = sorted(p.name for p in (claude_dir / "hooks").glob("*.py"))
+    check(
+        "구조 3: .claude hook 스크립트가 settings.json에 모두 등록됨",
+        bool(hook_names) and all(any(f"/.claude/hooks/{n}" in c for c in commands) for n in hook_names),
+        str(hook_names),
+    )
+    blocked = [
+        {"command": "cat .env"},
+        {"command": "echo A=1 >> .env"},
+        {"command": "python3 -c \"open('.env')\""},
+        {"command": "ls ~/.naver-blog-writer/browser-profile"},
+        {"file_path": str(REPO_ROOT / ".env")},
+    ]
+    allowed = [
+        {"command": "git status"},
+        {"command": "cat .env.example"},
+        {"command": r"grep -n '\.env' CLAUDE.md"},
+        {"file_path": str(REPO_ROOT / "CLAUDE.md")},
+    ]
+    wrong = [i for i in blocked if _run_hook("guard_secrets.py", i)[0] != 2]
+    wrong += [i for i in allowed if _run_hook("guard_secrets.py", i)[0] != 0]
+    check("구조 3-1: 비밀 파일 hook이 .env·로그인 프로필은 막고 일반 작업은 통과", not wrong, str(wrong or ""))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        (root / "src").mkdir()
+        bad, good, cli = (root / "src" / n for n in ("bad.py", "good.py", "login_cli.py"))
+        bad.write_text('import os\n\nprint("x")\n', encoding="utf-8")
+        good.write_text("x = 1\n", encoding="utf-8")
+        cli.write_text('print("x")\n', encoding="utf-8")
+        codes = [_run_hook("check_python.py", {"file_path": str(f)}, root) for f in (bad, good, cli)]
+    check(
+        "구조 3-2: 파이썬 검사 hook이 src print()·미사용 import(ruff)를 지적하고 정상 파일·login_cli.py는 통과",
+        [c for c, _ in codes] == [2, 0, 0] and "src/bad.py:3 print()" in codes[0][1] and "F401" in codes[0][1],
+        str([c for c, _ in codes]),
+    )
+    sys.path.insert(0, str(claude_dir / "skills" / "peer-review" / "scripts"))
+    import review_record
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root, other = Path(tmp).resolve() / "repo", Path(tmp).resolve() / "other"
+        for repo in (root, other):
+            repo.mkdir()
+            (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "README.md").write_text("v1\n", encoding="utf-8")
+            for git_args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i"]):
+                subprocess.run(["git", *git_args], cwd=repo, check=True)
+
+        def asks(command: str = "git commit -m x", cwd: Path | None = None) -> bool:
+            code, out = _run_hook("check_review.py", {"command": command}, root, cwd)
+            assert code == 0, out
+            return bool(out) and json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+        def review(verdict: str) -> None:
+            review_record.save(root, review_record.changed_files(root), verdict)
+
+        got: dict[str, bool] = {"변경 없음": not asks()}
+        (root / "app.py").write_text("x = 2\n", encoding="utf-8")
+        got["리뷰 전 커밋은 물음"] = asks()
+        commits = ["git add -A && git commit -m x", f'git -C "{root}" commit -m x', "git -c a.b=c --no-pager commit", "cd . ; git commit",
+                   'git -c user.name="A B" commit -m x', "git --git-dir .git commit -m x", 'GIT_AUTHOR_DATE="a b" git commit -m x',
+                   "if true; then git commit -m x; fi", "{ git commit -m x; }", "env X=1 git commit", "/usr/bin/git commit", "git \\\n commit -m x"]
+        got["커밋 명령 변형"] = all(asks(c) for c in commits)
+        got["커밋이 아닌 명령"] = not any(asks(c) for c in ('echo "git commit"', "git commit-tree HEAD", "git log --grep commit", "git status"))
+        got["다른 저장소"] = not asks(cwd=other)
+        review("REVISE")
+        got["수정 요구로 끝난 리뷰는 물음"] = asks()
+        review("APPROVE")
+        got["승인 뒤 통과"] = not asks()
+        subprocess.run(["git", "add", "app.py"], cwd=root, check=True)
+        (root / "app.py").write_text("x = 3\n", encoding="utf-8")
+        review("APPROVE")
+        got["스테이징한 내용이 리뷰한 파일과 다르면 물음"] = asks() and not asks("git add -A && git commit -m x") and not asks("git commit -am x")
+        subprocess.run(["git", "reset", "-q"], cwd=root, check=True)
+        (root / "README.md").write_text("v2\n", encoding="utf-8")
+        got["README 변경은 통과"] = not asks()
+        (root / "new.py").write_text("y = 1\n", encoding="utf-8")
+        got["리뷰 뒤 새 파일은 물음"] = asks()
+        (root / "new.py").unlink()
+        (root / "app.py").unlink()
+        got["리뷰 뒤 삭제는 물음"] = asks()
+        review("REVISE")
+        (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+        got["예전 REVISE가 남아도 README만 바뀌면 통과"] = not asks()
+    check("구조 3-4: 커밋 전 hook이 리뷰받지 않은 변경만 물음", all(got.values()), str([k for k, ok in got.items() if not ok]))
+    headers = list(claude_dir.glob("skills/*/SKILL.md"))
+    bad_headers = [
+        str(p.relative_to(REPO_ROOT))
+        for p in headers
+        if not (t := p.read_text(encoding="utf-8")).startswith("---\nname: ") or "\ndescription: " not in t.split("\n---", 1)[0]
+    ]
+    check("구조 3-3: skill에 name·description 존재", len(headers) >= 2 and not bad_headers, str(bad_headers or ""))
 
     failed = [n for n, ok, _ in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} 통과")

@@ -1,7 +1,7 @@
 """Claude ↔ Gemini 상호 코드 리뷰(Peer Review) 공용 CLI 오케스트레이터.
 
-code_peer_review.md 규약에 따라 Driver 에이전트가 반대편 Reviewer 에이전트
-(Claude Code CLI 또는 Antigravity/Gemini ACP)를 읽기 전용으로 호출해
+/peer-review skill(SKILL.md)의 실행 코드입니다. Driver 에이전트가 독립 세션 Reviewer
+(기본 Antigravity/Gemini ACP, 대체 Claude Code CLI)를 읽기 전용으로 호출해
 설계(plan) 또는 구현(diff) 리뷰를 최대 2라운드까지 수행합니다.
 
 주의: 이 스크립트는 src/naver_blog_writer/ 수정 중에도 독립 동작하도록
@@ -21,13 +21,16 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import review_record
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[4]
+REVIEWER_GUIDE = ".claude/skills/peer-review/reviewer_guide.md"
 MAX_ROUNDS = 2
 MAX_DIFF_CHARS = 180_000
 MAX_UNTRACKED_TOTAL_CHARS = 100_000
@@ -75,7 +78,13 @@ _SAFE_ENV_KEYS = {
 
 _SKIP_UNTRACKED_NAMES = {".env", ".env.local", ".DS_Store"}
 _SKIP_UNTRACKED_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".mp4", ".mov", ".pdf", ".zip", ".pyc", ".key", ".pem"}
-_PROMPT_EMBEDDED_DOCS = {"agents/peer_review/code_peer_review.md", "CLAUDE.md"}
+# 상한에 걸려 잘린 흔적. 줄 맨 앞에서만 찾으므로 diff 안의 소스 코드와 헷갈리지 않는다.
+_TRUNCATED_RE = re.compile(r"^(?:--- new file \(truncated by|\.\.\. \[(?:diff )?truncated)", re.M)
+# agy는 약 191KB가 넘는 요청의 뒷부분을 오류 없이 잘라서 전달한다(2026-12-31 표식을 넣어 측정).
+MAX_GEMINI_PROMPT_BYTES = 190_000
+# 내용 대신 이름만 전달된 새 파일
+_UNSEEN_RE = re.compile(r"^--- new (?:file \((?:content skipped|missing/unreadable path)\)|binary/unreadable file): (.+) ---$", re.M)
+_PROMPT_EMBEDDED_DOCS = {REVIEWER_GUIDE, "CLAUDE.md"}
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 ItemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
@@ -281,11 +290,12 @@ def _run_git(repo: Path, *args: str) -> str:
     return proc.stdout if proc.returncode == 0 else ""
 
 
-def collect_git_diff(repo: Path, base_ref: str | None = None) -> str:
+def collect_git_diff(repo: Path, base_ref: str | None = None, paths: Sequence[str] = ()) -> str:
     """변경된 tracked diff와 신규 untracked 텍스트 파일 내용을 안전 상한 내에서 수집합니다."""
-    status = _run_git(repo, "status", "--short").strip()
+    only = ("--", *paths) if paths else ()
+    status = _run_git(repo, "status", "--short", *only).strip()
     if base_ref:
-        diff = _run_git(repo, "diff", "--no-color", base_ref)
+        diff = _run_git(repo, "diff", "--no-color", base_ref, *only)
     else:
         has_head = subprocess.run(
             ["git", "rev-parse", "--verify", "HEAD"],
@@ -294,11 +304,11 @@ def collect_git_diff(repo: Path, base_ref: str | None = None) -> str:
             check=False,
             timeout=15,
         ).returncode == 0
-        diff = _run_git(repo, "diff", "--no-color", "HEAD") if has_head else (
-            _run_git(repo, "diff", "--no-color", "--cached") + "\n" + _run_git(repo, "diff", "--no-color")
+        diff = _run_git(repo, "diff", "--no-color", "HEAD", *only) if has_head else (
+            _run_git(repo, "diff", "--no-color", "--cached", *only) + "\n" + _run_git(repo, "diff", "--no-color", *only)
         )
 
-    raw_untracked = _run_git(repo, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "-z")
+    raw_untracked = _run_git(repo, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard", "-z", *only)
     untracked_names = [name for name in raw_untracked.split("\0") if name]
     # 코드(.py 등)가 문서(.md)보다 먼저 포함되도록 정렬해 상한 도달 시 코드가 잘리지 않게 합니다.
     untracked_names.sort(key=lambda rel: (0 if Path(rel).suffix.lower() == ".py" else 1, rel))
@@ -361,7 +371,7 @@ def build_prompt(
     diff_text: str,
     prev_review_text: str,
 ) -> str:
-    guide = _read_doc(repo, "agents/peer_review/code_peer_review.md", max_chars=20_000)
+    guide = _read_doc(repo, REVIEWER_GUIDE, max_chars=20_000)
     claude_md = _read_doc(repo, "CLAUDE.md", max_chars=45_000)
 
     round_instruction = (
@@ -398,7 +408,7 @@ def build_prompt(
         "- Driver는 Reviewer의 피드백을 무조건 수용하지 않고 타당성을 독립 재검토해 필요한 수정만 반영하며, 불필요한 제안은 Round 2에 근거를 들어 거절할 수 있습니다.",
     ]
     if guide:
-        sections.append(f"=== code_peer_review.md ===\n{guide}")
+        sections.append(f"=== reviewer_guide.md ===\n{guide}")
     if claude_md:
         sections.append(f"=== CLAUDE.md ===\n{claude_md}")
     if request_text.strip():
@@ -472,6 +482,9 @@ async def _acp_turn(proc: asyncio.subprocess.Process, cwd: str, model: str, prom
 
 
 async def call_gemini(prompt_text: str, timeout_s: int, model_override: str | None = None) -> tuple[str, str, dict[str, Any]]:
+    size = len(prompt_text.encode("utf-8"))
+    if size > MAX_GEMINI_PROMPT_BYTES:
+        raise ValueError(f"리뷰 요청이 {size:,}바이트로 한도({MAX_GEMINI_PROMPT_BYTES:,})를 넘어 보내지 않았습니다. --path <폴더나 파일>로 나눠 리뷰받으세요")
     exe = resolve_executable("AGY_PATH", "agy", "/opt/homebrew/bin/agy")
     model = (model_override or os.environ.get("AGY_MODEL", DEFAULT_AGY_MODEL)).strip() or DEFAULT_AGY_MODEL
     if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", model):
@@ -689,6 +702,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--context-file", help="컨텍스트 파일 경로 ('-'는 stdin)")
     parser.add_argument("--prev-review", help="Round 2에서 참고할 Round 1 리뷰 JSON 파일 경로")
     parser.add_argument("--base-ref", help="diff 모드 비교 기준 git ref (기본: HEAD)")
+    parser.add_argument("--path", action="append", default=[], help="diff 모드에서 이 폴더나 파일만 리뷰(여러 번 지정 가능)")
     parser.add_argument("--no-auto-diff", action="store_true", help="diff 모드에서 자동 git diff 수집을 끔")
     parser.add_argument("--repo", default=str(REPO_ROOT), help="대상 git 레포 경로")
     parser.add_argument("--timeout", type=int, default=None, help="리뷰어 응답 제한 시간(초)")
@@ -738,7 +752,13 @@ async def run_review(args: argparse.Namespace) -> tuple[int, dict]:
     request_text = _read_optional(args.request, args.request_file)
     context_text = _read_optional(args.context, args.context_file)
     prev_review_text = Path(args.prev_review).read_text(encoding="utf-8") if args.prev_review else ""
-    diff_text = "" if (args.mode != "diff" or args.no_auto_diff) else collect_git_diff(repo, args.base_ref)
+    auto_diff = args.mode == "diff" and not args.no_auto_diff
+    # 리뷰 중에 바뀐 파일은 리뷰받지 않은 것으로 남도록 diff를 모으기 전에 지문을 구한다.
+    # 커밋 전 hook은 HEAD 이후의 변경을 보므로 다른 기준(--base-ref)의 리뷰는 기록하지 않는다.
+    reviewed_files = review_record.changed_files(repo, args.path) if auto_diff and not args.base_ref else {}
+    diff_text = collect_git_diff(repo, args.base_ref, args.path) if auto_diff else ""
+    for unseen in _UNSEEN_RE.findall(diff_text):
+        reviewed_files.pop(unseen, None)
 
     if args.mode == "plan" and not context_text.strip():
         return 2, {"status": "failed", "error": "plan 모드에서는 --context 또는 --context-file로 설계안을 전달해야 합니다."}
@@ -816,6 +836,14 @@ async def run_review(args: argparse.Namespace) -> tuple[int, dict]:
         }
         if routed_reason:
             payload["routed_reason"] = routed_reason
+        if reviewed_files:
+            # 리뷰어가 전부 보지 못했으면 기록하지 않는다. 커밋 전 hook이 사용자에게 묻게 된다.
+            payload["review_recorded"] = not _TRUNCATED_RE.search(diff_text)
+            if payload["review_recorded"]:
+                try:
+                    review_record.save(repo, reviewed_files, review.verdict)
+                except OSError:   # 기록하지 못해도 받은 리뷰는 돌려준다
+                    payload["review_recorded"] = False
         if args.save:
             write_atomic(Path(args.save), json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
         return 0, payload

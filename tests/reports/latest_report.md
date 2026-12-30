@@ -8,6 +8,30 @@
 ---
 
 ## 1. 이번 작업 한눈에 보기 (무엇을 왜 고쳤나요?)
+- **리뷰 요청의 뒷부분이 잘려 전달되던 문제와 커밋 전 리뷰 지적 8건 수정** *(2026-12-31)*:
+  1. **배경**: `agy`가 약 191KB가 넘는 요청을 오류 없이 잘라, 리뷰어가 일부만 보고 승인할 수 있었습니다.
+  2. **해결**: 190,000바이트를 넘으면 보내지 않고 멈추고, `--path`로 나눠 리뷰합니다.
+  3. **검증**: 전체 변경을 네 부분으로 나눠 다시 리뷰해 모두 `APPROVE` · 전체 **PASS 21 / FAIL 0 / SKIP 1**. 글 작성용 요청이 잘리는지는 아직 확인하지 못했습니다.
+- **겹치는 테스트 문서를 정리하고 쓰지 않는 에이전트 문서 삭제** *(2026-12-31)*:
+  1. **배경**: 테스트 규칙이 여러 문서에 겹쳐 있었고 숫자도 이미 서로 달랐습니다. `AGENTS.md`와 `agents/`는 실행 때 읽히지 않았습니다.
+  2. **해결**: 한 내용은 한 곳에만 두고 `TESTING_POLICY.md`, `AGENTS.md`, `agents/`를 삭제했습니다. 테스트 목록이 어긋나면 실패하는 검사를 추가했습니다. 테스트 내용과 실행 방식은 바꾸지 않았습니다.
+  3. **검증**: Plan R1·Diff R1 `APPROVE` · 전체 **PASS 21 / FAIL 0 / SKIP 1** · `mcp_contract_test` 29/29 · 옛 규칙 36개 대조 누락 0건.
+- **리뷰받지 않은 코드를 커밋하려 하면 먼저 묻는 hook** *(2026-12-30)*:
+  1. **배경**: 리뷰를 빼먹어도 그대로 커밋할 수 있었습니다.
+  2. **해결**: 코드 리뷰가 끝나면 파일의 지문을 저장하고, `git commit` 직전에 비교해 다르면 사용자에게 묻습니다. 막지는 않습니다.
+  3. **검증**: Plan R1 `REVISE` → R2 `APPROVE` · Diff R1 `APPROVE` · 전체 **PASS 21 / FAIL 0 / SKIP 1** · `mcp_contract_test` 28/28.
+- **변경의 위험도에 따라 리뷰와 테스트를 3단계로 나눔** *(2026-12-30)*:
+  1. **배경**: 작은 수정에도 전체 테스트와 리뷰를 똑같이 돌리게 되어 있었고, 문서마다 순서가 달랐습니다.
+  2. **해결**: `CLAUDE.md` 6절에 가벼움 / 보통 / 위험하거나 큼 등급을 두고, 순서를 "리뷰 먼저, 전체 테스트 나중"으로 통일했습니다. 코드는 바꾸지 않았습니다.
+  3. **검증**: Plan R1 `REVISE`(2건 반영) → R2 `APPROVE` · Diff R1 `APPROVE` · 전체 **PASS 21 / FAIL 0 / SKIP 1** · 새 세션 등급 분류 6/6(1회). 실제 작업에서 매번 지키는지는 아직 확인하지 못했습니다.
+- **흩어진 코드·계획 리뷰 지침을 `/peer-review` skill 하나로 통합** *(2026-12-30)*:
+  1. **배경**: 같은 리뷰 규칙이 두 문서에 겹쳐 있었고, 작업자용 절차와 옛 내용까지 매번 리뷰어에게 전달됐습니다.
+  2. **해결**: `.claude/skills/peer-review/`에 `SKILL.md`(작업자용), `reviewer_guide.md`(리뷰어용), `scripts/peer_review.py`(실행)를 모았습니다. `ruff` 대상에 `.claude`를 넣고, 리뷰어에게 지침 본문이 전달되는지 확인하는 테스트를 추가했습니다. 겹치는 보조 리뷰어 `reviewer.md`와 옛 `agents/peer_review/` 폴더는 삭제했습니다. `src/`는 바꾸지 않았습니다.
+  3. **검증**: 독립 세션 `gemini-4-neon-high` Plan R1·Diff R1 `APPROVE`(지적 0건) · 전체 **PASS 21 / FAIL 0 / SKIP 1**.
+- **Claude Code 작업 환경(`.claude/`) 신규** *(2026-12-23)*:
+  1. **배경**: `CLAUDE.md`에 `.env` 읽기 금지를 적어 두었지만, 가짜 `.env`로 시험하니 Claude가 그대로 읽었습니다.
+  2. **해결**: 비밀 파일 접근을 막는 hook과 거부 규칙, 수정 직후 `ruff`·`print()`를 알리는 hook, `/integrity`·`/peer-review` skill, 읽기 전용 `reviewer`를 추가했습니다. `src/`는 바꾸지 않았습니다.
+  3. **검증**: 같은 요청이 차단됨을 새 세션에서 확인 · hook 표본 26/26 · Plan R2·Diff R1 `APPROVE` · 전체 **PASS 21 / FAIL 0 / SKIP 1**(`mcp_contract_test` 27/27).
 - **README 최신화 · 최소 텍스트 다이어그램 4종 재생성 · 리뷰어 독립 세션 `gemini-4-neon-high` 고정** *(2026-12-21)*:
   1. **리뷰어 전환**: Claude 사용량 한계로 `agents/peer_review/scripts/peer_review.py`의 `PIN_GEMINI_REVIEWER = True`로 고정하고 `CLAUDE.md`·`code_peer_review.md`·`agents/peer_review/scripts/README.md`·`tests/unit/peer_review_test.py`·로컬 상태 파일을 동기화했습니다.
   2. **다이어그램 4종 생성/최신화 (Nano Banana · 최소 텍스트 · 공식 로고)**: `claude-gemini-architecture.png`, `blog-request-workflow.png`, `instagram-post-workflow.png`(신규), `agent-orchestration-architecture.png`(결정론적 도구 39개 중 33개)를 글씨를 최소화하고 Instagram·Canva 등 공식 로고를 명확히 반영해 생성·시각 검수했습니다.
@@ -94,7 +118,7 @@
 ## 2. 자동 검증 결과 (정적 검사 + L1 ~ L3)
 
 <!-- AUTO_RESULTS_START -->
-- **실행 일시**: 2026-12-21 17:16 KST | **기준 커밋**: `0a9f44c` | **전체 판정**: **PASS (L1~L3 통과)**
+- **실행 일시**: 2026-12-31 01:33 KST | **기준 커밋**: `dbf0dd0` | **전체 판정**: **PASS (L1~L3 통과)**
 
 | 단계 | 테스트 항목 | 역할 (쉽게 보기) | 결과 | 소요 · 요약 |
 |---|---|---|---|---|
@@ -102,22 +126,22 @@
 | L1·단위 | `formatting_test` | 본문 정리·제목·협찬·배너 위치·AI 티·draft_review | **PASS** | 0.2s · 99/99 통과 |
 | L1·단위 | `archive_test` | 겹침 경고·치명 분류·수정 범위 | **PASS** | 0.1s · 22개 항목 통과 |
 | L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.5s · 35개 항목 통과 |
-| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 3.8s · peer_review_test: 15항목 모두 통과 |
-| L1·단위 | `thumbnail_test` | 선호 17종+역동 6종+조합 12종·반반 6안·아키타입·이모지·NFD·GPS 제거·SSRF+NAT64 차단 | **PASS** | 0.3s · 22/22 통과 |
+| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 4.2s · peer_review_test: 15항목 모두 통과 |
+| L1·단위 | `thumbnail_test` | 선호 17종+역동 6종+조합 12종·반반 6안·아키타입·이모지·NFD·GPS 제거·SSRF+NAT64 차단 | **PASS** | 0.4s · 22/22 통과 |
 | L1·단위 | `search_keywords_test` | 네이버 키워드 10~15개 검증·24h 캐시·25KiB 압축·차단 감지·표절 한정 | **PASS** | 0.1s · 19/19 통과 |
 | L1·단위 | `instagram_test` | 인스타 디자인 5종 로테이션·해시태그 정확히 5개·캡션 린트·슬라이드 제한·_insta_ready 교체 저장 | **PASS** | 0.1s · 54/54 통과 |
-| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.4s · 9/9 통과 |
-| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.5s · 47/47 통과 |
-| L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·39개 도구 순서 | **PASS** | 4.5s · 9개 항목 통과 |
-| L2·통합 | `thumbnail_flow_test` | 반반 6안·복수 Canva 브리프·단일 터널 다중 개별 에셋·좀비/도달성 가드·write_post 연동 | **PASS** | 2.7s · 21/21 통과 |
-| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 9.9s · 6/6 통과 |
-| L2·통합 | `instagram_render_test` | 인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단 | **PASS** | 14.2s · 21/21 통과 |
-| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 9.9s · 50개 항목 통과 |
-| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 22.7s · 9/9 통과 |
-| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.2s · 57/57 통과 |
-| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 99.1s · 텍스트 검증 1회 통과 |
-| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.9s · 3개 항목 통과 |
-| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 0.5s · 23/23 통과 |
+| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.5s · 9/9 통과 |
+| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.6s · 47/47 통과 |
+| L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·40개 도구 순서 | **PASS** | 4.6s · 9개 항목 통과 |
+| L2·통합 | `thumbnail_flow_test` | 반반 6안·복수 Canva 브리프·단일 터널 다중 개별 에셋·좀비/도달성 가드·write_post 연동 | **PASS** | 2.6s · 21/21 통과 |
+| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 10.0s · 6/6 통과 |
+| L2·통합 | `instagram_render_test` | 인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단 | **PASS** | 15.1s · 21/21 통과 |
+| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 12.3s · 54개 항목 통과 |
+| L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 22.8s · 9/9 통과 |
+| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.5s · 57/57 통과 |
+| L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 98.9s · 텍스트 검증 1회 통과 |
+| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 11.0s · 3개 항목 통과 |
+| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 2.1s · 29/29 통과 |
 | L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 28.9s · 18/18 통과 |
 | L3·시스템 | `live_readonly_smoke` | 실환경 읽기 전용 사이트 도달성·가드 오탐 점검 | **SKIP** | --live 미지정(선택 실행) |
 <!-- AUTO_RESULTS_END -->
@@ -137,6 +161,7 @@
 - [x] **네이버 키워드·AI 브리핑 결과 보고 · 협찬/비협찬 제목 이원화(`sponsored_keywords` vs `organic_hook`) · 3단 파이프 파서/린트**: `analyzed_keywords`/`unsearched_keywords` 분리·`from_cache`·`recommended_title_keywords`(8개 상한 엄수)·`report_markdown`(25KiB evidence 제외), `DiscussionProposal`/`Brief` `is_sponsored` 스키마·docstring·계약 동기화, `infer_keyword()` 반각/전각 파이프 분리, 협찬 3단 파이프 순수 키워드 통과(`밤의한잔`·`노말키친`·`시애틀커피`·`'카페이유'` 비오탐) 및 서술형 후킹 경미 경고, `server.INSTRUCTIONS < 10,000자` 유지 (`formatting_test` 99/99, `search_keywords_test` 19/19, `search_keywords_flow_test` 9/9, `gemini_writer_test` 9/9, `mcp_contract_test` 23/23, `telemetry_test` 9/9)
 - [x] **인스타 렌더 격리·경로 제한·결과 보존**: 렌더 브라우저는 비영구 컨텍스트(네이버 프로필 미사용)·가상 호스트 외 요청 전면 abort(주입 2건 차단 확인)·서비스 워커 차단, 결과 JPEG EXIF/GPS 없음, `MEDIA_ROOTS`·인스타 폴더 밖·다른 폴더 사진 거부, 원본 사진 무변경, 저장 전 검증 실패 시 기존 `_insta_ready` 유지·이전본 1세대 보관, 해시태그 정확히 5개·협찬 표기 강제 (`instagram_test` 54/54, `instagram_render_test` 21/21, `mcp_contract_test` 23/23)
 - [x] **비밀번호·쿠키·경로·구조 무결성**: 비밀번호·쿠키 미저장, `MEDIA_ROOTS` 외부 차단, 전 폴더 `README.md` 존재, `print()` 금지, `common/`·`mcp` 계층 격리 (`sponsor_banner_test`, `thumbnail_test`, `mcp_contract_test`)
+- [x] **비밀 파일 접근 차단(Claude Code)**: `.env`·네이버 로그인 프로필 접근은 거부 규칙과 hook 두 겹으로 차단 (`mcp_contract_test` 구조 3-1)
 
 ---
 
@@ -149,6 +174,8 @@
 5. **Claude Desktop 실사용 체감 토큰 절감률 및 `check_setup` 원장 집계**: 로컬 JSONL 토큰 원장은 MCP 도구 입출력·이미지 해상도 추정치와 리뷰어 호출을 계측하지만, Claude Desktop 앱 내부의 프롬프트 캐시 적중률·최종 과금 사용량은 Anthropic 앱 측 지표이므로 실제 블로그 글 1편 작성 뒤 `check_setup` 요약과 Claude 사용량 게이지를 함께 비교 확인해야 합니다.
 6. **실제 Claude Desktop 대화에서의 `search_keywords` 보고 가독성 및 비협찬 실경험 되묻기 흐름**: `mcp_contract_test`(23/23)와 `search_keywords_flow_test`(9/9)로 도구 스키마·지침 계약·`report_markdown` 생성을 검증했지만, 실제 Claude Desktop이 협찬 글에서 `is_sponsored=True`를 빠뜨리지 않고 3단 파이프 순수 키워드 제목을 쓰는지, 비협찬 글에서 검색 결과·AI 브리핑 표를 출력하고 실제 경험을 자연스럽게 되물은 뒤 제목에 녹이는지는 L4 실사용에서 최종 확인해야 합니다.
 7. **인스타 결과물의 실제 체감 품질과 휴대폰 업로드**: `instagram_render_test`는 단색 합성 사진으로 렌더·저장·격리를 검증했습니다. 실제 Drive 사진에서 디자인이 AI스럽지 않은지, 명조·손글씨 시스템 폰트가 의도대로 나오는지, 휴대폰 Google Drive → 인스타 앱 업로드 시 4:5 크롭·화질이 유지되는지, Claude가 쓴 캡션 톤이 자연스러운지는 L4에서 확인해야 합니다.
+
+8. **`.claude/` hook의 우회 가능성과 작은 표본**: hook은 명령의 글자를 검사하므로 경로를 변수로 조합하거나 별도 스크립트로 여는 경우는 막지 못합니다. 새 세션 시험도 항목마다 1회라 성공률을 뜻하지 않습니다.
 
 ---
 
@@ -163,6 +190,12 @@
 
 ### B. 토큰 원장 계측 · 5대 하네스 토큰 절감 · 2개 서버 프로필 분리 실사용 확인 *(부분 확인)*
 - [ ] **`check_setup` 토큰 원장 집계 · `blog`/`youtube` 2개 서버 분리 및 체감 소모 확인** *(부분 확인 — `2026-12-13`·`2026-12-14` `밤의한잔` 1·2차 실포스팅에서 `MCP_TOOL_PROFILE=blog`(31개 도구) 단독 풀 파이프라인·`check_setup` 실시간 원장 집계(`최근 24h 102건 · MCP 78회`, `하루 임시저장 2/10건`)·`get_style_guide` 경량 요약·`view_images` `512px→1024px` 2단계·`45초` 롱폴링 LIVE 통과 / Claude Desktop `naver-blog-youtube`(`youtube` 프로필 6개 도구) 재시작 및 Claude 사용량 게이지 비교 확인 대기)*: `claude_desktop_config.json`에 `naver-blog`(`blog`)와 `naver-blog-youtube`(`youtube`)를 등록해 재시작한 뒤, 블로그 대화(`naver-blog`만 ON)에서 `check_setup`에 `MCP 도구 프로필: blog` 및 `토큰 원장 (최근 24시간)`이 정상 표시되고, `/sync-youtube` 대화·예약(`naver-blog-youtube`만 ON)에서 유튜브 6개 도구만 깔끔하게 노출·동작하는가?
+
+### E. Claude Code 작업 환경(`.claude/`) 확인 *(신규)*
+- [ ] **합친 리뷰 skill 확인**: 새 Claude Code 대화에서 `/peer-review plan`을 실행했을 때 새 위치의 스크립트가 권한 오류 없이 실행되는가?
+- [ ] **정리한 테스트 skill 확인**: 새 Claude Code 대화에서 `/integrity`를 실행했을 때 없어진 문서를 찾지 않고, 테스트 뒤 리포트와 이력까지 기록하는가?
+- [ ] **커밋 전 확인 창**: 코드를 한 줄 고친 뒤 리뷰 없이 Claude에게 커밋을 요청하면 "코드 리뷰를 받지 않은 변경이 있습니다" 확인 창이 뜨는가?
+- [ ] **VS Code에서 확인**: 새 Claude Code 대화에서 `/hooks`에 hook 3개가 보이고, `/`를 입력하면 `integrity`와 `peer-review`가 나오는가?
 
 ### D. 인스타 게시물 만들기(`/insta`) 실사용 확인 *(신규)*
 - [ ] **실제 Drive 폴더 후보 3안**: Claude Desktop `⌘Q` 재시작 후 `인스타/히카루상암점(26.05.14,26.07.22)`로 `/insta` 실행 시 폴더를 찾고, 서로 확연히 다른 후보 3안 비교 시트가 미리보기로 뜨며 "다른 안" 요청 시 남은 디자인이 나오는가?

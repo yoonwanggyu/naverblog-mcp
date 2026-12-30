@@ -371,7 +371,7 @@ async def test():
     print("PASS  두 모델의 작성 지침과 가이드 일치, 긴 메모 보존, 확정 지점과 공개 분석만 연결")
     ordered_names = [t.name for t in await build_server().list_tools()]
     expected_tools = [
-        "get_style_guide", "recent_posts", "list_folders", "scan_media", "view_images", "extract_video_frames",
+        "get_style_guide", "recent_posts", "read_my_posts", "list_folders", "scan_media", "view_images", "extract_video_frames",
         "plan_thumbnail", "discover_thumbnail_refs", "import_canva_thumbnail",
         "find_place", "place_reviews", "search_keywords", "search_keywords_status", "sponsor_reviews", "fetch_sponsor_banner", "load_research", "save_research",
         "manage_youtube_channels", "fetch_youtube_updates", "youtube_sync_status", "discuss_youtube_strategy", "save_youtube_guide_updates",
@@ -620,7 +620,7 @@ async def test():
         {"slot": 3, "visuals": ["V2", "V3"], "layout": "strip", "lines": ["필름카메라 컷"]}, {"slot": 4, "lines": ["끝", "댓글 주세요"]}]}))
     assert not sp_out["title"].startswith("[협찬]") and "FOOD.zip |" in sp_out["title"]
 
-    # 마케팅 토의(write_method_discussion.md): 1라운드 합의, 2라운드 동적 핑퐁, 3라운드 거부, 건너뛰기/참조 불일치 차단, 이미지 0장, 실패 Fallback 검증
+    # 마케팅 토의(editorial_council.py): 1라운드 합의, 2라운드 동적 핑퐁, 3라운드 거부, 건너뛰기/참조 불일치 차단, 이미지 0장, 실패 Fallback 검증
     proposal = DiscussionProposal(
         request=brief.request, title=brief.title, outline=brief.outline, memo=brief.memo,
         guide_ref=brief.guide_ref, place_refs=brief.place_refs, review_refs=brief.review_refs,
