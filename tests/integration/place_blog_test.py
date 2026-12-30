@@ -264,6 +264,47 @@ async def main():
           and mpl_none["matched_count"] == 0 and mpl_none["recommended_post"] is None and "topic" in mpl_none["note"],
           str((mpl_shop, mpl_none))[:140])
 
+    # 7-2) read_my_posts: 주소·글 번호로 내 글만 읽고, 다른 블로그 주소는 거부하며, 최근 글 기록은 그대로 둠
+    from naver_blog_writer.tools.blog import read_my_posts as rmp_mod
+
+    async def _fake_read(_page, blog_id, item):
+        body = "" if item["log_no"] == "333333" else "솔직 후기 본문"
+        return {"url": f"https://blog.naver.com/{blog_id}/{item['log_no']}", "title": "글", "date": "", "subtitles": [],
+                "tags": [], "image_count": 1, "char_count": len(body), "body": body, "layout": []}
+
+    cache_before = blog_reader.load_cache()
+    with _patch.object(rmp_mod.blog_reader, "read_post", _fake_read):
+        rmp = await rmp_mod.read_my_posts(["https://blog.naver.com/myblog/111111", "https://m.blog.naver.com/myblog/111111",
+                                           "https://blog.naver.com/PostView.naver?blogId=myblog&logNo=222222", "333333",
+                                           "https://blog.naver.com/myblog?Redirect=Log&logNo=444444"])
+    check("read_my_posts: 주소 4형식·글 번호 해석, 중복 제거, 빈 본문은 errors, 최근 글 기록 불변",
+          [p["url"].rsplit("/", 1)[1] for p in rmp["posts"]] == ["111111", "222222", "444444"] and len(rmp["errors"]) == 1
+          and rmp["errors"][0].startswith("333333") and blog_reader.load_cache() == cache_before, str(rmp)[:140])
+    refused = []
+    for bad in (["https://blog.naver.com/other/111111"], ["https://blog.naver.com.evil.kr/myblog/111111"],
+                ["https://blog.naver.com/myblog"], ["https://blog.naver.com/other?Redirect=Log&logNo=111111"], [], [str(n) for n in range(100000, 100006)]):
+        try:
+            await rmp_mod.read_my_posts(bad)
+        except ValueError:
+            refused.append(bad)
+    check("read_my_posts: 다른 블로그·유사 도메인·글 번호 없음·0편·6편 거부", len(refused) == 6, str(refused)[:140])
+
+    def _no_browser():
+        raise RuntimeError("Chrome 실행 실패")
+
+    with _patch.object(rmp_mod, "browser_session", _no_browser):
+        rmp_fail = await rmp_mod.read_my_posts(["111111"])
+    check("read_my_posts: 브라우저 실패는 FAILED 문자열로 반환", isinstance(rmp_fail, str) and rmp_fail.startswith("FAILED"), str(rmp_fail)[:100])
+
+    async def _slow_read(_page, blog_id, item):
+        if item["log_no"] != "111111":
+            await asyncio.sleep(5)
+        return await _fake_read(_page, blog_id, item)
+
+    with _patch.object(rmp_mod.blog_reader, "read_post", _slow_read), _patch.object(rmp_mod, "_TOTAL_S", 1):
+        rmp_slow = await rmp_mod.read_my_posts(["111111", "222222", "444444"])
+    check("read_my_posts: 시간이 지나면 읽은 글만 돌려주고 나머지는 errors", rmp_slow["count"] == 1 and len(rmp_slow["errors"]) == 2, str(rmp_slow["errors"]))
+
     # 8) 협찬 사이트 참고 블로그 분석: 형식·표기 위치 요약, 본문/URL 미반환, 겹침 검사, 24시간 만료, 끄기 동작
     (site / "other_sp_blog_901.html").write_text(
         other_post("[협찬] 🍣 FOOD.zip | 강남맛집 체험단 후기", [

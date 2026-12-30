@@ -16,7 +16,7 @@
   - [`core/analysis/`](./core/analysis/README.md) **(8개)**: 내 블로그·장소·리뷰·네이버 키워드/AI 브리핑 사전 검색·협찬 참고·협찬 배너·최근 30일 경향 분석
   - [`core/writing/`](./core/writing/README.md) **(9개)**: 스타일 조립·포맷/린트·작성 지침·자료 묶음·Claude↔Gemini 토의·집필·점검·Canva 썸네일 브리프/터널/가져오기
   - [`core/instagram/`](./core/instagram/README.md) **(4개)**: 인스타 디자인 5종 로테이션·캡션/해시태그 5개 린트·비영구 Chromium 캐러셀 렌더·`_insta_ready` 스테이징
-- [`tools/`](./tools/README.md) **(5개 하위 폴더, 총 39개)**: Claude Desktop이 호출하는 MCP 도구 (`blog/` 21 · `writing/` 7 · `instagram/` 2 · `youtube/` 5 · `system/` 4)
+- [`tools/`](./tools/README.md) **(5개 하위 폴더, 총 40개)**: Claude Desktop이 호출하는 MCP 도구 (`blog/` 22 · `writing/` 7 · `instagram/` 2 · `youtube/` 5 · `system/` 4)
 - [`prompts/`](./prompts/README.md) **(4개)**: Claude Desktop `+` 메뉴 슬래시 프롬프트 (`/write`, `/research`, `/insta`, `/sync-youtube`)
 
 ## 계층 의존성 규칙

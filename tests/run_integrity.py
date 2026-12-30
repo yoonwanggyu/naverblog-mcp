@@ -46,7 +46,7 @@ SUITES: tuple[SuiteItem, ...] = (
     SuiteItem("unit", "telemetry_test", "tests/unit/telemetry_test.py", purpose="토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리"),
     # L2: 통합 테스트
     SuiteItem("integration", "youtube_guide_test", "tests/integration/youtube_guide_test.py", purpose="유튜브 수집·Map-Reduce·style/ 격리"),
-    SuiteItem("integration", "gemini_writer_test", "tests/integration/gemini_writer_test.py", purpose="마케팅/유튜브 토의·1·2차 집필·39개 도구 순서"),
+    SuiteItem("integration", "gemini_writer_test", "tests/integration/gemini_writer_test.py", purpose="마케팅/유튜브 토의·1·2차 집필·40개 도구 순서"),
     SuiteItem("integration", "thumbnail_flow_test", "tests/integration/thumbnail_flow_test.py", purpose="반반 6안·복수 Canva 브리프·단일 터널 다중 개별 에셋·좀비/도달성 가드·write_post 연동"),
     SuiteItem("integration", "thumbnail_refs_test", "tests/integration/thumbnail_refs_test.py", needs_chrome=True, purpose="네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단"),
     SuiteItem("integration", "instagram_render_test", "tests/integration/instagram_render_test.py", needs_chrome=True, purpose="인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단"),
@@ -159,7 +159,7 @@ def main() -> int:
     if not args.skip_ruff:
         ruff_cmd = _find_ruff()
         if ruff_cmd:
-            ok, dt, note = _run_cmd([*ruff_cmd, "check", "src", "tests", "agents"], env)
+            ok, dt, note = _run_cmd([*ruff_cmd, "check", "src", "tests", ".claude"], env)
             rows.append(("정적·린트", "ruff", "문법·미사용 코드·스타일 린트", "PASS" if ok else "FAIL", f"{dt:.1f}s · {note}"))
             print(f"[{'PASS' if ok else 'FAIL'}] ruff ({dt:.1f}s) — {note}")
             if not ok:

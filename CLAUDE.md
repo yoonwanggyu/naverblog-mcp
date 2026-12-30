@@ -39,14 +39,9 @@
 ```text
 naverblog-mcp/
 ├── CLAUDE.md                                     # 프로젝트 전체 지도·규칙 (단일 원본)
-├── AGENTS.md                                     # Antigravity/Gemini 루트 진입 포인터 (CLAUDE.md 참조)
 ├── README.md                                     # 사용자용 설치·연결·사용 설명서
-├── agents/                                       # 에이전트 협업 규약·스크립트 (+ 각 폴더 README.md)
-│   ├── peer_review/
-│   │   ├── code_peer_review.md                   # 코드 작업 시 Claude ↔ Gemini 상호 코드 리뷰 규약
-│   │   └── scripts/peer_review.py                # 상호 코드 리뷰 실행 CLI
-│   └── writing_discussion/
-│       └── write_method_discussion.md            # 블로그 글쓰기 전 마케팅 토의 규약
+├── .claude/                                      # Claude Code 작업 환경: 권한·hook 3개·skill 2개 (+ README.md 1개, 하위 폴더는 README 생략)
+│   └── skills/peer-review/                       # /peer-review 코드·계획 리뷰: SKILL.md(작업자 절차)·reviewer_guide.md(리뷰어 기준)·scripts/peer_review.py(실행)
 ├── docs/                                         # 운영 노트·다이어그램 (+ README.md)
 │   ├── images/                                   # README 아키텍처·흐름도 PNG (+ README.md)
 │   └── smarteditor_notes.md                      # SmartEditor ONE DOM 함정·운영 노트
@@ -61,15 +56,15 @@ naverblog-mcp/
 │   ├── common/                                   # [공통 기반] 7개 (+ README.md)
 │   ├── youtube/                                  # [유튜브 전용] 2개 (+ README.md)
 │   ├── core/                                     # [블로그·인스타 핵심 로직] 하위 4개 패키지 (editor 6·analysis 9·writing 11·instagram 4, 각 README.md)
-│   ├── tools/                                    # [MCP 도구] blog/·writing/·instagram/·youtube/·system/ 39개 (+ 각 폴더 README.md)
+│   ├── tools/                                    # [MCP 도구] blog/·writing/·instagram/·youtube/·system/ 40개 (+ 각 폴더 README.md)
 │   └── prompts/                                  # [슬래시 프롬프트] /write·/research·/insta·/sync-youtube (+ README.md)
-└── tests/                                        # V-모델 4계층 무결성 테스트 (unit/·integration/·system/·acceptance/·fixtures/·mock_editor/·reports/ + TESTING_POLICY.md + run_integrity.py)
+└── tests/                                        # V-모델 4계층 무결성 테스트 (unit/·integration/·system/·acceptance/·fixtures/·mock_editor/·reports/ + README.md + run_integrity.py)
 ```
 
 ---
 
 ## 4. `src/` 코드 분리 및 작성 규칙 (새 코드 작업 시 필수)
-0. **폴더 `README.md` 필독 및 동기화**: 프로젝트 내 모든 주요 폴더(`src/naver_blog_writer/`, `common/`, `youtube/`, `core/`, `core/{editor,analysis,writing,instagram}/`, `core/instagram/fonts/`, `tools/`, `tools/{blog,writing,instagram,youtube,system}/`, `prompts/`, `agents/`, `docs/`, `style/`, `tests/`, `tests/{unit,integration,system,acceptance,fixtures,mock_editor,reports}/`)에는 각 폴더의 역할·파일 목록·규칙을 담은 `README.md`를 유지한다. 코드를 수정하거나 새 파일을 추가하기 전에 **반드시 해당 폴더의 `README.md`를 먼저 읽고 세부 규칙을 따르며**, 파일 추가·이동·삭제 시 해당 폴더 및 상위 폴더의 `README.md`도 함께 갱신한다.
+0. **폴더 `README.md` 필독 및 동기화**: 프로젝트 내 모든 주요 폴더(`src/naver_blog_writer/`, `common/`, `youtube/`, `core/`, `core/{editor,analysis,writing,instagram}/`, `core/instagram/fonts/`, `tools/`, `tools/{blog,writing,instagram,youtube,system}/`, `prompts/`, `docs/`, `style/`, `tests/`, `tests/{unit,integration,system,acceptance,fixtures,mock_editor,reports}/`)에는 각 폴더의 역할·파일 목록·규칙을 담은 `README.md`를 유지한다. 코드를 수정하거나 새 파일을 추가하기 전에 **반드시 해당 폴더의 `README.md`를 먼저 읽고 세부 규칙을 따르며**, 파일 추가·이동·삭제 시 해당 폴더 및 상위 폴더의 `README.md`도 함께 갱신한다.
 1. **어디에 파일을 둘 것인가**:
    - **`common/`**: 여러 기능에서 공통으로 쓰는 기반 유틸 (`agy_acp`, `media`, `folders`, `dates`, `notes`, `telemetry`, `net_guard`).
    - **`youtube/`**: 유튜브 채널 수집·Map-Reduce 압축·가이드 렌더링 전용 로직 (`guide`, `sync_job`; `style/youtube_guide.md` 최대 20개 · `style/youtube_issues.md` 최대 12개).
@@ -92,14 +87,14 @@ naverblog-mcp/
 
 ## 5. 절대 규칙 (하나라도 위반 금지)
 - **발행 기능 금지**: 발행 버튼은 `core/editor/browser.py` 가드 스크립트와 `core/editor/editor.py`의 `safe_click()` 두 겹으로 차단한다. 이 가드를 제거·우회하지 않는다.
-- **보안·접근 제한**: 네이버 비밀번호 저장 금지(영구 프로필 쿠키만 재사용, `~/.naver-blog-writer/browser-profile`·`.env` 읽기/커밋 금지). 파일 접근은 반드시 `common.media.check_allowed()` 통과. 하루 임시저장 한도(`DAILY_DRAFT_LIMIT`, 기본 2)·최근 글 동기화 확인은 도구 인자로 우회 불가.
+- **보안·접근 제한**: 네이버 비밀번호 저장 금지(영구 프로필 쿠키만 재사용, `~/.naver-blog-writer/browser-profile`·`.env` 읽기/커밋 금지, `.claude/` 권한 규칙과 hook이 차단하며 `.env` 수정은 사용자가 직접 한다). 파일 접근은 반드시 `common.media.check_allowed()` 통과. 하루 임시저장 한도(`DAILY_DRAFT_LIMIT`, 기본 2)·최근 글 동기화 확인은 도구 인자로 우회 불가.
 - **조작·검증·저장 원칙**:
   - 고정 좌표 클릭과 추측성 대체 동작 금지. 클릭은 항상 `editor.safe_click()` 사용.
   - 검증은 저장 직전 텍스트 전문 대조 1회만 수행(스크린샷 검증·자동 재시도 금지; 실패 스크린샷은 디스크 저장, `RETURN_ERROR_SCREENSHOT=true`일 때만 반환).
   - 저장 완료 신호(알림·저장 글 수·응답)를 확인한 뒤에만 성공 보고(미확인 저장도 하루 한도·중복 방지에 셈). 실계정 테스트는 하루 1~2건 임시저장까지만.
   - 사진 수를 서버나 작성자가 임의로 제한·축소하지 않는다(흐림·중복·개인정보 사진만 제외 후 보고).
   - 외부 콘텐츠 읽기는 9가지로 제한: 
-    - ① 내 블로그 같은 카테고리 최근 5편
+    - ① 내 블로그 같은 카테고리 최근 5편, 사용자가 주소를 준 내 블로그 글 최대 5편(`read_my_posts`, 다른 블로그 주소 거부)
     - ② 같은 장소 리뷰 10편
     - ③ 최근 30일 반응 상위 경향 10편(7일 캐시)
     - ④ 협찬 참고 블로그 5편(24시간 캐시)
@@ -110,26 +105,35 @@ naverblog-mcp/
     - ⑨ 사용자가 1단계 6안 재추천을 요청할 때 네이버 검색 SERP(이미지·블로그 썸네일 카드 전용, 타인 블로그 본문 미열람)에서 주제별 썸네일 레퍼런스 최대 10건을 수집(`discover_thumbnail_refs`, `READ_OTHER_BLOGS=false`면 생략, CAPTCHA/HTTP 403·429 즉시 중단, `common.net_guard` SSRF+NAT64·리다이렉트 재검증·5MiB 스트리밍·Pillow 재인코딩·24시간 캐시; 사용자가 선택한 번호만 구글 드라이브 `'썸네일 예시'` 폴더에 다음 순번으로 저장하고 디자인 구도 참고 전용으로만 활용하며 타인 원본 이미지를 Canva에 업로드하지 않음).
 - **stdio 오염 방지 & 코딩 규약**: `print()` 절대 금지(`login_cli.py` 제외, 로그는 `logging` stderr·`server.log`). 파일·이미지·ffmpeg·디스크 I/O는 `asyncio.to_thread`, 브라우저는 `core.editor.browser.browser_session()` 단독 사용(**유일한 예외**: `core/instagram/render.py`의 로컬 HTML 렌더 전용 비영구 headless Chromium — 네이버 프로필·쿠키 미사용, 가상 호스트 `https://nbw-render.invalid/` 외 모든 요청 route 차단, 서비스 워커 차단, 외부 사이트 방문 없음), 이력·DB는 임시 파일 + `os.replace` 원자적 쓰기. 플랫폼 차이(macOS `Meta+ArrowRight` vs `End`) 코드 분기, 한글 경로 비교 전 NFC 정규화, 사용자 메시지는 한국어·식별자/로그 키는 영어.
 - **에디터 수정 규칙**: `core/editor/editor.py` 또는 `core/editor/selectors.py`를 수정하기 전 반드시 `docs/smarteditor_notes.md`를 읽고, 셀렉터는 `core/editor/selectors.py`에만 둔다. 변경 시 `tests/mock_editor/`와 `docs/smarteditor_notes.md`도 함께 갱신한다.
-- **상호 코드 리뷰**: 로직·도구·프롬프트·테스트 변경 시 `agents/peer_review/code_peer_review.md`에 따라 `agents/peer_review/scripts/peer_review.py --reviewer auto`로 Plan/Diff 리뷰를 거친다. **2026-12-21 사용자 요청에 따라 코드 기본값(`PIN_GEMINI_REVIEWER = True`)으로 모든 계획·코드 리뷰를 현재 대화와 완전히 분리된 독립 세션 `gemini-4-neon-high`(`agy acp`, 도구 권한 전면 차단·새 임시 세션)에서 받는다**(핵심은 개발·계획에 참여하지 않은 리뷰어; 사용자가 명시 요청할 때만 Claude로 복귀). 단, 피드백을 무조건 수용하지 않고 Driver가 타당성·단순성을 독립 재검토해 진짜 필요한 수정만 반영한다.
-- **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트 통과만으로 완료 보고하지 않는다. 모든 코드 변경은 `tests/TESTING_POLICY.md`의 5단계 프로토콜에 따라 `tests/run_integrity.py`(정적 `ruff` → L1 단위 → L2 통합 → L3 시스템 계약·실패 DOM 픽스처)를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 체크리스트를 `tests/reports/latest_report.md`와 `tests/reports/history.md`에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
+- **상호 코드 리뷰**: 6절의 변경 등급에 따라 `/peer-review` skill(`.claude/skills/peer-review/SKILL.md`)로 Plan/Diff 리뷰를 거친다(보통은 Diff, 위험하거나 큼은 Plan과 Diff). **2026-12-21 사용자 요청에 따라 코드 기본값(`PIN_GEMINI_REVIEWER = True`)으로 모든 계획·코드 리뷰를 현재 대화와 완전히 분리된 독립 세션 `gemini-4-neon-high`(`agy acp`, 도구 권한 전면 차단·새 임시 세션)에서 받는다**(핵심은 개발·계획에 참여하지 않은 리뷰어; 사용자가 명시 요청할 때만 Claude로 복귀). 단, 피드백을 무조건 수용하지 않고 Driver가 타당성·단순성을 독립 재검토해 진짜 필요한 수정만 반영한다.
+- **무결성 테스트 및 결과 기록 (V-모델 4계층)**: 단위·Mock 테스트만 통과한 상태를 전체 검증이 끝난 것처럼 보고하지 않는다. 보통 이상의 변경은 6절의 등급별 시점에 `/integrity`(`.claude/skills/integrity/SKILL.md`)로 전체 테스트를 실행하고, 검증 결과·Mock 한계·L4 사람 확인 항목을 `tests/reports/`에 기록한다. 실환경 장애 수정 시에는 익명화 픽스처(`tests/fixtures/`) 또는 계약 테스트로 실패를 먼저 재현(Failure-First)한 뒤 수정한다.
 - **기술 스택**: Python 3.10+, `uv` (`uv.lock` 유지, 새 패키지는 `uv add`), MCP Python SDK **1.x FastMCP** (`mcp[cli]>=1.25,<2`), Playwright async API, Pillow + pillow-heif, imageio-ffmpeg, yt-dlp, (선택 CLI) `cloudflared` (Canva 썸네일 일회용 업로드 터널, `brew install cloudflared`).
 
 ---
 
 ## 6. 실행 및 검증 명령어 (V-모델 4계층 무결성 테스트)
-코드를 바꾼 뒤에는 반드시 `tests/TESTING_POLICY.md` 절차에 따라 통합 실행기(`run_integrity.py`)로 `ruff` + L1(단위 8종) + L2(통합 10종) + L3(시스템 계약·실패 DOM 픽스처 2종)을 모두 통과시키고, `tests/reports/latest_report.md`와 `tests/reports/history.md`를 갱신한 뒤 보고합니다.
+### 변경 등급: 리뷰와 테스트를 어디까지 할지
+작업을 시작할 때 등급을 정한다. **크기보다 위험도를 먼저 보고**, 애매하면 한 단계 높게 잡는다. 완료 보고에 등급과 이유를 한 줄 적는다.
 
+| 등급 | 대상 | 순서 |
+|---|---|---|
+| **가벼움** | 오타, 주석, 사람이 읽는 문서 | 수정 → 보고 (리뷰·테스트 생략) |
+| **보통** | 함수 하나의 버그 수정, 작은 기능, 에이전트가 따르는 지침(`CLAUDE.md`, skill, `style/`, 도구 설명)의 작은 수정 | 구현 → 관련 테스트 → `/peer-review diff` → 보고 → 커밋 직전 `/integrity` |
+| **위험하거나 큼** | 새 기능, 여러 모듈 수정, 아래 위험 영역 | `/peer-review plan` → 구현 → (코드가 많이 늘었으면 `/simplify`) → 관련 테스트 → `/peer-review diff` → (실행해야 알 수 있으면 `/verify`) → `/integrity` → 보고 → 커밋 직전 `/code-review medium` |
+
+- **위험 영역 (한 줄만 고쳐도 해당)**: 발행 차단, 임시저장과 하루 한도, 로그인·비밀 정보, 파일 경로 검사, 외부 주소 접속, 협찬 표기.
+- **관련 테스트**: `ruff`, 고친 모듈의 테스트, `mcp_contract_test`.
+- **`/integrity`**: 보통 등급은 여러 수정을 모아 커밋 직전에 한 번만 돌린다. 그 전의 보고에는 "전체 테스트는 커밋 전에 실행"이라고 적는다. 통과한 뒤 코드가 바뀌었으면 커밋 전에 다시 돌린다.
+- **커밋 전 확인 hook**: 리뷰받지 않은 변경을 커밋하려 하면 `.claude/hooks/check_review.py`가 사용자에게 묻는다. 이 질문을 피하려고 다른 방법으로 커밋하지 않는다.
+- **`/code-review medium`**: `--fix`를 쓰지 않는다. 지적이 사실인지 확인한 뒤 고친다. 네이버 실계정으로 `/verify`를 하지 않는다.
+
+### 명령어
 ```bash
-uv sync                                                                # .venv 생성 (uv.lock 기준)
-BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report  # 전체 무결성 테스트 (ruff + L1~L3) + 리포트 표 갱신
-
-# 계층별 개별 실행
-uv run python tests/run_integrity.py --layer unit                      # L1 단위 (formatting·archive·folders·peer_review·thumbnail·search_keywords·instagram·telemetry)
-BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer integration # L2 통합 (youtube·gemini·thumbnail_flow·thumbnail_refs·instagram_render·place_blog·search_keywords_flow·sponsor_banner·mock_editor·draft_job)
-BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer system      # L3 시스템 (mcp_contract·fixture_replay)
-BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --layer system --live # L3 실환경 읽기 전용 스모크 포함
+uv sync                                                                     # .venv 생성 (uv.lock 기준)
+BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report  # 전체 테스트 (ruff + L1~L3) + 리포트 표 갱신
 ```
 
+- 전체 테스트는 `/integrity` 절차로 돌린다. 하나라도 실패하면 완료 보고와 커밋을 하지 않는다. 계층별 실행 명령은 `tests/README.md`에 있다.
 - 서버 직접 실행: `uv run naver-blog-writer` / 터미널 로그인: `uv run naver-blog-login`
 - 환경 변수 우선순위: Claude Desktop `env` > 레포 `.env`(gitignore) > 코드 기본값. 테스트는 `NBW_NO_DOTENV=1` + `YOUTUBE_GUIDE_DIR=<tmp>`로 격리한다.
-- 세부 문서: 설치·사용법 [`README.md`](./README.md) · 테스트·무결성 규약 [`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md) · 최신 검증 리포트 [`tests/reports/latest_report.md`](./tests/reports/latest_report.md) · 누적 이력 [`tests/reports/history.md`](./tests/reports/history.md) · 에디터 DOM 함정 [`docs/smarteditor_notes.md`](./docs/smarteditor_notes.md) · 코드 리뷰 [`agents/peer_review/code_peer_review.md`](./agents/peer_review/code_peer_review.md) · 마케팅 토의 [`agents/writing_discussion/write_method_discussion.md`](./agents/writing_discussion/write_method_discussion.md)
+- 세부 문서: 설치·사용법 [`README.md`](./README.md) · 테스트 절차 [`.claude/skills/integrity/SKILL.md`](./.claude/skills/integrity/SKILL.md) · 테스트 계층 설명 [`tests/README.md`](./tests/README.md) · 최신 검증 리포트 [`tests/reports/latest_report.md`](./tests/reports/latest_report.md) · 누적 이력 [`tests/reports/history.md`](./tests/reports/history.md) · 에디터 DOM 함정 [`docs/smarteditor_notes.md`](./docs/smarteditor_notes.md) · 코드 리뷰 [`.claude/skills/peer-review/SKILL.md`](./.claude/skills/peer-review/SKILL.md) · 글 토의 [`core/writing/README.md`](./src/naver_blog_writer/core/writing/README.md)

@@ -1,4 +1,4 @@
-"""가짜 agy/claude 프로세스로 agents/peer_review/scripts/peer_review.py의 양방향 리뷰·동적 라운드·오류 Fallback을 검증합니다. 외부 연결 없음."""
+"""가짜 agy/claude 프로세스로 .claude/skills/peer-review/scripts/peer_review.py의 양방향 리뷰·동적 라운드·오류 Fallback을 검증합니다. 외부 연결 없음."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "agents" / "peer_review" / "scripts" / "peer_review.py"
+SKILL_DIR = REPO_ROOT / ".claude" / "skills" / "peer-review"
+SCRIPT = SKILL_DIR / "scripts" / "peer_review.py"
 
 
 def fake_agy() -> None:
@@ -58,7 +59,9 @@ def fake_agy() -> None:
     prompt = req["params"]["prompt"][0]["text"]
     assert "20년차 시니어" in prompt
     if scenario == "approve_plan_r1":
-        assert "code_peer_review.md" in prompt and "CLAUDE.md" in prompt
+        # 경로가 틀리면 _read_doc이 빈 문자열을 반환하므로 가이드 본문이 실제로 들어왔는지 확인합니다.
+        guide = (SKILL_DIR / "reviewer_guide.md").read_text(encoding="utf-8")
+        assert guide in prompt and "=== CLAUDE.md ===" in prompt
 
     if scenario == "permission":
         send({"id": 99, "method": "session/request_permission", "params": {"sessionId": "s1"}})
@@ -260,8 +263,9 @@ def run_tests() -> None:
         (git_repo / "new_helper.py").write_text("def hi(): return 1\n", encoding="utf-8")
         (git_repo / "한글메모.md").write_text("한글_경로_본문\n", encoding="utf-8")
         (git_repo / "aaa_notes.md").write_text("# doc\n", encoding="utf-8")
-        (git_repo / "agents" / "peer_review").mkdir(parents=True, exist_ok=True)
-        (git_repo / "agents" / "peer_review" / "code_peer_review.md").write_text("EMBEDDED_DOC_BODY\n", encoding="utf-8")
+        guide_copy = git_repo / SKILL_DIR.relative_to(REPO_ROOT) / "reviewer_guide.md"
+        guide_copy.parent.mkdir(parents=True)
+        guide_copy.write_text("EMBEDDED_DOC_BODY\n", encoding="utf-8")
         (git_repo / ".env").write_text("SECRET=do_not_leak\n", encoding="utf-8")
 
         base_env = {
@@ -342,6 +346,10 @@ def run_tests() -> None:
         assert res["status"] == "ok" and res["next_action"] == "round_2"
         assert res["model"] == "claude-sonnet-test"
         assert len(res["review"]["blocking"]) == 1
+        # diff 리뷰는 커밋 전 hook이 읽을 기록을 남긴다(앞선 plan 리뷰는 남기지 않음).
+        assert res["review_recorded"] is True
+        record = json.loads((git_repo / ".git" / "peer_review_record.json").read_text(encoding="utf-8"))
+        assert {"app.py", "new_helper.py"} <= set(record["files"]) and record["files"]["app.py"][1] == "REVISE"
 
         # 3. Claude Diff Round 2 APPROVE with --prev-review -> next_action == "done"
         set_scenario("approve_diff_r2")
@@ -432,7 +440,7 @@ def run_tests() -> None:
             assert res["status"] == "failed" and "상호 코드 리뷰 미완료" in res["fallback"]
 
         # 10. .env 미유출, 프롬프트 내장 문서 중복 제외, .py 우선 수집 검증
-        sys.path.insert(0, str(REPO_ROOT / "agents" / "peer_review" / "scripts"))
+        sys.path.insert(0, str(SCRIPT.parent))
         import peer_review
 
         diff_out = peer_review.collect_git_diff(git_repo)
@@ -444,6 +452,38 @@ def run_tests() -> None:
         assert "already included in prompt" in diff_out
         assert "한글_경로_본문" in diff_out
         assert diff_out.index("+++ new file: new_helper.py +++") < diff_out.index("+++ new file: aaa_notes.md +++")
+        # 이름만 전달된 파일은 리뷰받은 것으로 기록하지 않는다.
+        unseen = set(peer_review._UNSEEN_RE.findall(diff_out))
+        assert unseen and not unseen & set(record["files"])
+
+        # --path로 나눠 리뷰하면 그 부분만 전달하고, 기록은 합쳐진다.
+        part = peer_review.collect_git_diff(git_repo, paths=["app.py"])
+        assert "alpha_change_sentinel" in part and "new_helper.py" not in part
+        review_record = peer_review.review_record
+        review_record.save(git_repo, review_record.changed_files(git_repo, ["app.py"]), "APPROVE")
+        merged = json.loads((git_repo / ".git" / "peer_review_record.json").read_text(encoding="utf-8"))["files"]
+        assert merged["app.py"][1] == "APPROVE" and "new_helper.py" in merged
+        review_record.save(git_repo, review_record.changed_files(git_repo, ["new_helper.py"]), "REVISE")
+        assert "app.py" not in review_record.check(git_repo)[0] and review_record.check(git_repo)[1] is True
+
+        # agy가 뒷부분을 자를 만큼 큰 요청은 보내지 않고 멈춘다.
+        big = tmp / "big.txt"
+        big.write_text("가" * 70_000, encoding="utf-8")
+        code, out, err = _run_cli(["--reviewer", "gemini", "--mode", "plan", "--context-file", str(big)], base_env)
+        assert code == 1 and "--path" in json.loads(out)["error"], f"{out} {err}"
+
+        # 다른 기준(--base-ref)의 리뷰는 기록하지 않고, 기록에 실패해도 받은 리뷰는 돌려준다.
+        set_scenario("revise_diff_r1")
+        diff_args = ["--reviewer", "claude", "--mode", "diff", "--round", "1", "--repo", str(git_repo)]
+        code, out, err = _run_cli([*diff_args, "--base-ref", "HEAD"], claude_enabled_env)
+        assert code == 0 and "review_recorded" not in json.loads(out), f"{out} {err}"
+        record_path = git_repo / ".git" / "peer_review_record.json"
+        record_path.unlink()
+        record_path.mkdir()
+        code, out, err = _run_cli(diff_args, claude_enabled_env)
+        res = json.loads(out)
+        assert code == 0 and res["review_recorded"] is False and res["review"]["blocking"], f"{out} {err}"
+        record_path.rmdir()
 
         # 11. --set-claude-exhausted true/false 전환 및 --reviewer auto → 독립 세션 gemini-4-neon-high 고정 라우팅
         code, out, err = _run_cli(["--set-claude-exhausted", "true"], base_env)

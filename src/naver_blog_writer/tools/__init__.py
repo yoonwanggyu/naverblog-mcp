@@ -28,6 +28,7 @@ from .blog import (
     my_post_links,
     place_reviews,
     plan_thumbnail,
+    read_my_posts,
     recent_posts,
     refresh_trends,
     save_research,
@@ -68,6 +69,7 @@ from .youtube import (
 TOOLS: list[ModuleType] = [
     get_style_guide,
     recent_posts,
+    read_my_posts,
     list_folders,
     scan_media,
     view_images,

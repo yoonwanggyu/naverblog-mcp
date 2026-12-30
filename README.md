@@ -30,17 +30,15 @@ naverblog-mcp/
 │   ├── common/                  # 공통 기반 (agy_acp, media, folders, dates, notes, telemetry, net_guard)
 │   ├── youtube/                 # 유튜브 채널 수집·Map-Reduce 압축·가이드 생성
 │   ├── core/                    # 블로그·인스타 핵심 로직 (editor/·analysis/·writing/·instagram/)
-│   ├── tools/                   # Claude가 호출하는 MCP 도구 39개 (blog/·writing/·instagram/·youtube/·system/)
+│   ├── tools/                   # Claude가 호출하는 MCP 도구 40개 (blog/·writing/·instagram/·youtube/·system/)
 │   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /insta, /sync-youtube)
-├── agents/
-│   ├── peer_review/             # 코드 작업 상호 리뷰 규약 및 scripts/peer_review.py
-│   └── writing_discussion/      # 블로그 글쓰기 전 마케팅 토의 규약
+├── .claude/                     # Claude Code 작업 환경 (hook, /integrity, /peer-review 코드 리뷰 skill)
 ├── docs/
 │   ├── images/                  # README 아키텍처·요청·유튜브·인스타·오케스트레이션·무결성 테스트 흐름도
 │   └── smarteditor_notes.md     # SmartEditor ONE DOM 함정·운영 노트
 ├── style/                       # default.md 기본 가이드, style_guide.md 개인 규칙, instagram_style.md 인스타 가이드, youtube_*.md (자동 갱신)
 ├── tests/                       # V-모델 4계층 무결성 테스트 (unit/·integration/·system/·acceptance/·fixtures/·reports/)
-├── CLAUDE.md, AGENTS.md         # 프로젝트 지도·개발 규칙과 에이전트 진입 포인터
+├── CLAUDE.md                    # 프로젝트 지도·개발 규칙
 └── pyproject.toml, uv.lock      # 실행 명령과 의존성
 ```
 
@@ -96,17 +94,18 @@ naverblog-mcp/
 
 ---
 
-## MCP 도구 (총 39개)
+## MCP 도구 (총 40개)
 
 기능별로 분류해 두었습니다. **각 항목을 클릭하면 해당 카테고리의 도구 목록이 펼쳐집니다.**
 
 <details>
-<summary><strong>1. 기준 · 스타일 · 경향 (3개)</strong> — <code>get_style_guide</code> · <code>recent_posts</code> · <code>refresh_trends</code></summary>
+<summary><strong>1. 기준 · 스타일 · 경향 (4개)</strong> — <code>get_style_guide</code> · <code>recent_posts</code> · <code>read_my_posts</code> · <code>refresh_trends</code></summary>
 
 | 도구 | 하는 일 |
 |---|---|
 | [`get_style_guide`](./src/naver_blog_writer/tools/blog/get_style_guide.py) | 내 최근 글(10절)·주제 경향(부록 B)·유튜브 가이드(부록 C)·기본/개인 규칙을 묶고 `writing_ref`를 반환합니다. |
 | [`recent_posts`](./src/naver_blog_writer/tools/blog/recent_posts.py) | 겹침 비교에 쓰는 내 최근 글과 임시저장 기록을 조회합니다. |
+| [`read_my_posts`](./src/naver_blog_writer/tools/blog/read_my_posts.py) | 주소를 준 내 블로그 글 1~5편의 본문 전문을 읽습니다(내 블로그만). |
 | [`refresh_trends`](./src/naver_blog_writer/tools/blog/refresh_trends.py) | 네이버 주제별 최근 30일 반응(공감·댓글) 상위 10편의 형식·자연 어미·문체 통계를 갱신합니다. |
 
 </details>
@@ -209,14 +208,14 @@ naverblog-mcp/
 
 | 구간 | 적용 구조 · 담당 | 설계 이유 |
 |---|---|---|
-| **파일·검색·썸네일·인스타·저장** | **결정론적 코드 (LLM 0)** · 39개 중 **33개** 도구 | 규칙으로 처리할 일에 LLM을 쓰지 않아 토큰 낭비와 오류 증폭을 차단 |
+| **파일·검색·썸네일·인스타·저장** | **결정론적 코드 (LLM 0)** · 40개 중 **34개** 도구 | 규칙으로 처리할 일에 LLM을 쓰지 않아 토큰 낭비와 오류 증폭을 차단 |
 | **네이버 브라우저 조작** | **단일 직렬 실행** · [`browser.py`](./src/naver_blog_writer/core/editor/browser.py) (`asyncio.Lock`) | 영구 Chrome 프로필·에디터 충돌을 막고 발행 버튼을 이중 차단 |
 | **전략 토의 · 자막 압축** | **컨텍스트 격리** · [`editorial_council.py`](./src/naver_blog_writer/core/writing/editorial_council.py) · [`sync_job.py`](./src/naver_blog_writer/youtube/sync_job.py) | 새 임시 세션·도구 차단(`deny: *`)으로 메인 대화 오염 없이 합의서·요약만 회수 |
 | **블로그 본문 집필** | **단일 작성자 고정** · [`gemini_writer.py`](./src/naver_blog_writer/core/writing/gemini_writer.py) (`Gemini 4 Neon`) | 병렬 분할 없이 1명이 확정 `Packet`으로 통째 집필해 문체·배치 충돌 방지 |
 | **원고 품질·표절 검증** | **기계적 코드 계약** · [`formatting.py`](./src/naver_blog_writer/core/writing/formatting.py) · [`draft_review.py`](./src/naver_blog_writer/core/writing/draft_review.py) | LLM 자기점검 대신 85% 표절·메타 문구·협찬 누락을 서버 코드로 강제 |
-| **개발 단계 코드 리뷰** | **Driver + Clean-Context 리뷰어** · [`peer_review.py`](./agents/peer_review/scripts/peer_review.py) | 구현 대화 기록을 끊고 읽기 전용 독립 세션이 `git diff`·`CLAUDE.md`만 객관 판정(최대 2R) |
+| **개발 단계 코드 리뷰** | **Driver + Clean-Context 리뷰어** · [`peer_review.py`](./.claude/skills/peer-review/scripts/peer_review.py) | 구현 대화 기록을 끊고 읽기 전용 독립 세션이 `git diff`·`CLAUDE.md`만 객관 판정(최대 2R) |
 
-- **실사용 런타임이 메인 오케스트레이션**: 사용자가 글쓰기를 요청(`Input`)하면 메인 오케스트레이터(`Claude Desktop`)가 결정론적 도구 33개, 도구 차단 격리 세션의 토의·압축(Gemini), **Single Writer**(Gemini)를 지휘한 뒤 코드 계약 검증과 사람 승인 게이트를 거쳐 임시저장·로컬 스테이징(`Result`)을 마칩니다.
+- **실사용 런타임이 메인 오케스트레이션**: 사용자가 글쓰기를 요청(`Input`)하면 메인 오케스트레이터(`Claude Desktop`)가 결정론적 도구 34개, 도구 차단 격리 세션의 토의·압축(Gemini), **Single Writer**(Gemini)를 지휘한 뒤 코드 계약 검증과 사람 승인 게이트를 거쳐 임시저장·로컬 스테이징(`Result`)을 마칩니다.
 - **개발 단계는 별도 엔지니어링 워크플로**: 우측 패널의 코드 수정·리뷰는 블로그 글 작성 시 실행되는 것이 아니라 **코드를 개발·유지보수할 때만** 동작하는 독립 흐름입니다. 구현자(Driver 1명)의 대화 맥락을 끊은 **Clean-Context Reviewer**가 `git diff`와 `CLAUDE.md`만 보고 객관 판정하며, Driver가 최종 타당성을 재검토해 과잉 수정과 무한 루프를 막습니다.
 
 ---
@@ -224,7 +223,7 @@ naverblog-mcp/
 ## 무결성 테스트 로직 (V-모델 4계층)
 
 AI 에이전트가 코드를 수정하고 **자신이 만든 단위·Mock 테스트만 통과시켜도 실제 환경(Claude Desktop·외부 웹사이트)에서는 실패할 수 있습니다.**  
-이 프로젝트는 **V-모델 4계층 무결성 테스트**([`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md))를 강제해, 단위 검증을 넘어 실환경 괴리까지 통제합니다.
+이 프로젝트는 **V-모델 4계층 무결성 테스트**([`tests/README.md`](./tests/README.md))를 강제해, 단위 검증을 넘어 실환경 괴리까지 통제합니다.
 
 ![코드 변경 및 실환경 오류 발생 시 Failure-First 재현 후 01 단위 테스트(L1), 02 통합 테스트(L2), 03 시스템·무결성 테스트(L3), 04 인수 테스트(L4)를 거쳐 리포트와 이력을 누적하고, 실사용 오류를 익명화 픽스처로 승격해 영구 회귀를 방지하는 V-모델 4계층 무결성 테스트 흐름도](./docs/images/integrity-testing-workflow.png)
 
@@ -244,7 +243,7 @@ BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report
 BROWSER_CHANNEL=chrome uv run python tests/run_integrity.py --write-report --live
 ```
 
-> 검증 규약과 실제 점검 기록: [`tests/TESTING_POLICY.md`](./tests/TESTING_POLICY.md) · [`tests/reports/latest_report.md`](./tests/reports/latest_report.md) · [`tests/reports/history.md`](./tests/reports/history.md)
+> 검증 절차와 실제 점검 기록: [`/integrity`](./.claude/skills/integrity/SKILL.md) · [`tests/reports/latest_report.md`](./tests/reports/latest_report.md) · [`tests/reports/history.md`](./tests/reports/history.md)
 
 ---
 

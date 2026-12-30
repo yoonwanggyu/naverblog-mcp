@@ -20,3 +20,14 @@
 - `tools/`에서 이 폴더를 참조할 때는 `tools/writing/`과 혼동되지 않게 절대 import(`from naver_blog_writer.core.writing import ...`)를 사용합니다.
 - `editorial_council.py`의 토의 단계에는 사진 JPEG 바이트를 전달하지 않고(텍스트 전용), `writing_packet.py`에서 경로·URL 유입을 차단합니다.
 - 이 폴더의 `__init__.py`는 빈 파일로 유지합니다.
+
+## 글 토의 흐름 (Claude ↔ Gemini)
+토의 기준, 최대 횟수, 답변 형식의 원본은 `editorial_council.py`입니다. 여기에는 전체 흐름과 이유만 적습니다.
+
+1. **글 전략 토의**: 자료 수집 → `discuss_post_plan` → `discussion_status` → 합의안(`agreed_plan`)을 `prepare_writing_packet`에 전달 → Gemini 1차 집필
+2. **원고 수정 토의**: 1차 원고 점검에서 문제가 나오면 `discuss_draft_revision` → 합의안(`revision_plan`)으로 `revise_gemini_draft` → Gemini 2차 집필
+
+- **문장이 아니라 설계를 정합니다**: 키워드, 제목 방향, 도입, 소제목 흐름, 말투, 차별점을 합의하고 문장은 Gemini가 집필 단계에서 씁니다.
+- **1회차에서 끝내는 것이 기본입니다**: Gemini가 합의하지 않았거나 Claude가 제안 일부를 근거를 들어 반박할 때만 2회차로 갑니다.
+- **사진을 보내지 않는 이유**: 글의 방향은 글자 자료만으로 정할 수 있고, 사진을 빼면 응답이 빠르고 토큰이 적게 듭니다. 사진은 집필 단계에서 전달합니다.
+- **`discussion_summary`는 보고용입니다**: 집필 자료와 본문에 넣지 않습니다.
