@@ -12,7 +12,7 @@ import re
 import sys
 
 # .env, .env.local, .env* 는 막고 .env.example, .envrc, \.env(검색용 정규식) 은 통과시킨다.
-_EDGE = r"""\s'"=<>()/:,;|&"""
+_EDGE = r"""\s'"`=<>()/:,;|&"""
 SECRET = re.compile(
     rf"(?:^|[{_EDGE}])\.env(?!\.example)(?:[.*?][\w.*?-]*)?(?=$|[{_EDGE}])"
     r"|\.naver-blog-writer/browser-profile"

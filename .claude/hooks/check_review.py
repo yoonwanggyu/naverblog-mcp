@@ -21,8 +21,8 @@ COMMIT = re.compile(
     rf"(?:\s+(?:-[cC]|--git-dir|--work-tree|--namespace)\s+{_VALUE}|\s+--?[\w-]+(?:={_VALUE})?)*"
     r"\s+commit(?![\w-])"
 )
-# 커밋하면서 작업 폴더의 내용을 담는 명령(git add, commit -a). 이때는 스테이징 상태를 따로 보지 않는다.
-STAGES = re.compile(r"\bgit\b[^;&|\n]*\sadd\s|\scommit\b[^;&|\n]*\s(?:--all\b|-[a-zA-Z]*a)")
+# 커밋하면서 작업 폴더의 변경을 모두 담는 명령(git add -A, git add ., commit -a). 이때는 스테이징 상태를 따로 보지 않는다.
+STAGES = re.compile(r"\bgit\b[^;&|\n]*\sadd(?:\s+(?:-A|--all|-u|--update|\.))+\s*(?=$|[;&|\n])|\scommit\b[^;&|\n]*\s(?:--all\b|-[a-zA-Z]*a)")
 MAX_NAMES = 5
 
 
