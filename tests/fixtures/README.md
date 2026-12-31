@@ -21,7 +21,4 @@
 - `naver_nexearch_place_ai.html`: 실환경 네이버 플레이스 통합검색 AI 브리핑 익명화 재현본 — `#place-app-root > #place-main-section-root` 내부에서 인기 메뉴 순위 섹션(`1 순위 변동 없음 ...`)과 비동기 지연 렌더링되는 플레이스 AI 브리핑 섹션(요약 `<li>` + `map.naver.com` 리뷰 출처 카드 `<li>`)이 공존할 때 상위 모듈 탈출·메뉴 순위 오추출 0건 및 요약·출처 정확 추출 검증용
 - `naver_nexearch_fender_inline_ai.html`: 실환경 네이버 Fender 인라인 AI 브리핑(`data-block-id="ai-briefing/..."`) 익명화 재현본 — `<li>`/`<p>` 0개, 본문이 `div.sds-comps-text-type-body1` + 인라인 `<button>` 출처 배지 + `.fds-aib-placeitem-card`로 구성된 구조에서 요약 문단 정확 추출 검증용
 
-## 보안 및 익명화 규칙 (필수)
-- 실제 계정 ID, 쿠키, 인증 토큰, 개인정보, 실매장 전화번호·주소, 실제 추적 토큰 값은 **절대 커밋하지 않습니다.**
-- URL은 `{{BASE}}` 치환자와 더미 값(`ctf=demo123`)으로 바꾼 뒤 저장합니다.
-- 새 픽스처를 추가하면 반드시 `tests/system/fixture_replay_test.py`에 검증 케이스를 연결하고 이 `README.md`도 함께 갱신합니다.
+익명화 규칙: `.claude/rules/tests.md`

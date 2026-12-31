@@ -1,6 +1,6 @@
 """인스타 캐러셀 오프라인 렌더러 (Pillow 전처리 → HTML/CSS → 비영구 Chromium → JPEG).
 
-보안 경계(CLAUDE.md 5절 예외 조건):
+보안 경계(.claude/rules/instagram.md 예외 조건):
 - 네이버 영구 프로필(`core.editor.browser`)을 쓰지 않는 비영구·headless Chromium만 띄웁니다.
 - 사진·폰트는 가상 호스트(RENDER_HOST)로 메모리에서 fulfill하고, 그 밖의 모든 요청은 abort합니다.
 - 출력 JPEG에는 EXIF를 넣지 않아 GPS 등 메타데이터가 남지 않습니다.

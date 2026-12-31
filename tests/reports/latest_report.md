@@ -8,6 +8,10 @@
 ---
 
 ## 1. 이번 작업 한눈에 보기 (무엇을 왜 고쳤나요?)
+- **리뷰어를 Claude 서브에이전트로 바꾸고, 규칙을 `.claude/rules/`로 나눔** *(2026-12-31)*:
+  1. **배경**: Gemini 리뷰어는 보내 준 글자만 볼 수 있어, 바뀐 함수를 쓰는 다른 파일이 깨지는 것을 확인하지 못했습니다. 폴더 규칙은 README에 있어 자동으로 읽히지 않았고, `CLAUDE.md`는 25,100바이트까지 커졌습니다.
+  2. **해결**: 리뷰어를 저장소를 읽는 `reviewer` 서브에이전트(Claude Opus 5.6 medium)로 바꾸고, hook이 대화 내용 유입을 막고 결과를 기록합니다. 폴더별 규칙은 `.claude/rules/` 8개로 옮겨 `CLAUDE.md`를 8,684바이트로, README 28개를 65,959 → 37,590바이트로 줄였습니다. 블로그 기능의 동작은 바꾸지 않았습니다.
+  3. **검증**: 다른 파일이 깨지는 버그 6개 중 Gemini 0개, 서브에이전트 6개를 정확히 찾음(각 1회) · 마지막 리뷰 모두 `APPROVE` · 전체 **PASS 21 / FAIL 0 / SKIP 1** · `mcp_contract_test` 32/32.
 - **리뷰 요청의 뒷부분이 잘려 전달되던 문제와 커밋 전 리뷰 지적 8건 수정** *(2026-12-31)*:
   1. **배경**: `agy`가 약 191KB가 넘는 요청을 오류 없이 잘라, 리뷰어가 일부만 보고 승인할 수 있었습니다.
   2. **해결**: 190,000바이트를 넘으면 보내지 않고 멈추고, `--path`로 나눠 리뷰합니다.
@@ -118,7 +122,7 @@
 ## 2. 자동 검증 결과 (정적 검사 + L1 ~ L3)
 
 <!-- AUTO_RESULTS_START -->
-- **실행 일시**: 2026-12-31 01:33 KST | **기준 커밋**: `dbf0dd0` | **전체 판정**: **PASS (L1~L3 통과)**
+- **실행 일시**: 2027-01-01 02:01 KST | **기준 커밋**: `60b3f80` | **전체 판정**: **PASS (L1~L3 통과)**
 
 | 단계 | 테스트 항목 | 역할 (쉽게 보기) | 결과 | 소요 · 요약 |
 |---|---|---|---|---|
@@ -126,23 +130,23 @@
 | L1·단위 | `formatting_test` | 본문 정리·제목·협찬·배너 위치·AI 티·draft_review | **PASS** | 0.2s · 99/99 통과 |
 | L1·단위 | `archive_test` | 겹침 경고·치명 분류·수정 범위 | **PASS** | 0.1s · 22개 항목 통과 |
 | L1·단위 | `folders_test` | 폴더 찾기·EXIF 촬영시각 정렬·카메라 컷 | **PASS** | 0.5s · 35개 항목 통과 |
-| L1·단위 | `peer_review_test` | 상호 코드 리뷰 CLI 1~2R·Fallback | **PASS** | 4.2s · peer_review_test: 15항목 모두 통과 |
+| L1·단위 | `peer_review_test` | 리뷰 요청·reviewer hook·커밋 전 기록·Gemini 의견 | **PASS** | 3.5s · peer_review_test: 12항목 모두 통과 |
 | L1·단위 | `thumbnail_test` | 선호 17종+역동 6종+조합 12종·반반 6안·아키타입·이모지·NFD·GPS 제거·SSRF+NAT64 차단 | **PASS** | 0.4s · 22/22 통과 |
 | L1·단위 | `search_keywords_test` | 네이버 키워드 10~15개 검증·24h 캐시·25KiB 압축·차단 감지·표절 한정 | **PASS** | 0.1s · 19/19 통과 |
 | L1·단위 | `instagram_test` | 인스타 디자인 5종 로테이션·해시태그 정확히 5개·캡션 린트·슬라이드 제한·_insta_ready 교체 저장 | **PASS** | 0.1s · 54/54 통과 |
-| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.5s · 9/9 통과 |
-| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.6s · 47/47 통과 |
-| L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·40개 도구 순서 | **PASS** | 4.6s · 9개 항목 통과 |
-| L2·통합 | `thumbnail_flow_test` | 반반 6안·복수 Canva 브리프·단일 터널 다중 개별 에셋·좀비/도달성 가드·write_post 연동 | **PASS** | 2.6s · 21/21 통과 |
-| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 10.0s · 6/6 통과 |
-| L2·통합 | `instagram_render_test` | 인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단 | **PASS** | 15.1s · 21/21 통과 |
-| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 12.3s · 54개 항목 통과 |
+| L1·단위 | `telemetry_test` | 토큰 원장 JSONL 계측·512px 비전·45초 롱폴링·컨텍스트 격리·프로필 분리 | **PASS** | 0.4s · 9/9 통과 |
+| L2·통합 | `youtube_guide_test` | 유튜브 수집·Map-Reduce·style/ 격리 | **PASS** | 0.5s · 47/47 통과 |
+| L2·통합 | `gemini_writer_test` | 마케팅/유튜브 토의·1·2차 집필·40개 도구 순서 | **PASS** | 4.7s · 9개 항목 통과 |
+| L2·통합 | `thumbnail_flow_test` | 반반 6안·복수 Canva 브리프·단일 터널 다중 개별 에셋·좀비/도달성 가드·write_post 연동 | **PASS** | 2.7s · 21/21 통과 |
+| L2·통합 | `thumbnail_refs_test` | 네이버 SERP 썸네일 10개 수집·5×2 시트·NFD '썸네일 예시' 순번 저장·CAPTCHA/SSRF 차단 | **PASS** | 10.2s · 6/6 통과 |
+| L2·통합 | `instagram_render_test` | 인스타 후보 3안 시트·캐러셀 렌더·EXIF 제거·_insta_ready_이전 보관·외부 요청 차단 | **PASS** | 14.6s · 21/21 통과 |
+| L2·통합 | `place_blog_test` | 장소·내 글·리뷰·구역 표현·협찬·경향 분석 | **PASS** | 11.5s · 54개 항목 통과 |
 | L2·통합 | `search_keywords_flow_test` | 네이버 키워드 10개+ 비동기 검색·100% 캐시 빠른 경로·CAPTCHA 중단·guide_ref 만료 내성 | **PASS** | 22.8s · 9/9 통과 |
-| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.5s · 57/57 통과 |
+| L2·통합 | `sponsor_banner_test` | 협찬 배너·SSRF 차단·OAuth 세션 쿠키 영구화 | **PASS** | 56.3s · 57/57 통과 |
 | L2·통합 | `mock_editor_test` | 가짜 에디터·발행 이중 차단·협찬/배너 가드 | **PASS** | 98.9s · 텍스트 검증 1회 통과 |
-| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 11.0s · 3개 항목 통과 |
-| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 2.1s · 29/29 통과 |
-| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 28.9s · 18/18 통과 |
+| L2·통합 | `draft_job_test` | stdio MCP 비동기 임시저장·재시작 복구 | **PASS** | 10.8s · 3개 항목 통과 |
+| L3·시스템 | `mcp_contract_test` | MCP 도구 설명·지침 계약·보안 불변식·폴더 README 검증 | **PASS** | 2.4s · 32/32 통과 |
+| L3·시스템 | `fixture_replay_test` | 실환경 실패 DOM 픽스처(강남맛집 탭 배너 등) 재현 검증 | **PASS** | 28.8s · 18/18 통과 |
 | L3·시스템 | `live_readonly_smoke` | 실환경 읽기 전용 사이트 도달성·가드 오탐 점검 | **SKIP** | --live 미지정(선택 실행) |
 <!-- AUTO_RESULTS_END -->
 
@@ -176,6 +180,7 @@
 7. **인스타 결과물의 실제 체감 품질과 휴대폰 업로드**: `instagram_render_test`는 단색 합성 사진으로 렌더·저장·격리를 검증했습니다. 실제 Drive 사진에서 디자인이 AI스럽지 않은지, 명조·손글씨 시스템 폰트가 의도대로 나오는지, 휴대폰 Google Drive → 인스타 앱 업로드 시 4:5 크롭·화질이 유지되는지, Claude가 쓴 캡션 톤이 자연스러운지는 L4에서 확인해야 합니다.
 
 8. **`.claude/` hook의 우회 가능성과 작은 표본**: hook은 명령의 글자를 검사하므로 경로를 변수로 조합하거나 별도 스크립트로 여는 경우는 막지 못합니다. 새 세션 시험도 항목마다 1회라 성공률을 뜻하지 않습니다.
+9. **규칙을 실제로 더 잘 지키는지**: `.claude/rules/`가 자동으로 전달되는 것은 새 세션 4개로 확인했지만, Claude가 전보다 규칙을 잘 지키는지는 확인하지 못했습니다. 커밋 전 확인 창의 실제 모습도 사람이 봐야 합니다.
 
 ---
 

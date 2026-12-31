@@ -231,14 +231,14 @@ def main() -> int:
         "불변식 2: 소셜 세션 쿠키 영구화에서 네이버·소셜 제공자 도메인 차단 유지",
         {"naver.com", "kakao.com", "google.com", "apple.com"}.issubset(browser._NEVER_PROMOTE_DOMAINS),
     )
-    claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    external_rules = (REPO_ROOT / ".claude" / "rules" / "external-content.md").read_text(encoding="utf-8")
     check(
-        "불변식 2-1: Canva 썸네일 공식 도메인 화이트리스트·일회용 터널 TTL/GET 제한 및 CLAUDE.md 수치 일치",
+        "불변식 2-1: Canva 썸네일 공식 도메인 화이트리스트·일회용 터널 TTL/GET 제한 및 rules 수치 일치",
         "canva.com" in thumbnail.ALLOWED_CANVA_BASE_DOMAINS
         and all("*" not in d for d in thumbnail.ALLOWED_CANVA_BASE_DOMAINS)
         and 10 <= thumbnail.TUNNEL_TTL_SEC <= 180
         and 1 <= thumbnail.TUNNEL_MAX_GETS <= 6
-        and f"{thumbnail.TUNNEL_TTL_SEC}초/경로별 최대 {thumbnail.TUNNEL_MAX_GETS}회 GET" in claude_md,
+        and f"{thumbnail.TUNNEL_TTL_SEC}초/경로별 최대 {thumbnail.TUNNEL_MAX_GETS}회 GET" in external_rules,
         f"domains={sorted(thumbnail.ALLOWED_CANVA_BASE_DOMAINS)}, ttl={thumbnail.TUNNEL_TTL_SEC}, gets={thumbnail.TUNNEL_MAX_GETS}",
     )
     nat64_allow = ("222.239.248.179", "64:ff9b::deef:f8b3", "::ffff:222.239.248.179", "2606:4700:4700::1111")
@@ -318,7 +318,24 @@ def main() -> int:
             mismatched[layer] = sorted(diff)
     check("구조 2-1: 테스트 파일·실행 목록·폴더 README 목록이 서로 일치", not mismatched, str(mismatched or ""))
 
+    stale: dict[str, list[str]] = {}
+    for folder in sorted({p.parent for p in SRC.rglob("*.py")}):
+        on_disk = {p.name for p in folder.glob("*.py") if p.name != "__init__.py"}
+        in_readme = set(re.findall(r"^- `(\w+\.py)`", (folder / "README.md").read_text(encoding="utf-8"), re.M))
+        if diff := on_disk ^ in_readme:
+            stale[str(folder.relative_to(SRC))] = sorted(diff)
+    check("구조 2-2: src 폴더 README의 파일 목록이 실제 파일과 일치", not stale, str(stale or ""))
+
     # 5. Claude Code 작업 환경(.claude/) 검증
+    dead_paths: list[str] = []
+    for rule in sorted((REPO_ROOT / ".claude" / "rules").glob("*.md")):
+        globs = re.findall(r'^  - "(.+)"$', rule.read_text(encoding="utf-8").split("\n---", 1)[0], re.M)
+        for g in globs or ["paths 없음"]:
+            # git에 올리지 않는 생성 파일은 새로 클론한 저장소에 없으므로 .gitignore에 있으면 통과시킨다.
+            ignored = subprocess.run(["git", "check-ignore", "-q", g], cwd=REPO_ROOT, check=False).returncode == 0
+            if not ignored and not any(REPO_ROOT.glob(g)):
+                dead_paths.append(f"{rule.name}: {g}")
+    check("구조 2-3: .claude/rules의 paths가 모두 실제 파일이나 생성 파일을 가리킴", not dead_paths, str(dead_paths or ""))
     claude_dir = REPO_ROOT / ".claude"
     hook_settings = json.loads((claude_dir / "settings.json").read_text(encoding="utf-8"))["hooks"]
     commands = [h["command"] for groups in hook_settings.values() for g in groups for h in g["hooks"]]
@@ -330,6 +347,7 @@ def main() -> int:
     )
     blocked = [
         {"command": "cat .env"},
+        {"command": "A=`cat .env`"},
         {"command": "echo A=1 >> .env"},
         {"command": "python3 -c \"open('.env')\""},
         {"command": "ls ~/.naver-blog-writer/browser-profile"},
@@ -394,6 +412,7 @@ def main() -> int:
         (root / "app.py").write_text("x = 3\n", encoding="utf-8")
         review("APPROVE")
         got["스테이징한 내용이 리뷰한 파일과 다르면 물음"] = asks() and not asks("git add -A && git commit -m x") and not asks("git commit -am x")
+        got["다른 파일만 add하면 스테이징한 내용을 계속 확인"] = asks("git add README.md && git commit -m x")
         subprocess.run(["git", "reset", "-q"], cwd=root, check=True)
         (root / "README.md").write_text("v2\n", encoding="utf-8")
         got["README 변경은 통과"] = not asks()
@@ -406,6 +425,14 @@ def main() -> int:
         (root / "app.py").write_text("x = 1\n", encoding="utf-8")
         got["예전 REVISE가 남아도 README만 바뀌면 통과"] = not asks()
     check("구조 3-4: 커밋 전 hook이 리뷰받지 않은 변경만 물음", all(got.values()), str([k for k, ok in got.items() if not ok]))
+    head = (claude_dir / "agents" / "reviewer.md").read_text(encoding="utf-8").split("\n---", 1)[0].splitlines()
+    review_events = {e for e, groups in hook_settings.items() for g in groups for h in g["hooks"] if "review_agent.py" in h["command"]}
+    check(
+        "구조 3-5: 리뷰어는 읽기 전용 Opus 5.6 medium이고 호출 전·종료 후 hook이 연결됨",
+        {"name: reviewer", "tools: Read, Grep, Glob", "model: claude-opus-5-6", "effort: medium"} <= set(head)
+        and review_events == {"PreToolUse", "SubagentStart", "SubagentStop"},
+        str(head),
+    )
     headers = list(claude_dir.glob("skills/*/SKILL.md"))
     bad_headers = [
         str(p.relative_to(REPO_ROOT))

@@ -32,7 +32,7 @@ naverblog-mcp/
 │   ├── core/                    # 블로그·인스타 핵심 로직 (editor/·analysis/·writing/·instagram/)
 │   ├── tools/                   # Claude가 호출하는 MCP 도구 40개 (blog/·writing/·instagram/·youtube/·system/)
 │   └── prompts/                 # 슬래시 프롬프트 (/write, /research, /insta, /sync-youtube)
-├── .claude/                     # Claude Code 작업 환경 (hook, /integrity, /peer-review 코드 리뷰 skill)
+├── .claude/                     # Claude Code 작업 환경 (폴더별 규칙, hook, 리뷰어 서브에이전트, /integrity·/peer-review skill)
 ├── docs/
 │   ├── images/                  # README 아키텍처·요청·유튜브·인스타·오케스트레이션·무결성 테스트 흐름도
 │   └── smarteditor_notes.md     # SmartEditor ONE DOM 함정·운영 노트
@@ -194,7 +194,7 @@ naverblog-mcp/
 
 </details>
 
-> 전체 도구의 상세 설명과 계층별 규칙은 [`tools/README.md`](./src/naver_blog_writer/tools/README.md)와 각 하위 폴더(`blog/`·`writing/`·`instagram/`·`youtube/`·`system/`)의 `README.md`에서 확인할 수 있습니다.
+> 전체 도구 목록은 [`tools/README.md`](./src/naver_blog_writer/tools/README.md)와 하위 폴더의 `README.md`에서, 도구를 만들 때의 규칙은 [`.claude/rules/tools.md`](./.claude/rules/tools.md)에서 확인할 수 있습니다.
 
 ---
 
@@ -213,10 +213,10 @@ naverblog-mcp/
 | **전략 토의 · 자막 압축** | **컨텍스트 격리** · [`editorial_council.py`](./src/naver_blog_writer/core/writing/editorial_council.py) · [`sync_job.py`](./src/naver_blog_writer/youtube/sync_job.py) | 새 임시 세션·도구 차단(`deny: *`)으로 메인 대화 오염 없이 합의서·요약만 회수 |
 | **블로그 본문 집필** | **단일 작성자 고정** · [`gemini_writer.py`](./src/naver_blog_writer/core/writing/gemini_writer.py) (`Gemini 4 Neon`) | 병렬 분할 없이 1명이 확정 `Packet`으로 통째 집필해 문체·배치 충돌 방지 |
 | **원고 품질·표절 검증** | **기계적 코드 계약** · [`formatting.py`](./src/naver_blog_writer/core/writing/formatting.py) · [`draft_review.py`](./src/naver_blog_writer/core/writing/draft_review.py) | LLM 자기점검 대신 85% 표절·메타 문구·협찬 누락을 서버 코드로 강제 |
-| **개발 단계 코드 리뷰** | **Driver + Clean-Context 리뷰어** · [`peer_review.py`](./.claude/skills/peer-review/scripts/peer_review.py) | 구현 대화 기록을 끊고 읽기 전용 독립 세션이 `git diff`·`CLAUDE.md`만 객관 판정(최대 2R) |
+| **개발 단계 코드 리뷰** | **Driver + Clean-Context 리뷰어** · [`reviewer.md`](./.claude/agents/reviewer.md) | 구현 대화 기록을 끊은 읽기 전용 서브에이전트가 변경 내용과 이를 쓰는 다른 코드까지 직접 읽고 판정(최대 2R) |
 
 - **실사용 런타임이 메인 오케스트레이션**: 사용자가 글쓰기를 요청(`Input`)하면 메인 오케스트레이터(`Claude Desktop`)가 결정론적 도구 34개, 도구 차단 격리 세션의 토의·압축(Gemini), **Single Writer**(Gemini)를 지휘한 뒤 코드 계약 검증과 사람 승인 게이트를 거쳐 임시저장·로컬 스테이징(`Result`)을 마칩니다.
-- **개발 단계는 별도 엔지니어링 워크플로**: 우측 패널의 코드 수정·리뷰는 블로그 글 작성 시 실행되는 것이 아니라 **코드를 개발·유지보수할 때만** 동작하는 독립 흐름입니다. 구현자(Driver 1명)의 대화 맥락을 끊은 **Clean-Context Reviewer**가 `git diff`와 `CLAUDE.md`만 보고 객관 판정하며, Driver가 최종 타당성을 재검토해 과잉 수정과 무한 루프를 막습니다.
+- **개발 단계는 별도 엔지니어링 워크플로**: 우측 패널의 코드 수정·리뷰는 블로그 글 작성 시 실행되는 것이 아니라 **코드를 개발·유지보수할 때만** 동작하는 독립 흐름입니다. 구현자(Driver 1명)의 대화 맥락을 끊은 **Clean-Context Reviewer**가 변경 내용과 저장소 코드를 읽고 판정하며, Driver가 최종 타당성을 재검토해 과잉 수정과 무한 루프를 막습니다.
 
 ---
 
@@ -311,9 +311,9 @@ brew install cloudflared
 ```
 
 #### (권장 · 토큰 절감) 블로그 / 유튜브 2개 서버 프로필 분리 등록
-같은 `naverblog-mcp` 코드베이스 그대로 `MCP_TOOL_PROFILE` 환경변수만 나누면, 평소 블로그 글쓰기(`blog`, 도구 34개)와 유튜브 전략 동기화(`youtube`, 도구 6개 + 초경량 지침)가 서로의 도구 스키마를 전혀 올리지 않아 고정 토큰을 크게 절약할 수 있습니다.
+같은 `naverblog-mcp` 코드베이스 그대로 `MCP_TOOL_PROFILE` 환경변수만 나누면, 평소 블로그 글쓰기(`blog`, 도구 35개)와 유튜브 전략 동기화(`youtube`, 도구 6개 + 초경량 지침)가 서로의 도구 스키마를 전혀 올리지 않아 고정 토큰을 크게 절약할 수 있습니다.
 
-> **중요**: 두 서버를 한 채팅에 동시에 켜 두면 도구가 합쳐져(`34+6=40개`) 절감 효과가 사라지고 각 서버 메모리에 저장되는 `discussion_status`가 엇갈릴 수 있습니다. Claude Desktop의 **도구(커넥터) 스위치**에서 평소 글쓰기 대화에는 `naver-blog`만 켜고, `/sync-youtube` 대화·예약 작업에는 `naver-blog-youtube`만 켜서 사용하세요.
+> **중요**: 두 서버를 한 채팅에 동시에 켜 두면 도구가 합쳐져(전체 40개) 절감 효과가 사라지고 각 서버 메모리에 저장되는 `discussion_status`가 엇갈릴 수 있습니다. Claude Desktop의 **도구(커넥터) 스위치**에서 평소 글쓰기 대화에는 `naver-blog`만 켜고, `/sync-youtube` 대화·예약 작업에는 `naver-blog-youtube`만 켜서 사용하세요.
 
 ```json
 {

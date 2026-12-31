@@ -1,4 +1,4 @@
-# `tests/integration/` — L2 통합 테스트 (10종)
+# `tests/integration/` — L2 통합 테스트
 
 여러 `core/`·`tools/`·`youtube/` 모듈을 **로컬 Mock 서버·가짜 에디터(`tests/mock_editor/`)·실제 Chrome(격리 프로필)·stdio MCP 프로토콜**과 연결해 흐름 전체를 검증하는 2단계 테스트 폴더입니다.
 

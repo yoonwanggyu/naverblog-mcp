@@ -7,5 +7,4 @@
 - `editor.html`: SmartEditor ONE 툴바, 문단, 사진·나란히·슬라이드·영상·지도·인용구·구분선·배너 링크 입력 팝업·발행/저장 버튼 모의 구현
 - `uploaded.svg`: 로컬 업로드 테스트용 더미 SVG 이미지
 
-## 동기화 규칙
-- `src/naver_blog_writer/core/editor/selectors.py`나 `editor.py`에서 새 에디터 UI/셀렉터를 추가·변경할 때는 반드시 `editor.html`과 `docs/smarteditor_notes.md`도 함께 갱신합니다.
+규칙: `.claude/rules/editor.md`

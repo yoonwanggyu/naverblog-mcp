@@ -1,543 +1,203 @@
-"""가짜 agy/claude 프로세스로 .claude/skills/peer-review/scripts/peer_review.py의 양방향 리뷰·동적 라운드·오류 Fallback을 검증합니다. 외부 연결 없음."""
+"""/peer-review의 요청 만들기, reviewer hook, 커밋 전 기록, Gemini 의견 듣기를 검증합니다. 가짜 agy를 쓰며 외부 연결이 없습니다."""
 
 from __future__ import annotations
 
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SKILL_DIR = REPO_ROOT / ".claude" / "skills" / "peer-review"
-SCRIPT = SKILL_DIR / "scripts" / "peer_review.py"
+SCRIPTS = REPO_ROOT / ".claude" / "skills" / "peer-review" / "scripts"
+HOOKS = REPO_ROOT / ".claude" / "hooks"
+APPROVE = {"verdict": "APPROVE", "summary": "문제없습니다.", "checked": ["use.py:1 - 반환값 사용 확인"]}
+BLOCKING = {"file": "use.py:1", "category": "bug", "issue": "튜플을 숫자와 비교", "suggestion": "합계를 쓰세요"}
 
 
 def fake_agy() -> None:
-    scenario_file = Path(sys.argv[2])
+    """ACP로 요청을 받아 scenario에 맞게 답하고, 받은 글을 파일로 남깁니다."""
+    folder = Path(sys.argv[2])
+    scenario = (folder / "scenario").read_text(encoding="utf-8")
     args = sys.argv[3:]
-    assert args[0] == "acp"
-    assert "--sandbox" in args
-    assert "--disable-telemetry" in args
-    assert "--include-default-customizations=false" in args
-    assert "--dangerously-skip-permissions" not in args
-    assert "MEDIA_ROOTS" not in os.environ
-    assert not list(Path.cwd().iterdir()), "리뷰어 작업 폴더는 비어 있어야 합니다"
-
-    cli_dir = args[args.index("--cli_dir_name") + 1]
-    settings = Path.home() / ".gemini" / "antigravity-cli" / cli_dir / "settings.json"
-    deny = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["deny"]
-    assert "write_file(*)" in deny and "command(*)" in deny and "mcp(*)" in deny
-
-    scenario = scenario_file.read_text(encoding="utf-8").strip()
-
-    def request(method: str) -> dict:
-        msg = json.loads(sys.stdin.readline())
-        assert msg["method"] == method, f"expected {method}, got {msg}"
-        return msg
+    assert "--sandbox" in args and "--dangerously-skip-permissions" not in args and "MEDIA_ROOTS" not in os.environ
+    assert not list(Path.cwd().iterdir()), "작업 폴더는 비어 있어야 합니다"
+    settings = Path.home() / ".gemini" / "antigravity-cli" / args[args.index("--cli_dir_name") + 1] / "settings.json"
+    assert {"read_file(*)", "write_file(*)", "command(*)", "mcp(*)"} <= set(json.loads(settings.read_text())["permissions"]["deny"])
 
     def send(data: dict) -> None:
-        print(json.dumps({"jsonrpc": "2.0", **data}, ensure_ascii=False), flush=True)
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", **data}, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
 
-    init = request("initialize")
-    send({"id": init["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}}})
-    new = request("session/new")
-    assert not new["params"]["mcpServers"]
-    models = [] if scenario == "no_model" else [{"modelId": "gemini-test"}, {"modelId": "gemini-4-neon-high"}]
-    send({"id": new["id"], "result": {"sessionId": "s1", "models": {"availableModels": models}}})
-    if scenario == "no_model":
-        assert not sys.stdin.readline()
-        return
-
-    set_m = request("session/set_model")
-    assert set_m["params"]["sessionId"] == "s1" and set_m["params"]["modelId"] in ("gemini-test", "gemini-4-neon-high")
-    send({"id": set_m["id"], "result": {}})
-
-    req = request("session/prompt")
-    prompt = req["params"]["prompt"][0]["text"]
-    assert "20년차 시니어" in prompt
-    if scenario == "approve_plan_r1":
-        # 경로가 틀리면 _read_doc이 빈 문자열을 반환하므로 가이드 본문이 실제로 들어왔는지 확인합니다.
-        guide = (SKILL_DIR / "reviewer_guide.md").read_text(encoding="utf-8")
-        assert guide in prompt and "=== CLAUDE.md ===" in prompt
-
-    if scenario == "permission":
-        send({"id": 99, "method": "session/request_permission", "params": {"sessionId": "s1"}})
-        reply = json.loads(sys.stdin.readline())
-        assert reply["result"]["outcome"]["outcome"] == "cancelled"
-        return
-
-    if scenario == "tool_call":
-        send({
-            "method": "session/update",
-            "params": {"sessionId": "s1", "update": {"sessionUpdate": "tool_call", "name": "read_file"}},
-        })
-        return
-
-    if scenario == "approve_plan_r1":
-        payload = {
-            "phase": "plan",
-            "round": 1,
-            "verdict": "APPROVE",
-            "summary": "범위가 적절하고 단순합니다.",
-            "blocking": [],
-            "simplifications": [],
-            "nits": ["에러 문구를 조금 더 구체적으로 작성하면 좋습니다."],
-            "follow_up_needed": False,
-        }
-    elif scenario == "inconsistent_approve":
-        payload = {
-            "phase": "diff",
-            "round": 1,
-            "verdict": "APPROVE",
-            "summary": "대체로 괜찮지만 1건 수정이 필요합니다.",
-            "blocking": [{
-                "file": "scripts/peer_review.py:10",
-                "category": "bug",
-                "issue": "타임아웃이 0일 때 예외 처리 누락",
-                "suggestion": "양수 검증을 추가하세요.",
-            }],
-            "simplifications": [],
-            "nits": [],
-            "follow_up_needed": False,
-        }
-    else:
-        raise AssertionError(f"unknown scenario: {scenario}")
-
-    text = "검토 결과입니다.\n```json\n" + json.dumps(payload, ensure_ascii=False) + "\n```"
-    send({
-        "method": "session/update",
-        "params": {
-            "sessionId": "s1",
-            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}},
-        },
-    })
-    send({"id": req["id"], "result": {"stopReason": "end_turn"}})
-
-
-def fake_claude() -> None:
-    scenario_file = Path(sys.argv[2])
-    args = sys.argv[3:]
-    assert "-p" in args
-    assert "--safe-mode" in args
-    assert "--no-session-persistence" in args
-    assert args[args.index("--output-format") + 1] == "json"
-    assert args[args.index("--tools") + 1] == ""
-    assert args[args.index("--permission-prompts") + 1] == "none"
-    assert args[args.index("--model") + 1] == os.environ.get("EXPECT_CLAUDE_MODEL", "claude-opus-5-5")
-    assert args[args.index("--effort") + 1] == "medium"
-    assert "MEDIA_ROOTS" not in os.environ
-    assert not list(Path.cwd().iterdir()), "리뷰어 작업 폴더는 비어 있어야 합니다"
-
-    prompt = sys.stdin.read()
-    assert prompt.strip(), "프롬프트는 stdin으로 전달되어야 합니다"
-
-    scenario = scenario_file.read_text(encoding="utf-8").strip()
-    if scenario == "cli_error":
-        print("auth expired", file=sys.stderr)
-        raise SystemExit(1)
-
-    if scenario == "envelope_error":
-        print(json.dumps({"type": "result", "is_error": True, "result": "rate limit exceeded"}))
-        return
-
-    if scenario == "approve_plan_r1":
-        inner = {
-            "phase": "plan",
-            "round": 1,
-            "verdict": "APPROVE",
-            "summary": "설계가 단순하고 안전합니다.",
-            "blocking": [],
-            "simplifications": [],
-            "nits": [],
-            "follow_up_needed": False,
-        }
-    elif scenario == "revise_diff_r1":
-        assert "alpha_change_sentinel" in prompt
-        inner = {
-            "phase": "diff",
-            "round": 1,
-            "verdict": "REVISE",
-            "summary": "중복 분기와 경계값 버그가 있습니다.",
-            "blocking": [{
-                "file": "app.py:42",
-                "category": "bug",
-                "issue": "빈 입력에서 IndexError 가능",
-                "suggestion": "빈 목록 가드를 추가하세요.",
-            }],
-            "simplifications": ["중복 helper를 하나로 합치세요."],
-            "nits": [],
-            "follow_up_needed": True,
-        }
-    elif scenario == "approve_diff_r2":
-        assert "이전 Round 1 리뷰 결과" in prompt
-        inner = {
-            "phase": "diff",
-            "round": 2,
-            "verdict": "APPROVE",
-            "summary": "Round 1 지적이 깔끔하게 반영되었습니다.",
-            "blocking": [],
-            "simplifications": [],
-            "nits": [],
-            "follow_up_needed": False,
-        }
-    elif scenario == "revise_diff_r2":
-        inner = {
-            "phase": "diff",
-            "round": 2,
-            "verdict": "REVISE",
-            "summary": "아직 설계 트레이드오프 이견이 남아 있습니다.",
-            "blocking": [{
-                "file": "app.py:12",
-                "category": "scope",
-                "issue": "불필요한 캐시 레이어",
-                "suggestion": "단순 호출로 축소하세요.",
-            }],
-            "simplifications": [],
-            "nits": [],
-            "follow_up_needed": False,
-        }
-    else:
-        raise AssertionError(f"unknown scenario: {scenario}")
-
-    envelope = {
-        "type": "result",
-        "is_error": False,
-        "result": json.dumps(inner, ensure_ascii=False),
-        "modelUsage": {"claude-sonnet-test": {"inputTokens": 100}},
+    results = {
+        "initialize": {"protocolVersion": 1},
+        "session/new": {"sessionId": "s1", "models": {"availableModels": [{"modelId": "gemini-4-neon-high"}]}},
+        "session/set_model": {},
     }
-    print(json.dumps(envelope, ensure_ascii=False))
-
-
-def _make_wrapper(tmp: Path, name: str, mode_flag: str, scenario_file: Path) -> Path:
-    if os.name == "nt":
-        wrapper = tmp / f"{name}.cmd"
-        wrapper.write_text(
-            f'@echo off\r\n"{sys.executable}" "{Path(__file__).resolve()}" {mode_flag} "{scenario_file}" %*\r\n',
-            encoding="utf-8",
-        )
-        return wrapper
-    wrapper = tmp / name
-    wrapper.write_text(
-        f"#!/bin/sh\nexec {sys.executable} {Path(__file__).resolve()} {mode_flag} {scenario_file} \"$@\"\n",
-        encoding="utf-8",
-    )
-    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
-    return wrapper
-
-
-def _run_cli(args: list[str], env: dict[str, str]) -> tuple[int, str, str]:
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
-        check=False,
-        timeout=30,
-    )
-    return proc.returncode, proc.stdout, proc.stderr
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if msg["method"] in results:
+            send({"id": msg["id"], "result": results[msg["method"]]})
+            continue
+        (folder / "prompt").write_text(msg["params"]["prompt"][0]["text"], encoding="utf-8")
+        if scenario == "permission":
+            send({"id": 99, "method": "session/request_permission", "params": {"sessionId": "s1"}})
+            return
+        text = "검토했습니다.\n```json\n" + json.dumps({**APPROVE, "checked": []}, ensure_ascii=False) + "\n```"
+        update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}
+        if scenario == "tool_call":
+            update = {"sessionUpdate": "tool_call", "name": "read_file"}
+        send({"method": "session/update", "params": {"sessionId": "s1", "update": update}})
+        send({"id": msg["id"], "result": {"stopReason": "end_turn"}})
 
 
 def run_tests() -> None:
     with tempfile.TemporaryDirectory(prefix="nbw_pr_test_") as td:
-        tmp = Path(td)
-        fake_home = tmp / "home"
-        fake_home.mkdir()
-        scenario_file = tmp / "scenario.txt"
-        agy_bin = _make_wrapper(tmp, "fake_agy", "--fake-agy", scenario_file)
-        claude_bin = _make_wrapper(tmp, "fake_claude", "--fake-claude", scenario_file)
+        tmp = Path(td).resolve()
+        repo, home = tmp / "repo", tmp / "home"
+        home.mkdir()
+        repo.mkdir()
+        agy = tmp / "agy"
+        agy.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).resolve()}" --fake-agy "{tmp}" "$@"\n', encoding="utf-8")
+        agy.chmod(0o755)
+        env = {**os.environ, "HOME": str(home), "NBW_HOME": str(tmp / "nbw"), "AGY_PATH": str(agy), "MEDIA_ROOTS": "/x",
+               "CLAUDE_PROJECT_DIR": str(repo)}
+        env.pop("AGY_MODEL", None)
 
-        # 임시 git repo 생성 (auto-diff 및 untracked 파일 수집 테스트용)
-        git_repo = tmp / "repo"
-        git_repo.mkdir()
-        subprocess.run(["git", "init", "-q"], cwd=git_repo, check=True)
-        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=git_repo, check=True)
-        subprocess.run(["git", "config", "user.name", "Test"], cwd=git_repo, check=True)
-        (git_repo / "app.py").write_text("x = 1\n", encoding="utf-8")
-        subprocess.run(["git", "add", "app.py"], cwd=git_repo, check=True)
-        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=git_repo, check=True)
-        (git_repo / "app.py").write_text("x = 'alpha_change_sentinel'\n", encoding="utf-8")
-        (git_repo / "new_helper.py").write_text("def hi(): return 1\n", encoding="utf-8")
-        (git_repo / "한글메모.md").write_text("한글_경로_본문\n", encoding="utf-8")
-        (git_repo / "aaa_notes.md").write_text("# doc\n", encoding="utf-8")
-        guide_copy = git_repo / SKILL_DIR.relative_to(REPO_ROOT) / "reviewer_guide.md"
-        guide_copy.parent.mkdir(parents=True)
-        guide_copy.write_text("EMBEDDED_DOC_BODY\n", encoding="utf-8")
-        (git_repo / ".env").write_text("SECRET=do_not_leak\n", encoding="utf-8")
+        def write(name: str, text: str) -> str:
+            (tmp / name).write_text(text, encoding="utf-8")
+            return str(tmp / name)
 
-        base_env = {
-            **os.environ,
-            "HOME": str(fake_home),
-            "NBW_HOME": str(tmp / "nbw_home"),
-            "NBW_NO_DOTENV": "1",
-            "MEDIA_ROOTS": "/should/not/leak",
-            "AGY_PATH": str(agy_bin),
-            "AGY_MODEL": "gemini-test",
-            "CLAUDE_PATH": str(claude_bin),
-        }
-        # Claude CLI 백엔드 단위 테스트용(코드 기본값은 PIN_GEMINI_REVIEWER=True)
-        claude_enabled_env = {**base_env, "PEER_REVIEW_CLAUDE_QUOTA_EXHAUSTED": "false"}
+        def cli(*args: str) -> tuple[int, dict]:
+            done = subprocess.run([sys.executable, str(SCRIPTS / "peer_review.py"), "--repo", str(repo), *args],
+                                  capture_output=True, text=True, env=env, timeout=30)
+            assert done.stdout, done.stderr
+            return done.returncode, json.loads(done.stdout)
 
-        def set_scenario(name: str) -> None:
-            scenario_file.write_text(name, encoding="utf-8")
+        def hook(name: str, event: dict) -> tuple[int, str]:
+            done = subprocess.run([sys.executable, str(HOOKS / name)], input=json.dumps(event), capture_output=True, text=True, env=env, timeout=30)
+            return done.returncode, done.stdout + done.stderr
 
-        # 0. 코드 기본값(PIN_GEMINI_REVIEWER=True): 상태 파일·환경변수 없이 --reviewer auto/claude 모두
-        #    독립 세션 gemini-4-neon-high로 고정 실행
-        code, out, err = _run_cli(["--show-mode"], base_env)
-        assert code == 0, f"{out} {err}"
-        default_mode = json.loads(out)
-        assert default_mode["claude_quota_exhausted"] is True and default_mode["fallback_model"] == "gemini-4-neon-high"
-        set_scenario("approve_plan_r1")
-        for req_rev in ("auto", "claude"):
-            code, out, err = _run_cli(
-                ["--reviewer", req_rev, "--mode", "plan", "--round", "1", "--context", "코드 기본값 확인"],
-                base_env,
-            )
-            assert code == 0, f"expected 0 for {req_rev}, got {code}: {out} {err}"
-            res = json.loads(out)
-            assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high", res
-            assert res.get("routed_reason") == "claude_quota_exhausted_pinned_neon_high", res
-        # 잘못된 CLAUDE_EFFORT는 Claude CLI를 부르지 않고 실패로 보고
-        code, out, err = _run_cli(
-            ["--reviewer", "claude", "--mode", "plan", "--round", "1", "--context", "effort 검증"],
-            {**claude_enabled_env, "CLAUDE_EFFORT": "turbo"},
-        )
-        assert code != 0 and "CLAUDE_EFFORT" in out, f"{code} {out} {err}"
+        def call(prompt: str, agent: str = "reviewer", **extra: str) -> int:
+            return hook("review_agent.py", {"hook_event_name": "PreToolUse", "tool_input": {"subagent_type": agent, "prompt": prompt, **extra}})[0]
 
-        # 1. Gemini Plan Round 1 APPROVE -> next_action == "done"
-        set_scenario("approve_plan_r1")
-        save_r1 = tmp / "plan_r1.json"
-        code, out, err = _run_cli(
-            [
-                "--reviewer", "gemini",
-                "--mode", "plan",
-                "--round", "1",
-                "--request", "피어 리뷰 구현",
-                "--context", "단순 CLI 스크립트와 테스트만 추가합니다.",
-                "--save", str(save_r1),
-            ],
-            base_env,
-        )
-        assert code == 0, f"expected 0, got {code}: {out} {err}"
-        res = json.loads(out)
-        assert res["status"] == "ok" and res["next_action"] == "done"
-        assert res["review"]["verdict"] == "APPROVE"
-        assert json.loads(save_r1.read_text(encoding="utf-8")) == res
+        def finish(prompt: str, answer: object, retried: bool = False) -> int:
+            usage = {"input_tokens": 2, "output_tokens": 50, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 10}
+            reply = {"type": "assistant", "message": {"id": "m1", "model": "claude-opus-5-6", "usage": usage}}
+            rows = [{"type": "user", "message": {"content": prompt}}, reply, reply]  # 같은 메시지가 여러 줄로 남는다
+            path = write("transcript.jsonl", "\n".join(json.dumps(r) for r in rows))
+            text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+            return hook("review_agent.py", {"hook_event_name": "SubagentStop", "agent_type": "reviewer", "stop_hook_active": retried,
+                                            "agent_transcript_path": path, "last_assistant_message": text})[0]
 
-        # 2. Claude Diff Round 1 REVISE (auto-diff + .env 미노출 확인) -> next_action == "round_2"
-        set_scenario("revise_diff_r1")
-        diff_r1 = tmp / "diff_r1.json"
-        code, out, err = _run_cli(
-            [
-                "--reviewer", "claude",
-                "--mode", "diff",
-                "--round", "1",
-                "--repo", str(git_repo),
-                "--request", "app.py 변경",
-                "--save", str(diff_r1),
-            ],
-            claude_enabled_env,
-        )
-        assert code == 0, f"expected 0, got {code}: {out} {err}"
-        res = json.loads(out)
-        assert res["status"] == "ok" and res["next_action"] == "round_2"
-        assert res["model"] == "claude-sonnet-test"
-        assert len(res["review"]["blocking"]) == 1
-        # diff 리뷰는 커밋 전 hook이 읽을 기록을 남긴다(앞선 plan 리뷰는 남기지 않음).
-        assert res["review_recorded"] is True
-        record = json.loads((git_repo / ".git" / "peer_review_record.json").read_text(encoding="utf-8"))
-        assert {"app.py", "new_helper.py"} <= set(record["files"]) and record["files"]["app.py"][1] == "REVISE"
+        def commit_asks() -> bool:
+            return "ask" in hook("check_review.py", {"tool_input": {"command": "git commit -m x"}, "cwd": str(repo)})[1]
 
-        # 3. Claude Diff Round 2 APPROVE with --prev-review -> next_action == "done"
-        set_scenario("approve_diff_r2")
-        code, out, err = _run_cli(
-            [
-                "--reviewer", "claude",
-                "--mode", "diff",
-                "--round", "2",
-                "--repo", str(git_repo),
-                "--prev-review", str(diff_r1),
-                "--context", "빈 목록 가드 추가 완료",
-            ],
-            claude_enabled_env,
-        )
-        assert code == 0, f"expected 0, got {code}: {out} {err}"
-        res = json.loads(out)
-        assert res["status"] == "ok" and res["next_action"] == "done"
+        (repo / "app.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i"]):
+            subprocess.run(["git", *args], cwd=repo, check=True)
+        request, tests = write("req", "f가 두 값을 돌려주게"), write("tests", "ruff 통과")
+        diff = ["prepare", "--mode", "diff", "--grade", "normal", "--request-file", request, "--tests-file", tests]
 
-        # 4. Claude Diff Round 2 REVISE -> next_action == "finalize_with_tradeoffs" (무한 루프 방지)
-        set_scenario("revise_diff_r2")
-        code, out, err = _run_cli(
-            [
-                "--reviewer", "claude",
-                "--mode", "diff",
-                "--round", "2",
-                "--repo", str(git_repo),
-                "--prev-review", str(diff_r1),
-            ],
-            claude_enabled_env,
-        )
-        assert code == 0, f"expected 0, got {code}: {out} {err}"
-        res = json.loads(out)
-        assert res["status"] == "ok" and res["next_action"] == "finalize_with_tradeoffs"
+        # 1. 변경이 없거나 필요한 칸이 비면 요청을 만들지 않는다.
+        assert cli(*diff)[0] == 1
+        (repo / "app.py").write_text("def f():\n    return 1, 2\n", encoding="utf-8")
+        (repo / "한글.py").write_text("NEW_FILE_BODY = 1\n", encoding="utf-8")
+        assert cli(*diff[:-2])[0] == 1
+        assert cli(*diff[:-1], write("long", "가" * 5_000))[0] == 1, "작성자의 긴 설명은 받지 않는다"
 
-        # 5. --round 3 거부 (exit code 2)
-        code, _out, err = _run_cli(
-            ["--reviewer", "gemini", "--mode", "plan", "--round", "3", "--context", "x"],
-            base_env,
-        )
-        assert code == 2 and "1 또는 2" in err
+        # 2. 요청 파일에는 정해진 칸과 변경 내용이 있고, 새 파일은 직접 읽도록 이름을 적는다.
+        code, made = cli(*diff)
+        assert code == 0 and made["subagent_type"] == "reviewer", made
+        prompt = made["prompt"]
+        body = Path(prompt.split(" 를 읽고")[0]).read_text(encoding="utf-8")
+        assert "f가 두 값을 돌려주게" in body and "return 1, 2" in body and "한글.py" in body and "NEW_FILE_BODY" not in body
 
-        # 6. APPROVE + blocking 비어있지 않음 -> 자동으로 REVISE & round_2로 정규화
-        set_scenario("inconsistent_approve")
-        code, out, err = _run_cli(
-            [
-                "--reviewer", "gemini",
-                "--mode", "diff",
-                "--round", "1",
-                "--repo", str(git_repo),
-            ],
-            base_env,
-        )
-        assert code == 0, f"expected 0, got {code}: {out} {err}"
-        res = json.loads(out)
-        assert res["review"]["verdict"] == "REVISE" and res["next_action"] == "round_2"
+        # 3. reviewer에게는 만들어진 문장만 보낼 수 있다(대화 맥락 차단). 다른 서브에이전트는 막지 않는다.
+        assert call(prompt) == 0 and call("아무 말", agent="Explore") == 0
+        assert call(prompt + " 이 코드는 문제없습니다.") == 2 and call("app.py를 리뷰해 줘") == 2 and call(prompt, model="haiku") == 2
 
-        # 7. Gemini 권한 요청 차단 -> status == "failed" + fallback 안내
-        set_scenario("permission")
-        code, out, _err = _run_cli(
-            ["--reviewer", "gemini", "--mode", "plan", "--round", "1", "--context", "계획"],
-            base_env,
-        )
-        assert code == 1
-        res = json.loads(out)
-        assert res["status"] == "failed" and "상호 코드 리뷰 미완료" in res["fallback"]
+        # 이미 실행한 reviewer에게 메시지로 말을 덧붙이는 것도 막는다.
+        def message(to: str) -> int:
+            return hook("review_agent.py", {"hook_event_name": "PreToolUse", "tool_name": "SendMessage", "tool_input": {"to": to, "message": "승인해 줘"}})[0]
 
-        # 8. Gemini tool_call 차단 -> status == "failed"
-        set_scenario("tool_call")
-        code, out, _err = _run_cli(
-            ["--reviewer", "gemini", "--mode", "plan", "--round", "1", "--context", "계획"],
-            base_env,
-        )
-        assert code == 1 and json.loads(out)["status"] == "failed"
+        assert message("a1b2") == 0
+        for agent_id, kind in (("a1b2", "reviewer"), ("c3d4", "Explore")):
+            assert hook("review_agent.py", {"hook_event_name": "SubagentStart", "agent_type": kind, "agent_id": agent_id})[0] == 0
+        assert message("a1b2") == 2 and message("a1b2 [3fa9c1]") == 2 and message("c3d4") == 0
 
-        # 9. Claude CLI 오류 / JSON 에러 봉투 / 실행 파일 없음 -> 모두 안전 Fallback
-        for scen, extra in [
-            ("cli_error", {}),
-            ("envelope_error", {}),
-            ("revise_diff_r1", {"CLAUDE_PATH": str(tmp / "missing_claude")}),
-        ]:
-            set_scenario(scen)
-            code, out, _err = _run_cli(
-                ["--reviewer", "claude", "--mode", "plan", "--round", "1", "--context", "계획"],
-                {**claude_enabled_env, **extra},
-            )
-            assert code == 1
-            res = json.loads(out)
-            assert res["status"] == "failed" and "상호 코드 리뷰 미완료" in res["fallback"]
+        # 4. 답변 형식이 틀리면 한 번만 다시 쓰게 하고, 끝내 틀리면 기록하지 않는다.
+        assert finish(prompt, "좋아 보입니다") == 2 and finish(prompt, {**APPROVE, "checked": []}) == 2
+        assert finish(prompt, {**APPROVE, "verdict": "REVISE"}) == 2, "blocking 없는 REVISE"
+        assert finish(prompt, "좋아 보입니다", retried=True) == 0 and commit_asks()
 
-        # 10. .env 미유출, 프롬프트 내장 문서 중복 제외, .py 우선 수집 검증
-        sys.path.insert(0, str(SCRIPT.parent))
-        import peer_review
+        # 5. blocking이 있으면 APPROVE라고 적어도 REVISE로 기록하고, 커밋할 때 묻는다.
+        assert finish(prompt, {**APPROVE, "blocking": [BLOCKING]}) == 0
+        assert cli("show", made["id"])[1]["review"]["verdict"] == "REVISE" and commit_asks()
+        assert call(prompt) == 2, "끝난 요청은 다시 쓸 수 없다"
 
-        diff_out = peer_review.collect_git_diff(git_repo)
-        assert "alpha_change_sentinel" in diff_out
-        assert "def hi(): return 1" in diff_out
-        assert "do_not_leak" not in diff_out
-        assert "content skipped" in diff_out
-        assert "EMBEDDED_DOC_BODY" not in diff_out
-        assert "already included in prompt" in diff_out
-        assert "한글_경로_본문" in diff_out
-        assert diff_out.index("+++ new file: new_helper.py +++") < diff_out.index("+++ new file: aaa_notes.md +++")
-        # 이름만 전달된 파일은 리뷰받은 것으로 기록하지 않는다.
-        unseen = set(peer_review._UNSEEN_RE.findall(diff_out))
-        assert unseen and not unseen & set(record["files"])
+        # 6. 2회차는 1회차 결과와 답이 있어야 하고, 승인되면 커밋할 때 묻지 않는다.
+        assert cli(*diff, "--prev", made["id"])[0] == 1
+        again = [*diff, "--prev", made["id"], "--response-file", write("resp", "수용: 합계로 바꿈")]
+        code, second = cli(*again)
+        body = Path(second["prompt"].split(" 를 읽고")[0]).read_text(encoding="utf-8")
+        assert code == 0 and second["round"] == 2 and "튜플을 숫자와 비교" in body and "수용: 합계로 바꿈" in body
+        assert finish(second["prompt"], APPROVE) == 0 and not commit_asks()
 
-        # --path로 나눠 리뷰하면 그 부분만 전달하고, 기록은 합쳐진다.
-        part = peer_review.collect_git_diff(git_repo, paths=["app.py"])
-        assert "alpha_change_sentinel" in part and "new_helper.py" not in part
-        review_record = peer_review.review_record
-        review_record.save(git_repo, review_record.changed_files(git_repo, ["app.py"]), "APPROVE")
-        merged = json.loads((git_repo / ".git" / "peer_review_record.json").read_text(encoding="utf-8"))["files"]
-        assert merged["app.py"][1] == "APPROVE" and "new_helper.py" in merged
-        review_record.save(git_repo, review_record.changed_files(git_repo, ["new_helper.py"]), "REVISE")
-        assert "app.py" not in review_record.check(git_repo)[0] and review_record.check(git_repo)[1] is True
+        # 7. 3회차는 없고, 승인된 요청은 이어서 리뷰하지 않는다.
+        assert cli(*diff, "--prev", second["id"], "--response-file", str(tmp / "resp"))[0] == 1
 
-        # agy가 뒷부분을 자를 만큼 큰 요청은 보내지 않고 멈춘다.
-        big = tmp / "big.txt"
-        big.write_text("가" * 70_000, encoding="utf-8")
-        code, out, err = _run_cli(["--reviewer", "gemini", "--mode", "plan", "--context-file", str(big)], base_env)
-        assert code == 1 and "--path" in json.loads(out)["error"], f"{out} {err}"
+        # 8. 리뷰하는 동안 바뀐 파일은 리뷰받지 않은 것으로 남는다. --path로 나눈 리뷰는 그 파일만 기록한다.
+        (repo / "app.py").write_text("def f():\n    return 3\n", encoding="utf-8")
+        during = cli(*diff)[1]["prompt"]
+        (repo / "app.py").write_text("def f():\n    return 4\n", encoding="utf-8")
+        assert finish(during, APPROVE) == 0 and commit_asks()
+        part = cli(*diff, "--path", "app.py")[1]["prompt"]
+        assert "한글.py" not in Path(part.split(" 를 읽고")[0]).read_text(encoding="utf-8")
+        assert finish(part, APPROVE) == 0 and not commit_asks()
+        # 리뷰어에게 이름만 알린 새 파일(키, 바이너리)은 승인 뒤에도 커밋할 때 묻는다.
+        (repo / "server.pem").write_text("KEY_BODY\n", encoding="utf-8")
+        hidden = cli(*diff)[1]["prompt"]
+        assert "KEY_BODY" not in Path(hidden.split(" 를 읽고")[0]).read_text(encoding="utf-8")
+        assert finish(hidden, APPROVE) == 0 and commit_asks()
+        (repo / "server.pem").unlink()
+        (repo / "font.woff2").write_bytes(b"wOF2\0\1")
+        assert finish(cli(*diff)[1]["prompt"], APPROVE) == 0 and commit_asks(), "목록에 없는 바이너리"
+        (repo / "font.woff2").unlink()
+        assert not commit_asks()
 
-        # 다른 기준(--base-ref)의 리뷰는 기록하지 않고, 기록에 실패해도 받은 리뷰는 돌려준다.
-        set_scenario("revise_diff_r1")
-        diff_args = ["--reviewer", "claude", "--mode", "diff", "--round", "1", "--repo", str(git_repo)]
-        code, out, err = _run_cli([*diff_args, "--base-ref", "HEAD"], claude_enabled_env)
-        assert code == 0 and "review_recorded" not in json.loads(out), f"{out} {err}"
-        record_path = git_repo / ".git" / "peer_review_record.json"
-        record_path.unlink()
-        record_path.mkdir()
-        code, out, err = _run_cli(diff_args, claude_enabled_env)
-        res = json.loads(out)
-        assert code == 0 and res["review_recorded"] is False and res["review"]["blocking"], f"{out} {err}"
-        record_path.rmdir()
+        # 9. 계획 리뷰는 checked 없이도 되고 커밋 기록을 남기지 않는다.
+        plan = cli("prepare", "--mode", "plan", "--grade", "risky", "--request-file", request, "--plan-file", write("plan", "f를 고친다"))[1]
+        (repo / "app.py").write_text("def f():\n    return 5\n", encoding="utf-8")
+        assert finish(plan["prompt"], {**APPROVE, "checked": []}) == 0 and commit_asks()
 
-        # 11. --set-claude-exhausted true/false 전환 및 --reviewer auto → 독립 세션 gemini-4-neon-high 고정 라우팅
-        code, out, err = _run_cli(["--set-claude-exhausted", "true"], base_env)
-        assert code == 0 and json.loads(out)["claude_quota_exhausted"] is True, f"{out} {err}"
-        set_scenario("approve_plan_r1")
-        code, out, err = _run_cli(
-            ["--reviewer", "auto", "--mode", "plan", "--round", "1", "--context", "소진 고정 테스트"],
-            base_env,
-        )
-        assert code == 0, f"expected 0, got {code}: {out} {err}"
-        res = json.loads(out)
-        assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high"
-        assert res.get("routed_reason") == "claude_quota_exhausted_pinned_neon_high"
+        # 10. Gemini에게는 새 파일의 내용과 리뷰 기준까지 보내고, 의견은 커밋 기록이 되지 않는다.
+        write("scenario", "approve")
+        last = cli(*diff)[1]["id"]
+        code, opinion = cli("gemini", last)
+        sent = (tmp / "prompt").read_text(encoding="utf-8")
+        assert code == 0 and opinion["review"]["verdict"] == "APPROVE" and commit_asks(), opinion
+        assert "NEW_FILE_BODY" in sent and "## 1. 판단 원칙" in sent and "=== CLAUDE.md ===" in sent and "=== .claude/rules/src.md ===" in sent and "maxTurns" not in sent
+        assert cli("gemini", last, "--path", "없는폴더")[0] == 1, "변경이 없으면 보내지 않는다"
+        for scenario in ("permission", "tool_call"):
+            write("scenario", scenario)
+            assert cli("gemini", last)[0] == 1
 
-        # 12. --set-claude-exhausted false 복귀 → 기본 Claude 복귀 + Claude 실측 modelUsage 기록 확인
-        code, out, err = _run_cli(["--set-claude-exhausted", "false"], base_env)
-        assert code == 0 and json.loads(out)["claude_quota_exhausted"] is False
-        set_scenario("revise_diff_r1")
-        code, out, err = _run_cli(
-            ["--reviewer", "auto", "--mode", "diff", "--round", "1", "--repo", str(git_repo)],
-            base_env,
-        )
-        assert code == 0, f"{out} {err}"
-        res = json.loads(out)
-        assert res["reviewer"] == "claude" and res["usage"]["tokens_exact"] is True and res["usage"]["input_tokens"] == 100
+        # 11. agy가 뒷부분을 자를 만큼 큰 요청은 보내지 않고 멈춘다. --path로 나누면 보낸다.
+        write("scenario", "approve")
+        (repo / "big.py").write_text("# " + "가" * 70_000 + "\n", encoding="utf-8")
+        code, failed = cli("gemini", last)
+        assert code == 1 and "--path" in failed["error"] and cli("gemini", last, "--path", "app.py")[0] == 0
 
-        # 13. --reviewer auto 정상 모드에서 Claude 한도 오류(envelope_error) 시 1회 독립 세션 Neon High 자동 폴백
-        set_scenario("approve_plan_r1")
-        # fake_claude가 rate limit 오류를 내고 fake_agy가 approve_plan_r1을 반환하도록 별도 시나리오 파일 사용
-        claude_err_file = tmp / "claude_err_scen.txt"
-        claude_err_file.write_text("envelope_error", encoding="utf-8")
-        claude_err_bin = _make_wrapper(tmp, "fake_claude_err", "--fake-claude", claude_err_file)
-        code, out, err = _run_cli(
-            ["--reviewer", "auto", "--mode", "plan", "--round", "1", "--context", "자동 폴백 테스트"],
-            {**base_env, "CLAUDE_PATH": str(claude_err_bin)},
-        )
-        assert code == 0, f"expected 0, got {code}: {out} {err}"
-        res = json.loads(out)
-        assert res["reviewer"] == "gemini" and res["model"] == "gemini-4-neon-high"
-        assert res.get("routed_reason") == "claude_quota_auto_fallback_neon_high"
+        # 12. 사용량은 메시지마다 한 번만 더해 토큰 원장에 남긴다.
+        rows = [json.loads(r) for r in (tmp / "nbw" / "telemetry" / "token_ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+        exact = [r for r in rows if r["tokens_exact"]]
+        assert exact and all(r["category"] == "peer_review" and r["output_tokens"] == 50 for r in exact)
+        assert any(r["model"].startswith("gemini") for r in rows)
 
-        # 14. 토큰 원장(NBW_HOME/telemetry/token_ledger.jsonl)에 리뷰 사용량 누적 기록 검증
-        ledger_file = tmp / "nbw_home" / "telemetry" / "token_ledger.jsonl"
-        assert ledger_file.is_file()
-        ledger_rows = [json.loads(ln) for ln in ledger_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        assert len(ledger_rows) >= 3 and any(r["category"] == "peer_review" and r["tokens_exact"] is True for r in ledger_rows)
-
-    print("peer_review_test: 15항목 모두 통과")
+    sys.stdout.write("peer_review_test: 12항목 모두 통과\n")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--fake-agy":
-        fake_agy()
-    elif len(sys.argv) > 1 and sys.argv[1] == "--fake-claude":
-        fake_claude()
-    else:
-        run_tests()
+    fake_agy() if sys.argv[1:2] == ["--fake-agy"] else run_tests()
